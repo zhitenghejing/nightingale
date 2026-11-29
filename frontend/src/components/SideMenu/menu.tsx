@@ -126,6 +126,7 @@ export const getMenuList = (embeddedProductMenu: MenuItem[] = [], hideDeprecated
         { key: '/targets', label: 'menu.devices' },
         { key: '/targets/cmdb', label: 'menu.cmdb' },
         { key: '/targets/racks', label: 'menu.rack_views' },
+        { key: '/targets/topology', label: 'menu.topology' },
       ],
     },
     {

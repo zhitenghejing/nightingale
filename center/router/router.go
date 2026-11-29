@@ -36,6 +36,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/sandbox"
+	"github.com/ccfos/nightingale/v6/pkg/topology"
 	"github.com/ccfos/nightingale/v6/pkg/version"
 	"github.com/ccfos/nightingale/v6/prom"
 	"github.com/ccfos/nightingale/v6/pushgw/idents"
@@ -76,6 +77,7 @@ type Router struct {
 	CollectionStatus *collection.StatusService
 	Ops              *ops.Service
 	Library          *knowledgebase.Store
+	Topology         *topology.Store
 
 	// Pushgw is this deployment's forwarding config. It is only read to answer
 	// "which datasource do host metrics end up in" (categrafMeta), so it is set
@@ -299,6 +301,7 @@ func (rt *Router) Config(r *gin.Engine) {
 	pagesPrefix := "/api/n9e"
 	pages := r.Group(pagesPrefix)
 	rt.configArchiveRoutes(pages)
+	rt.configTopologyRoutes(pages)
 	rt.configOpsRoutes(pages)
 	rt.configLibraryRoutes(pages)
 	rt.configEnvironmentRoutes(pages)

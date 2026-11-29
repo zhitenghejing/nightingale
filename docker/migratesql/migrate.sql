@@ -918,3 +918,45 @@ CREATE TABLE IF NOT EXISTS ops_access_audit (
   created_at bigint,
   INDEX idx_ops_access_audit_group_id (group_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Private topology diagrams and immutable file versions.
+CREATE TABLE IF NOT EXISTS topology_diagram (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  site VARCHAR(100) NOT NULL,
+  category VARCHAR(32) NOT NULL,
+  description TEXT NOT NULL,
+  revision BIGINT NOT NULL,
+  latest_sequence BIGINT NOT NULL,
+  latest_version_id BIGINT NOT NULL,
+  current_sequence BIGINT NOT NULL,
+  current_version_id BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  updated_by VARCHAR(255) NOT NULL,
+  deleted BOOLEAN NOT NULL,
+  KEY idx_topology_diagram_listing (deleted, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS topology_version (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  diagram_id BIGINT NOT NULL,
+  sequence BIGINT NOT NULL,
+  source_key VARCHAR(36) NOT NULL,
+  source_name VARCHAR(255) NOT NULL,
+  source_mime VARCHAR(80) NOT NULL,
+  source_size BIGINT NOT NULL,
+  source_sha256 VARCHAR(64) NOT NULL,
+  preview_key VARCHAR(36) NOT NULL,
+  preview_name VARCHAR(255) NOT NULL,
+  preview_mime VARCHAR(80) NOT NULL,
+  preview_size BIGINT NOT NULL,
+  preview_sha256 VARCHAR(64) NOT NULL,
+  status VARCHAR(24) NOT NULL,
+  claim_token VARCHAR(36) NOT NULL,
+  claim_until BIGINT NOT NULL,
+  created_at BIGINT NOT NULL,
+  created_by VARCHAR(255) NOT NULL,
+  preview_by VARCHAR(255) NOT NULL,
+  UNIQUE KEY idx_topology_diagram_sequence (diagram_id, sequence),
+  KEY idx_topology_conversion (status, claim_until)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

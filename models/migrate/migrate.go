@@ -285,6 +285,7 @@ func MigrateTables(db *gorm.DB) error {
 		&models.AssistantChatRow{}}
 
 	dts = append(dts, models.ArchiveTables()...)
+	dts = append(dts, &models.TopologyDiagram{}, &models.TopologyVersion{})
 	dts = append(dts, models.MonitorTables()...)
 	dts = append(dts, models.OpsTables()...)
 	dts = append(dts, models.KnowledgeTables()...)

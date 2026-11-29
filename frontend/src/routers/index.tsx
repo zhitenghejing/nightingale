@@ -94,6 +94,7 @@ const SiteSettings = React.lazy(() => import('@/pages/siteSettings'));
 const CMDB = React.lazy(() => import('@/pages/cmdb'));
 const OpsKnowledge = React.lazy(() => import('@/pages/opsKnowledge'));
 const RackViews = React.lazy(() => import('@/pages/rackViews'));
+const Topology = React.lazy(() => import('@/pages/topology'));
 const Landing = React.lazy(() => import('@/pages/landing'));
 import { dynamicPackages, Entry, dynamicPages } from '@/utils';
 // @ts-ignore
@@ -263,6 +264,7 @@ export default function Content() {
           <Redirect exact from='/ops/cases/:id?' to='/ops/knowledge' />
           <Route exact path='/ops/knowledge' component={OpsKnowledge} />
           <Route exact path='/targets/racks' component={RackViews} />
+          <Route exact path='/targets/topology/:id?' component={perms?.includes('/targets/topology') || profile?.roles?.includes('Admin') ? Topology : Page403} />
 
           <Route exact path='/job-tpls' component={TaskTpl} />
           <Route exact path='/job-tpls/add' component={TaskTplAdd} />

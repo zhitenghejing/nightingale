@@ -16,6 +16,7 @@ const ja_JP = {
     archives: 'Archives',
     cmdb: 'CMDB',
     rack_views: 'Rack views',
+    topology: 'トポロジーマップ',
     infrastructure: 'インフラストラクチャ',
     business_group: 'ビジネスグループ',
     devices: 'デバイスリスト',

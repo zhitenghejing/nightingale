@@ -35,6 +35,7 @@ type Center struct {
 	RSA                   httpx.RSAConfig
 	AIAgent               AIAgent
 	Archives              ArchiveConfig
+	Topology              TopologyConfig
 	Collection            CollectionConfig
 	Ops                   OpsConfig
 	RemoteDiagnostics     remotediag.Config
@@ -142,6 +143,10 @@ type ArchiveConfig struct {
 	NodePath             string
 	LibreOfficePath      string
 	ExportTimeoutSeconds int
+}
+
+type TopologyConfig struct {
+	DataDir string
 }
 
 // CollectionConfig gates center-owned SNMP management and its dedicated provider route.

@@ -16,6 +16,7 @@ const zh_HK = {
     archives: '檔案管理',
     cmdb: 'CMDB',
     rack_views: '机柜图',
+    topology: '拓撲圖',
     infrastructure: '基礎設施',
     business_group: '業務組',
     devices: '設備列表',
