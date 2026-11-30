@@ -720,6 +720,8 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.GET("/config", rt.auth(), rt.admin(), rt.configGetByKey)
 		pages.PUT("/config", rt.auth(), rt.admin(), rt.configPutByKey)
 		pages.GET("/site-info", rt.siteInfo)
+		pages.GET("/site-vpn/status", rt.auth(), rt.admin(), siteVPNLocal, siteVPNStatus)
+		pages.POST("/site-vpn/pair", rt.auth(), rt.admin(), siteVPNLocal, siteVPNPair)
 
 		// AI Config management
 		pages.GET("/ai-agents", rt.auth(), rt.admin(), rt.aiAgentGets)

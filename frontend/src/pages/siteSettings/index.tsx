@@ -6,6 +6,7 @@ import PageLayout, { HelpLink } from '@/components/pageLayout';
 import { IS_ENT } from '@/utils/constant';
 import { getN9eConfig, putN9eConfig } from './services';
 import './locale';
+import VPNAccess from './VPNAccess';
 import { languages, languageLabels } from '@/i18n';
 import { getDefaultAlertSeverityName } from '@/utils/alertSeverity';
 
@@ -44,6 +45,7 @@ export default function index() {
       }
     >
       <div className='srm'>
+        <VPNAccess />
         <div>
           <Card>
             <Form
