@@ -960,3 +960,26 @@ CREATE TABLE IF NOT EXISTS topology_version (
   UNIQUE KEY idx_topology_diagram_sequence (diagram_id, sequence),
   KEY idx_topology_conversion (status, claim_until)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+-- V1.7 managed site access.
+CREATE TABLE IF NOT EXISTS `site_access_projection` (
+  `site_id` VARCHAR(64) NOT NULL, `version` BIGINT UNSIGNED NOT NULL, `payload` LONGTEXT NOT NULL,
+  `confirmed_at` BIGINT NOT NULL, PRIMARY KEY (`site_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS `site_access_user` (
+  `person_id` VARCHAR(64) NOT NULL, `issuer` VARCHAR(255) NOT NULL, `subject` VARCHAR(191) NOT NULL,
+  `local_id` BIGINT NOT NULL, `group_id` BIGINT NOT NULL DEFAULT 0, `generated` BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (`person_id`), UNIQUE INDEX `idx_site_access_user_local` (`local_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS `site_access_audit` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT, `person_id` VARCHAR(64) NOT NULL, `site_id` VARCHAR(64) NOT NULL,
+  `target_id` BIGINT NOT NULL, `request_id` VARCHAR(96) NOT NULL, `before` VARCHAR(64) NOT NULL,
+  `after` VARCHAR(64) NOT NULL, `created_at` BIGINT NOT NULL, PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS `site_access_event` (
+  `key` VARCHAR(64) NOT NULL, `alert_id` BIGINT NOT NULL, `rule_id` BIGINT NOT NULL,
+  `people` LONGTEXT NOT NULL, `expires_at` BIGINT NOT NULL, `next_at` BIGINT NOT NULL,
+  `attempts` BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (`key`),
+  INDEX `idx_site_access_event_expiry` (`expires_at`), INDEX `idx_site_access_event_next` (`next_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

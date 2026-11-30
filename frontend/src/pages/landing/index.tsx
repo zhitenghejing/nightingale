@@ -38,6 +38,7 @@ import {
 import PageLayout from '@/components/pageLayout';
 import DocumentDrawer from '@/components/DocumentDrawer';
 import { IS_PLUS } from '@/utils/constant';
+import { managedSiteSession } from '@/utils/managedSite';
 import { useAiChatContext } from '@/components/AiChatNG';
 import { buildPageFrom, getRecommendByUrl } from '@/components/AiChatNG/recommend';
 import {
@@ -117,6 +118,7 @@ export default function Landing() {
 
   const handleAskAi = useCallback(
     (prefill?: string) => {
+      if (managedSiteSession) return;
       const recommend = getRecommendByUrl('/landing', i18n.language);
       openAiChat({
         queryPageFrom: buildPageFrom({ url: '/landing' }),
@@ -166,10 +168,12 @@ export default function Landing() {
                   <BookOpenText className='n9e-landing-hero-btn-icon' strokeWidth={1.9} />
                   <span>{t('hero.primaryAction')}</span>
                 </a>
-                <button className='n9e-landing-hero-btn n9e-landing-hero-btn-secondary' type='button' onClick={() => handleAskAi()}>
-                  <Sparkles className='n9e-landing-hero-btn-icon n9e-landing-ai-breath-icon' strokeWidth={1.9} />
-                  <span>{t('hero.secondaryAction')}</span>
-                </button>
+                {!managedSiteSession && (
+                  <button className='n9e-landing-hero-btn n9e-landing-hero-btn-secondary' type='button' onClick={() => handleAskAi()}>
+                    <Sparkles className='n9e-landing-hero-btn-icon n9e-landing-ai-breath-icon' strokeWidth={1.9} />
+                    <span>{t('hero.secondaryAction')}</span>
+                  </button>
+                )}
                 <a className='n9e-landing-hero-btn n9e-landing-hero-btn-ghost' href={DOC_LINKS.github} target='_blank' rel='noopener noreferrer'>
                   <Star className='n9e-landing-hero-btn-icon' strokeWidth={1.9} />
                   <span>GitHub</span>
@@ -191,7 +195,7 @@ export default function Landing() {
 
           {/* Section 1.5 · 新手任务清单（仅开源版、且仍有未完成步骤时展示） */}
           {/* 专业版同样展示：/landing 路由本身已是 !IS_ENT，这里跟着放开即可 */}
-          <OnboardingChecklist />
+          {!managedSiteSession && <OnboardingChecklist />}
 
           {/* Section header for the matrix */}
           <div className='n9e-landing-header'>

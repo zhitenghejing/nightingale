@@ -38,6 +38,7 @@ type Center struct {
 	Topology              TopologyConfig
 	Collection            CollectionConfig
 	Ops                   OpsConfig
+	SiteAccess            SiteAccessConfig
 	RemoteDiagnostics     remotediag.Config
 
 	// Sandbox isolates execution of user-uploaded Skill Python/Bash scripts
@@ -160,4 +161,30 @@ type CollectionConfig struct {
 	MaxConfigBytes     int
 	StaleSeconds       int
 	FutureSeconds      int
+}
+
+// SiteAccessConfig enables the optional GVA-managed access endpoints.
+type SiteAccessConfig struct {
+	Enable                bool
+	SiteID                string
+	TenantID              string
+	ControlOrigin         string
+	RemoteOrigin          string
+	SiteName              string
+	ControlCAFile         string
+	ClientCertFile        string
+	ClientKeyFile         string
+	GatewayKeyFile        string
+	MobileKeyFile         string
+	NotifyKeyFile         string
+	Issuer                string
+	ClientID              string
+	OIDCSecretFile        string
+	AlertPush             bool
+	AllowLANReadonlyGrace bool
+	LANEmergencyUsers     []string
+	Bind                  string
+	ServerCertFile        string
+	ServerKeyFile         string
+	IngressCAFile         string
 }

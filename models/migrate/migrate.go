@@ -286,6 +286,7 @@ func MigrateTables(db *gorm.DB) error {
 
 	dts = append(dts, models.ArchiveTables()...)
 	dts = append(dts, &models.TopologyDiagram{}, &models.TopologyVersion{})
+	dts = append(dts, &models.SiteAccessProjection{}, &models.SiteAccessUser{}, &models.SiteAccessAudit{}, &models.SiteAccessEvent{})
 	dts = append(dts, models.MonitorTables()...)
 	dts = append(dts, models.OpsTables()...)
 	dts = append(dts, models.KnowledgeTables()...)

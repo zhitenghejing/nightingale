@@ -345,10 +345,73 @@ def archive_legacy(directory):
     staging.replace(archive)
 
 
-def app_config(binding, backend_port):
+def site_access_preview(binding):
+    """Load an opt-in private managed-site profile for a development preview."""
+    path = instance(binding) / "site-access.json"
+    if not path.exists():
+        return {}, {}
+    if (binding.get("role", "development") != "development" or path.is_symlink()
+            or not path.is_file() or path.stat().st_uid != os.getuid()
+            or path.stat().st_mode & 0o077):
+        raise ValueError("managed site access requires a private development preview profile")
+    profile = json.loads(path.read_text())
+    if not isinstance(profile, dict) or set(profile) != {"site", "gateway"}:
+        raise ValueError("managed preview requires site and gateway configuration")
+    site, gateway = profile["site"], profile["gateway"]
+    site_keys = {
+        "SiteID", "TenantID", "ControlOrigin", "RemoteOrigin", "SiteName", "ControlCAFile",
+        "ClientCertFile", "ClientKeyFile", "GatewayKeyFile", "Issuer", "ClientID",
+        "OIDCSecretFile", "Bind", "ServerCertFile", "ServerKeyFile", "IngressCAFile",
+    }
+    gateway_keys = {"siteGatewayAddress", "siteGatewayCAFile", "oidcHTTPSProxy"}
+    for settings, keys in ((site, site_keys), (gateway, gateway_keys)):
+        if (not isinstance(settings, dict) or set(settings) != keys
+                or not all(isinstance(value, str) and value and "\x00" not in value for value in settings.values())):
+            raise ValueError("invalid managed preview settings")
+
+    def network_address(value, scheme=None, loopback=False):
+        parsed = urlsplit(value if scheme else "//" + value)
+        address = ipaddress.ip_address(parsed.hostname)
+        if (parsed.scheme != (scheme or "") or parsed.path or parsed.query or parsed.fragment or parsed.username
+                or parsed.password or not parsed.port or address.version != 4 or not address.is_private
+                or (loopback and not address.is_loopback)):
+            raise ValueError("managed preview requires explicit private listener addresses")
+        return parsed
+
+    network_address(site["Bind"])
+    network_address(site["ControlOrigin"], "https", loopback=True)
+    network_address(gateway["siteGatewayAddress"], loopback=True)
+    network_address(gateway["oidcHTTPSProxy"], "http", loopback=True)
+    browser = urlsplit(site["RemoteOrigin"])
+    if (site["RemoteOrigin"] != binding.get("url") or browser.scheme != "https" or not browser.hostname
+            or browser.path or browser.query or browser.fragment or browser.username or browser.password):
+        raise ValueError("managed preview Web origin must be the reserved preview URL")
+    issuer = urlsplit(site["Issuer"])
+    if (issuer.scheme != "https" or not issuer.hostname or not issuer.path
+            or issuer.query or issuer.fragment or issuer.username or issuer.password):
+        raise ValueError("managed preview requires a Keycloak HTTPS issuer")
+
+    private_keys = {"ClientKeyFile", "GatewayKeyFile", "OIDCSecretFile", "ServerKeyFile"}
+    for name, value in {**site, **gateway}.items():
+        if not name.lower().endswith("file"):
+            continue
+        file = Path(value)
+        if (not file.is_absolute() or not file.is_file()
+                or (name in private_keys and (file.stat().st_uid != os.getuid() or file.stat().st_mode & 0o077))):
+            raise ValueError("managed preview requires existing TLS and identity files")
+    return site, {**gateway, "siteGatewayHost": browser.hostname}
+
+
+def app_config(binding, backend_port, site_settings=None):
     # A dedicated minimal profile: never inherit production DSNs, writers or notifications.
     directory = instance(binding)
     resource = json.loads((directory / "postgres.json").read_text())
+    site_settings = site_access_preview(binding)[0] if site_settings is None else site_settings
+    site_config = ""
+    if site_settings:
+        site_config = ("EventHistoryGroupView = true\n[Center.SiteAccess]\n"
+                       "Enable = true\nAllowLANReadonlyGrace = true\n"
+                       + "".join(f"{key} = {json.dumps(value)}\n" for key, value in site_settings.items()))
     collector_file = directory / "collector.json"
     collector = json.loads(collector_file.read_text()) if collector_file.exists() else None
     additional_file = directory / "collector-additional.json"
@@ -454,6 +517,7 @@ UseFileAssets = {str(bool(binding.get('frontendDir') or binding.get('inTreeFront
 MetricsYamlFile = {json.dumps(str(ROOT / 'etc/metrics.yaml'))}
 BuiltinIntegrationsDir = {json.dumps(str(ROOT / 'integrations'))}
 I18NHeaderKey = "X-Language"
+{site_config}
 {collection_config}
 {ops_config}
 [Center.AIAgent]
@@ -552,7 +616,8 @@ def build(binding, profile):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         backend_port = sock.getsockname()[1]
-    (directory / "run/etc/config.toml").write_text(app_config(binding, backend_port))
+    site_settings, site_gateway = site_access_preview(binding)
+    (directory / "run/etc/config.toml").write_text(app_config(binding, backend_port, site_settings))
     # Config assets are private per instance, with no generated files in source.
     for name in ("i18n", "metrics.yaml", "ops.yaml"):
         src = ROOT / "etc" / name
@@ -568,6 +633,7 @@ def build(binding, profile):
                 "binary": str(directory / "run/n9e"), "runDir": str(directory / "run"),
                 "tempDir": str(temp),
                 "credentialsFile": str(directory / "credentials.json")}
+    manifest.update(site_gateway)
     if lan_url(binding):
         manifest["lanHost"] = binding["lanHost"]
     manifest.update(databaseDsn=resource["dsn"], prometheusURL=resource["prometheusURL"],

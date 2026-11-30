@@ -1454,3 +1454,25 @@ CREATE TABLE IF NOT EXISTS topology_version (
 CREATE INDEX IF NOT EXISTS idx_topology_diagram_listing ON topology_diagram (deleted, updated_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_topology_diagram_sequence ON topology_version (diagram_id, sequence);
 CREATE INDEX IF NOT EXISTS idx_topology_conversion ON topology_version (status, claim_until);
+
+
+-- V1.7 managed site access.
+CREATE TABLE IF NOT EXISTS site_access_projection (
+  site_id VARCHAR(64) PRIMARY KEY, version BIGINT NOT NULL, payload TEXT NOT NULL, confirmed_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_access_user (
+  person_id VARCHAR(64) PRIMARY KEY, issuer VARCHAR(255) NOT NULL, subject VARCHAR(191) NOT NULL,
+  local_id BIGINT NOT NULL, group_id BIGINT NOT NULL DEFAULT 0, generated BOOLEAN NOT NULL DEFAULT false
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_site_access_user_local ON site_access_user(local_id);
+CREATE TABLE IF NOT EXISTS site_access_audit (
+  id BIGSERIAL PRIMARY KEY, person_id VARCHAR(64) NOT NULL, site_id VARCHAR(64) NOT NULL,
+  target_id BIGINT NOT NULL, request_id VARCHAR(96) NOT NULL, "before" VARCHAR(64) NOT NULL,
+  "after" VARCHAR(64) NOT NULL, created_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS site_access_event (
+  "key" VARCHAR(64) PRIMARY KEY, alert_id BIGINT NOT NULL, rule_id BIGINT NOT NULL,
+  people TEXT NOT NULL, expires_at BIGINT NOT NULL, next_at BIGINT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_site_access_event_expiry ON site_access_event(expires_at);
+CREATE INDEX IF NOT EXISTS idx_site_access_event_next ON site_access_event(next_at);
