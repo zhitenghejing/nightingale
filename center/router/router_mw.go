@@ -29,6 +29,7 @@ type AccessDetails struct {
 	AccessUuid   string
 	UserIdentity string
 	ManagedLAN   bool
+	LANVersion   uint64
 }
 
 func (rt *Router) handleProxyUser(c *gin.Context) *models.User {
@@ -115,7 +116,7 @@ func (rt *Router) setAuthUser(c *gin.Context, userid int64, username string) {
 		ginx.Bomb(http.StatusUnauthorized, models.ErrUserDisabled)
 	}
 
-	allowed, readOnly := rt.siteLANAccess(c, userid, c.GetBool(managedLANSessionKey), true)
+	allowed, readOnly := rt.siteLANAccess(c, userid, c.GetBool(managedLANSessionKey), c.GetUint64(lanVersionKey), true)
 	if !allowed {
 		ginx.Bomb(http.StatusUnauthorized, "site access is no longer available")
 	}
@@ -213,6 +214,7 @@ func (rt *Router) tokenAuth() gin.HandlerFunc {
 		}
 
 		c.Set(managedLANSessionKey, metadata.ManagedLAN)
+		c.Set(lanVersionKey, metadata.LANVersion)
 		rt.setAuthUser(c, userid, arr[1])
 
 		c.Next()
@@ -498,8 +500,12 @@ func (rt *Router) extractTokenMetadata(r *http.Request) (*AccessDetails, error) 
 			return nil, errors.New("unauthorized")
 		}
 		managedLAN, _ := claims[managedLANClaim].(bool)
+		version, err := lanSessionVersion(claims)
+		if err != nil {
+			return nil, errors.New("invalid site session version")
+		}
 		return &AccessDetails{
-			AccessUuid: accessUuid, UserIdentity: identity, ManagedLAN: managedLAN,
+			AccessUuid: accessUuid, UserIdentity: identity, ManagedLAN: managedLAN, LANVersion: version,
 		}, nil
 	}
 
@@ -642,10 +648,10 @@ type TokenDetails struct {
 }
 
 func (rt *Router) createTokens(signingKey, userIdentity string) (*TokenDetails, error) {
-	return rt.createSessionTokens(signingKey, userIdentity, false)
+	return rt.createSessionTokens(signingKey, userIdentity, false, 0)
 }
 
-func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLAN bool) (*TokenDetails, error) {
+func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLAN bool, sessionVersion uint64) (*TokenDetails, error) {
 	td := &TokenDetails{}
 	td.AtExpires = time.Now().Add(time.Minute * time.Duration(rt.HTTP.JWTAuth.AccessExpired)).Unix()
 	td.AccessUuid = uuid.NewString()
@@ -662,6 +668,7 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	atClaims["exp"] = td.AtExpires
 	if managedLAN {
 		atClaims[managedLANClaim] = true
+		atClaims[lanVersionClaim] = strconv.FormatUint(sessionVersion, 10)
 	}
 	at := jwt.NewWithClaims(jwt.SigningMethodHS256, atClaims)
 	td.AccessToken, err = at.SignedString([]byte(signingKey))
@@ -676,6 +683,7 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	rtClaims["exp"] = td.RtExpires
 	if managedLAN {
 		rtClaims[managedLANClaim] = true
+		rtClaims[lanVersionClaim] = strconv.FormatUint(sessionVersion, 10)
 	}
 	jrt := jwt.NewWithClaims(jwt.SigningMethodHS256, rtClaims)
 	td.RefreshToken, err = jrt.SignedString([]byte(signingKey))

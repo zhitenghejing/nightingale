@@ -50,13 +50,14 @@ var (
 type Config = cconf.SiteAccessConfig
 
 type Person struct {
-	ID            string `json:"id"`
-	Issuer        string `json:"issuer"`
-	Subject       string `json:"subject"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	Active        bool   `json:"active"`
-	LocalUsername string `json:"localUsername,omitempty"`
+	ID             string `json:"id"`
+	Issuer         string `json:"issuer"`
+	Subject        string `json:"subject"`
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	Active         bool   `json:"active"`
+	LocalUsername  string `json:"localUsername,omitempty"`
+	SessionVersion uint64 `json:"sessionVersion,omitempty"`
 }
 
 type Grant struct {
@@ -80,11 +81,12 @@ type Snapshot struct {
 }
 
 type acknowledgment struct {
-	Version         uint64   `json:"version"`
-	GroupIDs        []int64  `json:"groupIds"`
-	Healthy         bool     `json:"healthy"`
-	ReadyGrantIDs   []string `json:"readyGrantIds"`
-	FailedPersonIDs []string `json:"failedPersonIds"`
+	Version                   uint64   `json:"version"`
+	GroupIDs                  []int64  `json:"groupIds"`
+	Healthy                   bool     `json:"healthy"`
+	ReadyGrantIDs             []string `json:"readyGrantIds"`
+	FailedPersonIDs           []string `json:"failedPersonIds"`
+	EmployeeSessionRevocation bool     `json:"employeeSessionRevocation"`
 }
 
 type Service struct {
@@ -255,7 +257,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 	if snapshot.SiteID != s.cfg.SiteID || snapshot.TenantID != s.cfg.TenantID {
 		return acknowledgment{}, errors.New("site snapshot identity mismatch")
 	}
-	ack := acknowledgment{Version: snapshot.Version, Healthy: true, GroupIDs: []int64{}, ReadyGrantIDs: []string{}, FailedPersonIDs: []string{}}
+	ack := acknowledgment{Version: snapshot.Version, Healthy: true, EmployeeSessionRevocation: true, GroupIDs: []int64{}, ReadyGrantIDs: []string{}, FailedPersonIDs: []string{}}
 	snapshot.People = slices.Clone(snapshot.People)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var prior models.SiteAccessProjection
@@ -629,8 +631,9 @@ func (s *Service) loadProjection(db *gorm.DB, now time.Time, lock bool, validFor
 
 // LocalEmployee checks membership for the managed LAN OIDC login and lazily
 // creates a no-roles user when no approved legacy mapping already exists.
-func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*models.User, error) {
+func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*models.User, uint64, error) {
 	var user *models.User
+	var sessionVersion uint64
 	now := time.Now()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		snapshot, err := s.projection(tx, now, true)
@@ -652,11 +655,12 @@ func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*m
 			if user == nil || user.IsDisabled() || user.IsAdmin() || (!link.Generated && protectedLocal(user, s.cfg.LANEmergencyUsers)) {
 				return errForbidden
 			}
+			sessionVersion = person.SessionVersion
 			return nil
 		}
 		return errForbidden
 	})
-	return user, err
+	return user, sessionVersion, err
 }
 
 func digest(input string) string {
@@ -675,7 +679,7 @@ func randBytes() []byte {
 }
 
 // LANAccess distinguishes online access from the optional read-only grace.
-func (s *Service) LANAccess(ctx context.Context, id int64, managedSession, safeRead bool) (allowed, readOnly bool) {
+func (s *Service) LANAccess(ctx context.Context, id int64, managedSession bool, sessionVersion uint64, safeRead bool) (allowed, readOnly bool) {
 	db := s.db.WithContext(ctx)
 	link, err := managedLocalLink(db, id, s.cfg.LANEmergencyUsers)
 	if err != nil {
@@ -698,7 +702,7 @@ func (s *Service) LANAccess(ctx context.Context, id int64, managedSession, safeR
 	}
 	for _, person := range snapshot.People {
 		if person.ID == link.PersonID && person.Issuer == link.Issuer &&
-			person.Subject == link.Subject && person.Kind == "employee" && person.Active {
+			person.Subject == link.Subject && person.Kind == "employee" && person.Active && person.SessionVersion == sessionVersion {
 			return true, readOnly
 		}
 	}

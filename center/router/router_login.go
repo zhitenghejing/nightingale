@@ -229,7 +229,12 @@ func (rt *Router) refreshPost(c *gin.Context) {
 		}
 
 		managedLAN, _ := claims[managedLANClaim].(bool)
-		if allowed, _ := rt.siteLANAccess(c, u.Id, managedLAN, false); !allowed {
+		version, err := lanSessionVersion(claims)
+		if err != nil {
+			ginx.NewRender(c, http.StatusUnauthorized).Message("invalid site session version")
+			return
+		}
+		if allowed, _ := rt.siteLANAccess(c, u.Id, managedLAN, version, false); !allowed {
 			ginx.NewRender(c, http.StatusUnauthorized).Message("site access is no longer available")
 			return
 		}
@@ -245,7 +250,7 @@ func (rt *Router) refreshPost(c *gin.Context) {
 		rt.deleteAuth(c.Request.Context(), strings.Split(refreshUuid, "++")[0])
 
 		// Create new pairs of refresh and access tokens
-		ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, managedLAN)
+		ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, managedLAN, version)
 		ginx.Dangerous(err)
 		ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 
@@ -334,12 +339,13 @@ func (rt *Router) loginCallback(c *gin.Context) {
 	}
 
 	var user *models.User
+	var sessionVersion uint64
 	if rt.Center.SiteAccess.Enable {
 		if rt.SiteAccess == nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site identity service unavailable"))
 			return
 		}
-		user, err = rt.SiteAccess.LocalEmployee(rctx, ret.Issuer, ret.Subject)
+		user, sessionVersion, err = rt.SiteAccess.LocalEmployee(rctx, ret.Issuer, ret.Subject)
 		if err != nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site access not approved"))
 			return
@@ -382,7 +388,7 @@ func (rt *Router) loginCallback(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, rt.Center.SiteAccess.Enable)
+	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, rt.Center.SiteAccess.Enable, sessionVersion)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(rctx, userIdentity, ts))
 

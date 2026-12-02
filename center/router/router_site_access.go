@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
@@ -31,6 +32,8 @@ func (rt *Router) configSiteAccess() {
 const (
 	managedLANClaim      = "site_lan_oidc"
 	managedLANSessionKey = "siteLANSession"
+	lanVersionClaim      = "site_lan_version"
+	lanVersionKey        = "siteLANVersion"
 	lanReadonlyKey       = "siteLANReadonly"
 )
 
@@ -47,14 +50,24 @@ func safeLANRead(method, path string) bool {
 	}
 }
 
-func (rt *Router) siteLANAccess(c *gin.Context, id int64, managedSession, tryReadonly bool) (bool, bool) {
+// Legacy managed tokens were issued before the first credential reset (version zero).
+func lanSessionVersion(claims map[string]any) (uint64, error) {
+	raw, exists := claims[lanVersionClaim]
+	if !exists {
+		return 0, nil
+	}
+	value, _ := raw.(string)
+	return strconv.ParseUint(value, 10, 64)
+}
+
+func (rt *Router) siteLANAccess(c *gin.Context, id int64, managedSession bool, sessionVersion uint64, tryReadonly bool) (bool, bool) {
 	if !rt.Center.SiteAccess.Enable {
 		return !managedSession, false
 	}
 	if rt.SiteAccess == nil {
 		return !managedSession && rt.unmanagedSiteUser(c, id), false
 	}
-	return rt.SiteAccess.LANAccess(c.Request.Context(), id, managedSession, tryReadonly)
+	return rt.SiteAccess.LANAccess(c.Request.Context(), id, managedSession, sessionVersion, tryReadonly)
 }
 
 func (rt *Router) unmanagedSiteUser(c *gin.Context, id int64) bool {

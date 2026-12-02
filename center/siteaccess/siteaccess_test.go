@@ -227,15 +227,15 @@ func TestMachineChannelAndEmployeeMapping(t *testing.T) {
 	if _, err := s.apply(context.Background(), snapshot, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.LocalEmployee(context.Background(), employee.Issuer, employee.Subject)
+	user, _, err := s.LocalEmployee(context.Background(), employee.Issuer, employee.Subject)
 	if err != nil || user.Id == 0 || user.Roles != "" {
 		t.Fatalf("local employee did not start unprivileged: %v", err)
 	}
-	bound, err := s.LocalEmployee(context.Background(), legacy.Issuer, legacy.Subject)
+	bound, _, err := s.LocalEmployee(context.Background(), legacy.Issuer, legacy.Subject)
 	if err != nil || bound.Id != old.Id || bound.Roles != old.Roles {
 		t.Fatalf("old permissions not preserved: %v", err)
 	}
-	allowed, readOnly := s.LANAccess(context.Background(), user.Id, true, false)
+	allowed, readOnly := s.LANAccess(context.Background(), user.Id, true, 0, false)
 	if UnmanagedLocal(context.Background(), s.db, user.Id, nil) || !allowed || readOnly {
 		t.Fatal("employee alternate authentication was not blocked")
 	}
@@ -267,8 +267,42 @@ func TestMachineChannelAndEmployeeMapping(t *testing.T) {
 	if _, err := s.apply(context.Background(), snapshot, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if allowed, _ := s.LANAccess(context.Background(), user.Id, true, false); allowed {
+	if allowed, _ := s.LANAccess(context.Background(), user.Id, true, 0, false); allowed {
 		t.Fatal("removed employee can use an existing LAN session")
+	}
+}
+
+func TestEmployeePasswordResetRejectsOldSessionAfterResync(t *testing.T) {
+	ctx := context.Background()
+	s, snapshot, _ := fixture(t)
+	employee := Person{ID: "employee-reset", Issuer: s.cfg.Issuer, Subject: "employee-reset-sub", Name: "Employee", Kind: "employee", Active: true}
+	snapshot.People = append(snapshot.People, employee)
+	snapshot.Version++
+	if _, err := s.apply(ctx, snapshot, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	user, previousVersion, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed, _ := s.LANAccess(ctx, user.Id, true, previousVersion, false); !allowed {
+		t.Fatal("first session was denied")
+	}
+
+	snapshot.Version++
+	snapshot.People[1].SessionVersion = previousVersion + 1
+	if _, err := s.apply(ctx, snapshot, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, _ := s.LANAccess(ctx, user.Id, true, previousVersion, false); allowed {
+		t.Fatal("session issued before password reset is still accepted")
+	}
+	relogin, currentVersion, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject)
+	if err != nil || relogin.Id != user.Id || currentVersion != previousVersion+1 {
+		t.Fatalf("fresh login did not retain the local identity and get the new session version: %v", err)
+	}
+	if allowed, _ := s.LANAccess(ctx, user.Id, true, currentVersion, false); !allowed {
+		t.Fatal("session obtained after password reset was denied")
 	}
 }
 
@@ -292,13 +326,13 @@ func TestLANReadOnlyGraceUsesOnlyActiveOnlineSessions(t *testing.T) {
 	if _, err := s.apply(ctx, snapshot, now); err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject)
+	user, _, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check := func(managed, safe, wantAllowed, wantReadOnly bool) {
 		t.Helper()
-		allowed, readOnly := s.LANAccess(ctx, user.Id, managed, safe)
+		allowed, readOnly := s.LANAccess(ctx, user.Id, managed, 0, safe)
 		if allowed != wantAllowed || readOnly != wantReadOnly {
 			t.Fatalf("managed=%t safe=%t got (%t,%t), want (%t,%t)", managed, safe, allowed, readOnly, wantAllowed, wantReadOnly)
 		}
@@ -318,7 +352,7 @@ func TestLANReadOnlyGraceUsesOnlyActiveOnlineSessions(t *testing.T) {
 	check(true, true, true, true)
 	check(true, false, false, false)
 	check(false, true, false, false)
-	if _, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject); err == nil {
+	if _, _, err := s.LocalEmployee(ctx, employee.Issuer, employee.Subject); err == nil {
 		t.Fatal("a stale projection opened a new managed session")
 	}
 	backdate(31 * time.Minute)
@@ -369,16 +403,16 @@ func TestInvalidLegacyMappingsLeaveOtherRosterAndNativeEmergencyHealthy(t *testi
 		if !UnmanagedLocal(ctx, s.db, user.Id, s.cfg.LANEmergencyUsers) {
 			t.Fatalf("emergency account %d lost local authentication", i)
 		}
-		if allowed, _ := s.LANAccess(ctx, user.Id, true, true); allowed {
+		if allowed, _ := s.LANAccess(ctx, user.Id, true, 0, true); allowed {
 			t.Fatalf("emergency account %d accepted managed session", i)
 		}
 	}
 	for _, i := range []int{0, 1, 2, 4, 5} {
-		if _, err := s.LocalEmployee(ctx, s.cfg.Issuer, "sub-"+strconv.Itoa(i)); err == nil {
+		if _, _, err := s.LocalEmployee(ctx, s.cfg.Issuer, "sub-"+strconv.Itoa(i)); err == nil {
 			t.Fatalf("unavailable local mapping %d was accepted", i)
 		}
 	}
-	person, err := s.LocalEmployee(ctx, s.cfg.Issuer, "sub-3")
+	person, _, err := s.LocalEmployee(ctx, s.cfg.Issuer, "sub-3")
 	if err != nil || person.Id != users[3].Id {
 		t.Fatalf("valid existing local employee mapping was not preserved: %v", err)
 	}
