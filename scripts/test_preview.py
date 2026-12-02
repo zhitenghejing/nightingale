@@ -61,6 +61,43 @@ class PreviewTest(unittest.TestCase):
                 self.assertEqual(config["Redis"]["RedisType"], "miniredis")
                 self.assertFalse(config["EmbeddedTSDB"]["Enable"])
 
+    def test_managed_site_preview_requires_private_opt_in_and_keeps_services_closed(self):
+        binding = {"instance": "site-instance", "role": "development", "url": "https://n9e-dev1.zhiteng.win"}
+        directory = preview.instance(binding)
+        directory.mkdir(parents=True)
+        (directory / "postgres.json").write_text(json.dumps({"dsn": "isolated-preview"}))
+        self.assertEqual(preview.site_access_preview(binding), ({}, {}))
+        files = {}
+        for key in ("ControlCAFile", "ClientCertFile", "ClientKeyFile", "GatewayKeyFile",
+                    "OIDCSecretFile", "ServerCertFile", "ServerKeyFile", "IngressCAFile"):
+            file = directory / key
+            file.touch(mode=0o600)
+            files[key] = str(file)
+        site = {"SiteID": "test-site", "TenantID": "test-tenant", "SiteName": "Development",
+                "ControlOrigin": "https://127.0.0.1:30442", "RemoteOrigin": binding["url"],
+                "Bind": "10.222.241.1:30444", "Issuer": "https://auth.example.invalid/realms/preview",
+                "ClientID": "night-preview", **files}
+        gateway = {"siteGatewayAddress": "127.0.0.1:30445", "siteGatewayCAFile": files["IngressCAFile"],
+                   "oidcHTTPSProxy": "http://127.0.0.1:30446"}
+        path = directory / "site-access.json"
+        preview.write_json(path, {"site": site, "gateway": gateway})
+        config = tomllib.loads(preview.app_config(binding, 30310))
+        self.assertTrue(config["Center"]["EventHistoryGroupView"])
+        self.assertTrue(config["Center"]["SiteAccess"]["Enable"])
+        self.assertEqual(config["Center"]["SiteAccess"]["Bind"], site["Bind"])
+        self.assertFalse(config["HTTP"]["APIForService"]["Enable"])
+        self.assertEqual(preview.site_access_preview(binding)[1]["siteGatewayHost"], "n9e-dev1.zhiteng.win")
+
+        with self.assertRaisesRegex(ValueError, "private development"):
+            preview.site_access_preview({**binding, "role": "stable"})
+        preview.write_json(path, {"site": {**site, "RemoteOrigin": "https://other.example.invalid"}, "gateway": gateway})
+        with self.assertRaisesRegex(ValueError, "reserved preview URL"):
+            preview.site_access_preview(binding)
+        preview.write_json(path, {"site": site, "gateway": {**gateway, "oidcHTTPSProxy": "http://192.168.1.1:8080"}})
+        with self.assertRaisesRegex(ValueError, "explicit private listener"):
+            preview.site_access_preview(binding)
+
+
     def test_operations_demo_is_private_loopback_and_never_enables_production_execution(self):
         binding = {"instance": "ops-instance", "role": "development", "profile": "basic"}
         directory = preview.instance(binding)

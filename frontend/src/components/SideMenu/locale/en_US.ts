@@ -16,6 +16,7 @@ const en_US = {
     archives: 'Archives',
     cmdb: 'CMDB',
     rack_views: 'Rack views',
+    topology: 'Topology Maps',
     infrastructure: 'Infrastructure',
     business_group: 'Business group',
     devices: 'Hosts',

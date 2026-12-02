@@ -20,9 +20,10 @@ import (
 	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/center/cstats"
 	"github.com/ccfos/nightingale/v6/center/metas"
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/center/sso"
 	"github.com/ccfos/nightingale/v6/conf"
-	_ "github.com/ccfos/nightingale/v6/front/statik"
+	"github.com/ccfos/nightingale/v6/front/statik"
 	"github.com/ccfos/nightingale/v6/memsto"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/aop"
@@ -36,6 +37,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/sandbox"
+	"github.com/ccfos/nightingale/v6/pkg/topology"
 	"github.com/ccfos/nightingale/v6/pkg/version"
 	"github.com/ccfos/nightingale/v6/prom"
 	"github.com/ccfos/nightingale/v6/pushgw/idents"
@@ -44,7 +46,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rakyll/statik/fs"
 	"github.com/toolkits/pkg/logger"
 	"github.com/toolkits/pkg/runner"
 )
@@ -76,6 +77,8 @@ type Router struct {
 	CollectionStatus *collection.StatusService
 	Ops              *ops.Service
 	Library          *knowledgebase.Store
+	Topology         *topology.Store
+	SiteAccess       *siteaccess.Service
 
 	// Pushgw is this deployment's forwarding config. It is only read to answer
 	// "which datasource do host metrics end up in" (categrafMeta), so it is set
@@ -286,8 +289,9 @@ func (rt *Router) Config(r *gin.Engine) {
 	r.Use(languageDetector(rt.Center.I18NHeaderKey))
 	r.Use(aop.Recovery())
 	rt.configCMDB(r)
+	rt.configSiteAccess()
 
-	statikFS, err := fs.New()
+	statikFS, err := statik.FileSystem()
 	if err != nil {
 		logger.Errorf("cannot create statik fs: %v", err)
 	}
@@ -299,6 +303,7 @@ func (rt *Router) Config(r *gin.Engine) {
 	pagesPrefix := "/api/n9e"
 	pages := r.Group(pagesPrefix)
 	rt.configArchiveRoutes(pages)
+	rt.configTopologyRoutes(pages)
 	rt.configOpsRoutes(pages)
 	rt.configLibraryRoutes(pages)
 	rt.configEnvironmentRoutes(pages)
@@ -432,6 +437,9 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.GET("/contact-keys", rt.auth(), rt.user(), rt.contactKeysGets)
 		pages.GET("/install-date", rt.auth(), rt.user(), rt.installDateGet)
 
+		if rt.Center.SiteAccess.Enable {
+			pages.GET("/site-access/health", rt.auth(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		}
 		pages.GET("/self/perms", rt.auth(), rt.user(), rt.permsGets)
 		pages.GET("/self/profile", rt.auth(), rt.user(), rt.selfProfileGet)
 		pages.PUT("/self/profile", rt.auth(), rt.user(), rt.selfProfilePut)
@@ -712,6 +720,8 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.GET("/config", rt.auth(), rt.admin(), rt.configGetByKey)
 		pages.PUT("/config", rt.auth(), rt.admin(), rt.configPutByKey)
 		pages.GET("/site-info", rt.siteInfo)
+		pages.GET("/site-vpn/status", rt.auth(), rt.admin(), siteVPNLocal, siteVPNStatus)
+		pages.POST("/site-vpn/pair", rt.auth(), rt.admin(), siteVPNLocal, siteVPNPair)
 
 		// AI Config management
 		pages.GET("/ai-agents", rt.auth(), rt.admin(), rt.aiAgentGets)
@@ -786,7 +796,7 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.DELETE("/notify-rules", rt.auth(), rt.user(), rt.perm("/notification-rules/del"), rt.notifyRulesDel)
 		pages.PUT("/notify-rule/:id", rt.auth(), rt.user(), rt.perm("/notification-rules/put"), rt.notifyRulePut)
 		pages.GET("/notify-rule/:id", rt.auth(), rt.user(), rt.perm("/notification-rules"), rt.notifyRuleGet)
-		pages.GET("/notify-rules", rt.auth(), rt.user(), rt.perm("/notification-rules"), rt.notifyRulesGet)
+		pages.GET("/notify-rules", rt.auth(), rt.user(), rt.notificationRuleReadPerm(), rt.notifyRulesGet)
 		pages.POST("/notify-rule/test", rt.auth(), rt.user(), rt.perm("/notification-rules"), rt.notifyTest)
 		pages.GET("/notify-rule/custom-params", rt.auth(), rt.user(), rt.perm("/notification-rules"), rt.notifyRuleCustomParamsGet)
 		pages.POST("/notify-rule/event-pipelines-tryrun", rt.auth(), rt.user(), rt.perm("/notification-rules/add"), rt.tryRunEventProcessorByNotifyRule)
@@ -1018,6 +1028,9 @@ func (rt *Router) Config(r *gin.Engine) {
 	rt.configRegisterA2A(r)
 
 	rt.configNoRoute(r, &statikFS)
+	if rt.SiteAccess != nil {
+		rt.SiteAccess.BindNative(r)
+	}
 
 }
 

@@ -27,6 +27,7 @@ import { IS_ENT, IS_PLUS } from '@/utils/constant';
 import { findMenuByPath, getCurrentMenuList } from '@/components/SideMenu/utils';
 import { MenuMatchResult } from '@/components/SideMenu/types';
 import FlashAiButton from '@/components/AiChatNG/FlashAiButton';
+import { managedSiteSession } from '@/utils/managedSite';
 
 import DocLink, { getProductDocumentLink } from './DocLink';
 import PageDocLink, { shouldShowPageDocLink } from './PageDocLink';
@@ -154,7 +155,7 @@ const PageLayout: React.FC<IPageLayoutProps> = ({
                         <div className='product-changelog absolute bottom-[2px] left-[7px]'></div>
                       </Button>
                     )}
-                    <FlashAiButton />
+                    {!managedSiteSession && <FlashAiButton />}
                     {rightArea}
                     <DocLink link={documentUrl} />
                     {!IS_ENT && !IS_PLUS && (

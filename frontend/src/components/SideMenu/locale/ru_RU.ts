@@ -16,6 +16,7 @@ const ru_RU = {
     archives: 'Archives',
     cmdb: 'CMDB',
     rack_views: 'Rack views',
+    topology: 'Карты топологии',
     infrastructure: 'Инфраструктура',
     business_group: 'Бизнес-группа',
     devices: 'Список устройств',
