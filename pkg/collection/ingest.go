@@ -87,6 +87,8 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 		clockErrors := map[string]bool{}
 		rejected := map[string]bool{}
 		probeReceived := map[string]string{}
+		type hostKeyResult struct{ result, fingerprint string }
+		hostKeys := map[string]hostKeyResult{}
 		for _, ts := range series {
 			labels := map[string]string{}
 			reserved := false
@@ -120,8 +122,11 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 				continue
 			}
 			name := labels["__name__"]
+			if name == sshPlugin+"_host_key" && labels["collection_mode"] != "probe" {
+				continue
+			}
 			isPing := pingMetric(name)
-			if !isPing && !strings.HasPrefix(name, "snmp_") && !strings.HasPrefix(name, "mysql_") {
+			if !isPing && !strings.HasPrefix(name, "snmp_") && !strings.HasPrefix(name, "mysql_") && !strings.HasPrefix(name, sshPlugin+"_") {
 				continue
 			}
 			if labels["collection_mode"] == "agent" {
@@ -135,7 +140,13 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 				if !ok {
 					continue
 				}
-				if !isPing && (d.Protocol == "mysql") != strings.HasPrefix(name, "mysql_") {
+				prefix := "snmp_"
+				if d.Protocol == "mysql" {
+					prefix = "mysql_"
+				} else if d.Protocol == "ssh" {
+					prefix = sshPlugin + "_"
+				}
+				if !isPing && !strings.HasPrefix(name, prefix) {
 					continue
 				}
 				// Even a previously assigned collector's rejected samples prevent a premature withdrawal observation.
@@ -182,16 +193,37 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 				if !ok || p.CollectorID != collector.ID || p.Revision != labels["collection_revision"] || labels["collection_device_id"] != "" {
 					continue
 				}
+				if p.Kind == sshHostKeyProbe {
+					if name != sshPlugin+"_host_key" || p.Result != "" || p.CleanupAt != 0 || p.Deadline <= time.Now().Unix() {
+						continue
+					}
+					if _, received := hostKeys[p.ID]; received {
+						continue
+					}
+					fingerprint := labels["fingerprint"]
+					for _, sample := range ts.Samples {
+						if !s.freshProbeSample(sample.Timestamp) {
+							continue
+						}
+						if sample.Value == 1 && validSSHFingerprint(fingerprint) {
+							hostKeys[p.ID] = hostKeyResult{"passed", fingerprint}
+							break
+						}
+						if sample.Value == 0 && fingerprint == "" {
+							hostKeys[p.ID] = hostKeyResult{result: "failed"}
+						}
+					}
+					continue // Discovery results never enter the metrics datasource.
+				}
+				if name == sshPlugin+"_host_key" {
+					continue
+				}
 				result := ""
 				if p.CleanupAt == 0 && p.Deadline > time.Now().Unix() {
 					out = append(out, ts)
-					if name == "snmp_up" || name == "mysql_up" {
+					if name == "snmp_up" || name == "mysql_up" || name == sshPlugin+"_up" {
 						for _, sample := range ts.Samples {
-							future := s.FutureSeconds
-							if future <= 0 {
-								future = 30
-							}
-							if sample.Timestamp > time.Now().Add(time.Duration(future)*time.Second).UnixMilli() || sample.Timestamp < time.Now().Add(-90*time.Second).UnixMilli() {
+							if !s.freshProbeSample(sample.Timestamp) {
 								continue
 							}
 							if sample.Value == 1 {
@@ -223,6 +255,12 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 				return err
 			}
 		}
+		for id, key := range hostKeys {
+			updates := map[string]interface{}{"last_received_at": now, "result": key.result, "state": "completed", "fingerprint": key.fingerprint}
+			if err := tx.Model(&models.MonitorProbe{}).Where("id = ? AND state = ? AND cleanup_at = 0 AND deadline > ?", id, "waiting", now).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
 		for id, result := range probeReceived {
 			updates := map[string]interface{}{"last_received_at": now}
 			if result != "" {
@@ -236,4 +274,13 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 		return nil
 	})
 	return out, err
+}
+
+func (s *Store) freshProbeSample(timestamp int64) bool {
+	future := s.FutureSeconds
+	if future <= 0 {
+		future = 30
+	}
+	now := time.Now()
+	return timestamp <= now.Add(time.Duration(future)*time.Second).UnixMilli() && timestamp >= now.Add(-90*time.Second).UnixMilli()
 }

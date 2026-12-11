@@ -28,7 +28,7 @@ func linuxARMSNMP() (CatalogDefinition, error) {
 采集定义与 Linux X86 模板共享 Net-SNMP OID，覆盖 CPU 使用率与核数、物理内存、Swap、1/5/15 分钟负载、磁盘 I/O 和运行时间。有效内存用量扣除 buffers 和 cache。磁盘速率需要至少两个有效样本。目标没有 Swap 或未开放某组 OID 时，对应图表可能无数据。部署前请用实际 ARM 主机核对 snmpd 视图和核心指标。
 
 内置告警覆盖 CPU、有效内存、Swap、负载和 SNMP 样本缺失，默认仅记录事件。
-`
+` + linuxSNMPDashboardReadme
 	for i := range definition.Pack.Metrics {
 		definition.Pack.Metrics[i].Typ = linuxARMSNMPIdent
 	}

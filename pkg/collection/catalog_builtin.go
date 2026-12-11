@@ -13,6 +13,20 @@ import (
 //go:embed linux_x86_snmp_v2.json
 var linuxX86SNMPDefinition []byte
 
+//go:embed linux_snmp_dashboard.toml
+var linuxSNMPDashboardTables string
+
+//go:embed linux_ssh_v3.json
+var linuxSSHDefinition []byte
+
+const linuxSSHIdent = "template_677956a780f64ca8ae9604cce4a8e23b"
+
+func linuxSSH() (CatalogDefinition, error) {
+	var definition CatalogDefinition
+	err := json.Unmarshal(linuxSSHDefinition, &definition)
+	return definition, err
+}
+
 const linuxX86SNMPIdent = "template_f757dec2151c4da6894ebf9e2f967b62"
 const linuxSNMPName = "SNMP采集"
 const linuxSNMPLogo = "/api/n9e/integrations/icon/Linux_SNMP/linux.png"
@@ -20,8 +34,12 @@ const linuxAgentLogo = "/api/n9e/integrations/icon/Linux/linux.png"
 
 func linuxX86SNMP() (CatalogDefinition, error) {
 	var definition CatalogDefinition
-	err := json.Unmarshal(linuxX86SNMPDefinition, &definition)
-	return definition, err
+	if err := json.Unmarshal(linuxX86SNMPDefinition, &definition); err != nil {
+		return definition, err
+	}
+	definition.Config += linuxSNMPDashboardTables
+	definition.Pack.Readme += linuxSNMPDashboardReadme
+	return definition, nil
 }
 
 type builtinCatalogTemplate struct {
@@ -39,9 +57,10 @@ func (s *Store) EnsureBuiltinCatalog() error {
 	arm := []string{"主机系统", "Linux", "ARM"}
 	x86 := []string{"主机系统", "Linux", "X86"}
 	templates := []builtinCatalogTemplate{
-		{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, x86, 2, linuxX86SNMP},
+		{linuxSSHIdent, "SSH采集", linuxAgentLogo, []string{"主机系统", "Linux", "x86/ARM"}, 3, linuxSSH},
+		{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, x86, 3, linuxX86SNMP},
 		{linuxX86AgentIdent, "Agent采集", linuxAgentLogo, x86, 0, linuxX86Agent},
-		{linuxARMSNMPIdent, linuxSNMPName, linuxSNMPLogo, arm, 1, linuxARMSNMP},
+		{linuxARMSNMPIdent, linuxSNMPName, linuxSNMPLogo, arm, 2, linuxARMSNMP},
 		{linuxARMAgentIdent, "Agent采集", linuxAgentLogo, arm, 0, linuxARMAgent},
 	}
 	return s.write(func(tx *gorm.DB) error {

@@ -18,6 +18,7 @@ import { getComponents, Component, deleteComponents, putComponent } from './serv
 import ComponentFormModal from './components/ComponentFormModal';
 import CatalogBrowser from './CatalogBrowser';
 import CatalogEditor from './CatalogEditor';
+import TemplateLogoImage from './TemplateLogoImage';
 import { collectionEnabled } from '@/services/collection';
 import { IS_ENT } from '@/utils/constant';
 
@@ -134,7 +135,7 @@ export default function index() {
                         setReadme(item.readme);
                       }}
                     >
-                      <img src={item.logo} style={{ height: 42, maxWidth: '60%' }} />
+                      <TemplateLogoImage src={item.logo} style={{ height: 42, maxWidth: '60%' }} />
                       <div>{item.ident}</div>
                       <div className='builtin-cates-grid-item-operations'>
                         <Space size={0}>
@@ -201,7 +202,7 @@ export default function index() {
         destroyOnClose
         title={
           <Space>
-            <img src={activeComponent?.logo} style={{ height: 24, width: 24 }} />
+            <TemplateLogoImage src={activeComponent?.logo} style={{ height: 24, width: 24 }} />
             <div>{activeComponent?.display_name || activeComponent?.ident}</div>
           </Space>
         }

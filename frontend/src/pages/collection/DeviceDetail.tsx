@@ -74,7 +74,7 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
         <Descriptions.Item label={t('collector')}>{data.collector_name || device?.collector_id || '—'}</Descriptions.Item>
         <Descriptions.Item label={t('last_sample')}>{lastSample ? moment.unix(lastSample).format('YYYY-MM-DD HH:mm:ss') : t('no_sample')}</Descriptions.Item>
         {mergedLinuxInfo && <Descriptions.Item label='所属业务'>{data.target.group_objs?.map((group) => group.name).join('、') || '—'}</Descriptions.Item>}
-        {mergedLinuxInfo && <Descriptions.Item label='系统描述'>{data.target.os || data.target.note || '—'}</Descriptions.Item>}
+        {mergedLinuxInfo && <Descriptions.Item label='系统描述'>{asset.os || data.target.os || data.target.note || '—'}</Descriptions.Item>}
         {mergedLinuxInfo && <Descriptions.Item label='运行时间'>{assetNumber(asset.uptimeSeconds === undefined ? undefined : Math.round(asset.uptimeSeconds / 86400), ' 天')}</Descriptions.Item>}
         {mergedLinuxInfo && <Descriptions.Item label='标签'>{device ? Object.keys(device.labels || {}).length ? Object.entries(device.labels).map(([key, value]) => <Tag key={key}>{key}={value}</Tag>) : '—' : data.target.tags?.join('、') || '—'}</Descriptions.Item>}
         {device?.profile?.catalog && <Descriptions.Item label={t('device_template_version')} span={2}>{device.profile.name} · v{device.profile.catalog.version} · {device.profile.catalog.category_path.join(' → ')}</Descriptions.Item>}

@@ -53,6 +53,7 @@ interface Props {
   onClick?: (event: Event, datetime: Date, value: number, points: unknown[]) => void;
   onZoomWithoutDefult?: (times: Date[]) => void;
   dataRevision?: number;
+  yAxisTicks?: number[];
 }
 
 export default function index(props: Props) {
@@ -78,6 +79,7 @@ export default function index(props: Props) {
     hideResetBtn,
     onClick,
     onZoomWithoutDefult,
+    yAxisTicks,
   } = props;
   const id = isPreview ? `${props.id}__view` : props.id;
   const { custom: rawCustom, options = {}, targets, overrides, queryOptionsTime } = panel;
@@ -261,6 +263,7 @@ export default function index(props: Props) {
         axisBuilder({
           scaleKey: 'y',
           theme: darkMode ? 'dark' : 'light',
+          splits: yAxisTicks ? () => yAxisTicks : undefined,
           formatValue: (v) => {
             return valueFormatter(
               {
@@ -354,6 +357,7 @@ export default function index(props: Props) {
     stableAnnotations,
     stableOverrides,
     timezone,
+    yAxisTicks,
   ]);
   let data = processedFrames;
   const barGeometryVersion = _.map(baseSeries, (item) => _.get(item, ['n9e_internal', 'bucketInterval'], '')).join(',');

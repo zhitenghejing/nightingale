@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS "monitor_publication" ("id" varchar(36),"collector_id
 
 CREATE INDEX IF NOT EXISTS "idx_monitor_publication_collector_id" ON "monitor_publication" ("collector_id");
 
-CREATE TABLE IF NOT EXISTS "monitor_probe" ("id" varchar(36),"group_id" bigint,"collector_id" varchar(36),"created_by" bigint,"ciphertext" TEXT,"key_id" varchar(64),"revision" varchar(64),"deadline" bigint,"created_at" bigint,"cleanup_version" varchar(64),"cleanup_at" bigint,"last_received_at" bigint,"state" varchar(32),"result" varchar(32),PRIMARY KEY ("id"));
+CREATE TABLE IF NOT EXISTS "monitor_probe" ("id" varchar(36),"group_id" bigint,"collector_id" varchar(36),"created_by" bigint,"ciphertext" TEXT,"key_id" varchar(64),"revision" varchar(64),"deadline" bigint,"created_at" bigint,"cleanup_version" varchar(64),"cleanup_at" bigint,"last_received_at" bigint,"state" varchar(32),"result" varchar(32),"kind" varchar(24),"fingerprint" varchar(64),PRIMARY KEY ("id"));
+ALTER TABLE "monitor_probe" ADD COLUMN IF NOT EXISTS "kind" varchar(24);
+ALTER TABLE "monitor_probe" ADD COLUMN IF NOT EXISTS "fingerprint" varchar(64);
 
 CREATE INDEX IF NOT EXISTS "idx_monitor_probe_created_by" ON "monitor_probe" ("created_by");
 

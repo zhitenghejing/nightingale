@@ -64,6 +64,9 @@ func (f *DeviceInput) normalize() error {
 	f.Address = a.String()
 	if f.Port == 0 {
 		f.Port = 161
+		if f.Protocol == "ssh" {
+			f.Port = 22
+		}
 	}
 	if f.Port < 1 || f.Port > 65535 {
 		return errors.New("invalid collection port")
@@ -80,7 +83,7 @@ func (f *DeviceInput) normalize() error {
 	if f.Protocol == "" {
 		f.Protocol = "snmp_v2c"
 	}
-	if f.Protocol != "snmp_v2c" && f.Protocol != "mysql" {
+	if f.Protocol != "snmp_v2c" && f.Protocol != "mysql" && f.Protocol != "ssh" {
 		return errors.New("collection adapter is not executable")
 	}
 	if f.TemplateVersionID == "" {
@@ -99,12 +102,15 @@ func (f *DeviceInput) normalize() error {
 	}
 	if f.TimeoutSeconds == 0 {
 		f.TimeoutSeconds = 3
+		if f.Protocol == "ssh" {
+			f.TimeoutSeconds = 12
+		}
 	}
 	maxTimeout := 10
-	if f.Protocol == "mysql" {
+	if f.Protocol == "mysql" || f.Protocol == "ssh" {
 		maxTimeout = 60
 	}
-	if f.TimeoutSeconds < 1 || f.TimeoutSeconds > maxTimeout || f.Retries < 0 || f.Retries > 3 {
+	if f.TimeoutSeconds < 1 || f.TimeoutSeconds > maxTimeout || f.Retries < 0 || f.Retries > 3 || (f.Protocol == "ssh" && (!validSSHTimeout(f.TimeoutSeconds) || f.Retries != 0)) {
 		return errors.New("invalid timeout or retries")
 	}
 	if f.Labels == nil {

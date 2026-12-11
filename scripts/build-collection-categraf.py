@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the pinned v0.5.18 provider with configuration logging redacted in a disposable checkout."""
+"""Build the pinned Categraf with provider redaction and Linux SSH collection."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="existing official Categraf git clone containing the pinned commit")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--test", action="store_true", help="run the patched Linux SSH package tests before building")
     args = parser.parse_args()
     source = args.source.resolve()
     resolved = subprocess.check_output(["git", "-C", str(source), "rev-parse", "v0.5.18^{commit}"], text=True).strip()
@@ -24,9 +25,14 @@ def main():
         archive.stdout.close()
         if archive.wait():
             raise RuntimeError("source archive failed")
-        subprocess.run(["git", "apply", str(ROOT / "third_party/categraf/v0.5.18-provider-redaction.patch")], cwd=directory, check=True)
-        subprocess.run(["go", "build", "-buildvcs=false", "-tags", "no_logs no_prometheus no_traces", "-ldflags",
-                        "-s -w -X flashcat.cloud/categraf/config.Version=v0.5.18-" + PIN + "-provider-redact1",
+        for patch in ("v0.5.18-provider-redaction.patch", "v0.5.18-linux-ssh.patch"):
+            subprocess.run(["git", "apply", str(ROOT / "third_party/categraf" / patch)],
+                           cwd=directory, check=True)
+        tags = "no_logs no_prometheus no_traces"
+        if args.test:
+            subprocess.run(["go", "test", "-tags", tags, "./inputs/linux_ssh"], cwd=directory, check=True)
+        subprocess.run(["go", "build", "-buildvcs=false", "-tags", tags, "-ldflags",
+                        "-s -w -X flashcat.cloud/categraf/config.Version=v0.5.18-" + PIN + "-provider-redact1-linux-ssh4",
                         "-o", str(args.output.resolve()), "."], cwd=directory, check=True)
 
 if __name__ == "__main__":

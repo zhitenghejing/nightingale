@@ -1,3 +1,32 @@
+// Render separate halves of the original PNG so only the paw is enlarged.
+.categraf-logo {
+  display: inline-block;
+  position: relative;
+  aspect-ratio: 1;
+  background-color: #fff;
+  border-radius: 50%;
+  overflow: hidden;
+
+  .categraf-logo-artwork {
+    position: absolute;
+    inset: 2px;
+
+    img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      clip-path: inset(50% 0 0);
+    }
+
+    .categraf-logo-paw {
+      clip-path: inset(0 0 50%);
+      transform: scale(1.2);
+    }
+  }
+}
+
 .builtin-container {
   .cate-list-item {
     padding: 8px;

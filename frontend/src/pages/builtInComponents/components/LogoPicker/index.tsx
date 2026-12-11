@@ -7,6 +7,7 @@ import { errorText } from '@/pages/collection/errors';
 import { Component } from '../../services';
 import { addTemplateIcon, getTemplateIcons, TemplateIcon } from '../../catalog';
 import { vendorLogos } from './materials';
+import TemplateLogoImage from '../../TemplateLogoImage';
 import './style.less';
 
 interface Props {
@@ -78,7 +79,7 @@ export default function LogoPicker({ components, children, onSelect, libraryEnab
               aria-label={icon.name}
               onClick={() => select(`${basePrefix || ''}${icon.url}`)}
             >
-              <img src={`${basePrefix || ''}${icon.url}`} alt='' />
+              <TemplateLogoImage src={`${basePrefix || ''}${icon.url}`} />
             </button>
           ))}
         </div>
@@ -87,7 +88,7 @@ export default function LogoPicker({ components, children, onSelect, libraryEnab
             .filter((item) => !!item.logo)
             .map((item) => (
               <button key={item.id} type='button' className='n9e-logo-picker-item' title={item.ident} aria-label={item.ident} onClick={() => select(item.logo)}>
-                <img src={item.logo} alt='' />
+                <TemplateLogoImage src={item.logo} />
               </button>
             ))}
         </div>
@@ -109,7 +110,7 @@ export default function LogoPicker({ components, children, onSelect, libraryEnab
             <div className='n9e-logo-picker-content'>
               {icons.map((icon) => (
                 <button key={icon.id} type='button' className='n9e-logo-picker-item' title={icon.name} aria-label={icon.name} onClick={() => select(icon.url)}>
-                  <img src={icon.url} alt='' />
+                  <TemplateLogoImage src={icon.url} />
                 </button>
               ))}
             </div>

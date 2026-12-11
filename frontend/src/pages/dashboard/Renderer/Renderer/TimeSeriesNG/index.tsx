@@ -39,6 +39,7 @@ interface Props {
   onClick?: (event: Event, datetime: Date, value: number, points: unknown[]) => void;
   onZoomWithoutDefult?: (times: Date[]) => void;
   dataRevision?: number;
+  yAxisTicks?: number[];
 }
 
 const PADDING = 8;
@@ -72,6 +73,7 @@ export default function index(props: Props) {
     hideResetBtn: props.hideResetBtn,
     onClick: props.onClick,
     onZoomWithoutDefult: props.onZoomWithoutDefult,
+    yAxisTicks: props.yAxisTicks,
   };
   const options = mainProps.panel.options;
   const dataDependency = props.dataRevision ?? mainProps.series;

@@ -31,10 +31,11 @@
       "sourceSha256": "9e173e9b4af9664a6c7494545e92327426591769d52637ea3966a9f1ccb63781",
       "asset": "kylin.svg"
     },
-    "paw": {
-      "source": "User-provided JPEG",
-      "sourceSha256": "c854ff33ebeb145df02a33863945c1350cba3e9c4b6b1674c224f1ea544e024d",
-      "asset": "paw.svg"
+    "categraf": {
+      "source": "User-provided PNG",
+      "sourceSha256": "37e6fd8f62f436e9cb06a922ddfa8315f7d1fd609eecf22938b359518b70eebb",
+      "description": "Original 636×573 PNG, shipped as provided.",
+      "asset": "categraf.png"
     }
   }
 }

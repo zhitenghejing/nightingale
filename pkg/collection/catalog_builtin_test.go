@@ -18,11 +18,11 @@ func TestBundledLinuxTemplates(t *testing.T) {
 	for _, row := range view.Entries {
 		entries[row.Ident] = row
 	}
-	require.Len(t, entries, 4)
+	require.Len(t, entries, 5)
 	entry := entries[linuxX86SNMPIdent]
 	require.Equal(t, "SNMP采集", entry.Name)
 	require.NotNil(t, entry.Published)
-	require.Equal(t, 2, entry.Published.Version)
+	require.Equal(t, 3, entry.Published.Version)
 	require.Equal(t, []string{"主机系统", "Linux", "X86"}, entry.Published.CategoryPath)
 	require.True(t, entry.Onboarding.Ready)
 	pack := entry.Published.Definition.Pack
@@ -30,11 +30,17 @@ func TestBundledLinuxTemplates(t *testing.T) {
 	require.Len(t, pack.Metrics, 34)
 	require.Len(t, pack.Dashboards, 1)
 	require.Len(t, pack.Alerts, 5)
+	config, err := s.TemplateConfig(entry.PublishedVersionID)
+	require.NoError(t, err)
+	require.Contains(t, config.MetricNames(), "snmp_linux_network_in_octets64")
+	require.Contains(t, config.MetricNames(), "snmp_linux_process_memory_kib")
+	require.Contains(t, config.MetricNames(), "snmp_linux_tcp_listener_pid")
+	require.NotContains(t, config.RequiredMetrics, "snmp_linux_tcp_listener_pid")
 
 	arm := entries[linuxARMSNMPIdent]
 	require.Equal(t, "SNMP采集", arm.Name)
 	require.NotNil(t, arm.Published)
-	require.Equal(t, 1, arm.Published.Version)
+	require.Equal(t, 2, arm.Published.Version)
 	require.Equal(t, []string{"主机系统", "Linux", "ARM"}, arm.Published.CategoryPath)
 	require.True(t, arm.Onboarding.Ready)
 	require.NotEqual(t, entry.PublishedVersionID, arm.PublishedVersionID)
@@ -80,7 +86,7 @@ func TestBundledLinuxTemplates(t *testing.T) {
 	require.NoError(t, s.EnsureBuiltinCatalog())
 	view, err = s.Catalog()
 	require.NoError(t, err)
-	require.Len(t, view.Entries, 3, "restarts must respect local deletion")
+	require.Len(t, view.Entries, 4, "restarts must respect local deletion")
 	for _, row := range view.Entries {
 		require.NotEqual(t, linuxX86SNMPIdent, row.Ident)
 	}

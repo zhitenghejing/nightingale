@@ -534,13 +534,17 @@ func (s *Store) publish(tx *gorm.DB, c *models.MonitorCollector, scope Scope, re
 		}
 		var content ConfigContent
 		plugin := "snmp"
-		if d.Protocol == "mysql" {
+		switch d.Protocol {
+		case "ssh":
+			plugin = sshPlugin
+			content, err = compileSSH(f, d.ID, d.DesiredRevision, params, documentConfig(tpl), false)
+		case "mysql":
 			if tpl.Catalog == nil {
 				return bad("MySQL requires a published package")
 			}
 			plugin = "mysql"
 			content, err = compileMySQL(f, d.ID, d.DesiredRevision, params, documentConfig(tpl))
-		} else {
+		default:
 			community, _ := params["community"].(string)
 			content, err = compile(f, d.ID, d.DesiredRevision, community, "managed", tpl.TemplateConfig)
 		}
@@ -594,7 +598,7 @@ func (s *Store) publish(tx *gorm.DB, c *models.MonitorCollector, scope Scope, re
 		if plugin == "" {
 			plugin = "snmp"
 		}
-		if plugin != "snmp" && plugin != "mysql" {
+		if plugin != "snmp" && plugin != "mysql" && plugin != sshPlugin {
 			return bad("unknown probe adapter")
 		}
 		if configs[plugin] == nil {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Form, Input, InputNumber, Select, Switch } from 'antd';
 import type { FormInstance } from 'antd';
 import { activeFields, DeviceField } from '@/pages/builtInComponents/catalog';
+import SSHHostKeyField from './SSHHostKeyField';
 import type { Credential } from '@/services/collection';
 
 export const fieldPath = (field: DeviceField): (string | number)[] =>
@@ -9,6 +10,7 @@ export const fieldPath = (field: DeviceField): (string | number)[] =>
 export default function TemplateFields({
   form,
   fields,
+  adapter,
   credentials,
   group,
   savedSecrets = {},
@@ -16,6 +18,7 @@ export default function TemplateFields({
 }: {
   form: FormInstance;
   fields: DeviceField[];
+  adapter?: string;
   credentials: Credential[];
   group: number;
   savedSecrets?: Record<string, boolean>;
@@ -51,7 +54,7 @@ export default function TemplateFields({
             control = <Select disabled={disabled} mode='tags' tokenSeparators={[',']} />;
             break;
           default:
-            control = <Input disabled={disabled} autoComplete='off' />;
+            control = adapter === 'ssh' && field.key === 'host_key' ? <SSHHostKeyField deviceForm={form} disabled={disabled} autoComplete='off' /> : <Input disabled={disabled} autoComplete='off' />;
         }
         return (
           <Form.Item

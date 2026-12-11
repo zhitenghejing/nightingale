@@ -50,7 +50,7 @@ type StatusService struct {
 func (s *StatusService) fetch(ctx context.Context, ds int64, devices []models.MonitorDevice, now time.Time) (model.Matrix, error) {
 	ids := []string{}
 	revisions := []string{}
-	metricNames := []string{"snmp_up", "snmp_health_state", "mysql_up"}
+	metricNames := []string{"snmp_up", "snmp_health_state", "mysql_up", sshPlugin + "_up"}
 	for _, d := range devices {
 		ids = append(ids, regexp.QuoteMeta(d.ID))
 		revisions = append(revisions, d.ID+":"+d.CollectorID+":"+d.DesiredRevision)
@@ -187,6 +187,8 @@ func baseState(d models.MonitorDevice, c models.MonitorCollector, now int64) Sta
 	state := State{DeviceID: d.ID, Kind: "snmp", ConfigurationState: "pending", Health: "waiting", CollectorID: d.CollectorID, Revision: d.DesiredRevision, CheckedAt: now, MissingMetrics: []string{}}
 	if d.Protocol == "mysql" {
 		state.Kind = "mysql"
+	} else if d.Protocol == "ssh" {
+		state.Kind = "ssh"
 	}
 	if !d.Enabled {
 		state.ConfigurationState = "withdraw_pending"
@@ -255,9 +257,13 @@ func evaluate(d models.MonitorDevice, c models.MonitorCollector, matrix model.Ma
 	if state.LastSampleAt > 0 {
 		state.ConfigurationState = "observed"
 	}
-	if d.Protocol == "mysql" {
+	if d.Protocol == "mysql" || d.Protocol == "ssh" {
+		upMetric := "mysql_up"
+		if d.Protocol == "ssh" {
+			upMetric = sshPlugin + "_up"
+		}
 		up, down := false, false
-		for _, r := range readings["mysql_up"] {
+		for _, r := range readings[upMetric] {
 			up = up || r.value == 1
 			down = down || r.value == 0
 		}
@@ -274,6 +280,20 @@ func evaluate(d models.MonitorDevice, c models.MonitorCollector, matrix model.Ma
 				if len(readings[name]) == 0 {
 					state.MissingMetrics = append(state.MissingMetrics, name)
 				}
+			}
+		}
+		if d.Protocol == "ssh" {
+			for _, sample := range readings[sshPlugin+"_cpu_usage_ratio"] {
+				if sample.labels["cpu"] == "all" && sample.value >= 0 && sample.value <= 1 {
+					percent := sample.value * 100
+					state.CPUPercent = &percent
+					break
+				}
+			}
+			total, available := readings[sshPlugin+"_memory_total_bytes"], readings[sshPlugin+"_memory_available_bytes"]
+			if len(total) == 1 && len(available) == 1 && total[0].value > 0 && available[0].value >= 0 && available[0].value <= total[0].value {
+				percent := 100 * (1 - available[0].value/total[0].value)
+				state.MemoryPercent = &percent
 			}
 		}
 		state.Health = "healthy"

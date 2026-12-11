@@ -4,7 +4,7 @@ import { RequestMethod } from '@/store/common';
 import type { DeviceDetailData } from '@/services/collection';
 import { errorText } from './errors';
 
-interface Summary { cores?: number; memoryBytes?: number; uptimeSeconds?: number; error?: string; }
+interface Summary { cores?: number; memoryBytes?: number; uptimeSeconds?: number; error?: string; os?: string; }
 const metrics = ['CPU 核数', '物理内存总量', '设备运行时间'];
 export function assetNumber(value: number | undefined, suffix = '') {
   return value === undefined ? '—' : `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}${suffix}`;
@@ -21,14 +21,17 @@ export default function useLinuxAssetSummary(data: DeviceDetailData | undefined,
   const id = data?.device?.id;
   const revision = data?.device?.collection.revision;
   const interval = data?.device?.interval_seconds || 30;
+  const ssh = data?.device?.protocol === 'ssh';
   const names = metrics.filter((name) => data?.metrics.some((metric) => metric.name === name)).join('|');
   useEffect(() => {
     let active = true;
     setSummary({});
-    if (!enabled || !id || !names) return;
+    if (!enabled || !id || (!ssh && !names)) return;
     const load = async () => {
       try {
-        const params = new URLSearchParams([['step_seconds', '30'], ...names.split('|').map((name) => ['profile_metric', name])]);
+        const params = new URLSearchParams({ step_seconds: '30' });
+        if (ssh) params.set('linux_ssh_panel', 'asset');
+        else names.split('|').forEach((name) => params.append('profile_metric', name));
         const result = await request(`/api/n9e/collection/devices/${id}/metrics?${params}`, { method: RequestMethod.Get, silence: true });
         const latest = (name: string): number | undefined => {
           let value: number | undefined; let time = 0;
@@ -38,11 +41,12 @@ export default function useLinuxAssetSummary(data: DeviceDetailData | undefined,
           }
           return value;
         };
-        if (active) setSummary({ cores: latest('CPU 核数'), memoryBytes: latest('物理内存总量'), uptimeSeconds: latest('设备运行时间') });
+        const os = result.dat.metrics['系统版本']?.find((series) => Number(series.values?.slice(-1)[0]?.[0]) >= Date.now() / 1000 - Math.max(120, interval * 3))?.metric?.distribution;
+        if (active) setSummary({ os, cores: latest('CPU 核数'), memoryBytes: latest('物理内存总量'), uptimeSeconds: latest('设备运行时间') });
       } catch (e) { if (active) setSummary({ error: errorText(e, '资产指标查询失败') }); }
     };
     load(); const timer = window.setInterval(load, 30000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [enabled, id, revision, interval, names, refresh]);
+  }, [enabled, id, revision, interval, names, ssh, refresh]);
   return summary;
 }

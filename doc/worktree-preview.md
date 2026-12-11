@@ -143,6 +143,25 @@ stop/destroy 前应停止代理并切换或停止采集器；销毁预览不删�
 分别校验对应的写入账号与 Provider 凭据。刷新会保留这些账号；关闭采集入口时应
 同时移除两个文件并停止各外部采集进程与代理。
 
+专用 SSH 采集器可通过仓库脚本构建并生成私有配置。先在预览中配置独立写入账号并
+登记采集器，再分别保存 Provider 令牌和写入账号，两个 JSON 文件均使用权限 `0600`。
+Provider 文件的 `username` 填采集器 ID，`password` 填登记时返回的令牌。
+
+```bash
+python3 scripts/build-collection-categraf.py --source "$CATEGRAF_SOURCE" --output "$COLLECTOR_DIR/categraf" --test
+python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provider.json" --writer "$COLLECTOR_DIR/writer.json" \
+  --endpoint "$COLLECTOR_BRIDGE_URL" config --name "$COLLECTOR_NAME" --output "$COLLECTOR_DIR/conf/config.toml"
+python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provider.json" --writer "$COLLECTOR_DIR/writer.json" \
+  --endpoint "$COLLECTOR_BRIDGE_URL" serve --instance "$PREVIEW_INSTANCE_DIR"
+"$COLLECTOR_DIR/categraf" -configs "$COLLECTOR_DIR/conf"
+```
+
+在不同进程或服务单元里运行私有桥和 Categraf。`COLLECTOR_BRIDGE_URL` 使用采集器可达到的
+Docker 网桥私有 IP 和独占端口。配置下发和指标写入分别核对 Provider、写入身份。
+桥接进程读取当前预览 manifest，所以更换后端端口后仍使用同一采集入口。
+停止或销毁预览前先停止该采集器及其桥接进程。
+
+
 应用二进制放在 run/n9e，网关放在 bin/。toolkits 的 runner.Cwd 使用二进制所在
 目录，文件前端从该目录的 pub/ 读取，因此应用位置必须与实例工作目录一致。
 

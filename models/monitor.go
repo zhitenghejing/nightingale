@@ -126,6 +126,8 @@ type MonitorProbe struct {
 	LastReceivedAt int64       `json:"last_received_at"`
 	State          string      `json:"state" gorm:"size:32"`
 	Result         string      `json:"result" gorm:"size:32"`
+	Kind           string      `json:"kind,omitempty" gorm:"size:24"`
+	Fingerprint    string      `json:"fingerprint,omitempty" gorm:"size:64"`
 }
 
 func (MonitorProbe) TableName() string { return "monitor_probe" }
