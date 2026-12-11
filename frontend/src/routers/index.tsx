@@ -217,7 +217,7 @@ export default function Content() {
           <Route path='/demo' component={Demo} />
           {import.meta.env.DEV && <Route path='/log-viewer-test' component={LogViewerTestPage} />}
           <Route path='/overview' component={Overview} />
-          <Route path='/login' component={Login} exact />
+          <Route path='/login' exact render={() => <Login siteLogo={siteInfo?.login_page_logo_url} />} />
           <Route path='/callback' component={LoginCallback} exact />
           <Route path='/callback/cas' component={LoginCallbackCAS} exact />
           <Route path='/callback/oauth' component={LoginCallbackOAuth} exact />

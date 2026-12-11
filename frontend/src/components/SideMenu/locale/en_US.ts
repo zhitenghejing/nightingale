@@ -11,7 +11,7 @@ const en_US = {
   personalCollection: 'Personal collection',
   menu: {
     ops_cases: 'Alert operations',
-    ops_knowledge: 'Operations knowledge',
+    ops_knowledge: 'Knowledge base',
 
     archives: 'Archives',
     cmdb: 'CMDB',

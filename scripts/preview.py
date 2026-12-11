@@ -364,10 +364,32 @@ def site_access_preview(binding):
         "OIDCSecretFile", "Bind", "ServerCertFile", "ServerKeyFile", "IngressCAFile",
     }
     gateway_keys = {"siteGatewayAddress", "siteGatewayCAFile", "oidcHTTPSProxy"}
+    branded_login = site.get("LANBrandedLogin", False) if isinstance(site, dict) else False
+    if type(branded_login) is not bool:
+        raise ValueError("LANBrandedLogin must be a boolean")
+    if isinstance(site, dict) and "LANBrandedLogin" in site:
+        site = {key: value for key, value in site.items() if key != "LANBrandedLogin"}
+    if isinstance(site, dict) and "LANAdminOrigin" in site:
+        site_keys.add("LANAdminOrigin")
     for settings, keys in ((site, site_keys), (gateway, gateway_keys)):
         if (not isinstance(settings, dict) or set(settings) != keys
                 or not all(isinstance(value, str) and value and "\x00" not in value for value in settings.values())):
             raise ValueError("invalid managed preview settings")
+
+    if "LANAdminOrigin" in site:
+        if not branded_login:
+            raise ValueError("LANAdminOrigin requires LANBrandedLogin")
+        origin = site["LANAdminOrigin"]
+        invalid_origin = "LANAdminOrigin must match the private HTTP preview listener"
+        try:
+            address = urlsplit(origin)
+            host = validate_lan_host(address.hostname)
+            port = address.port
+        except ValueError:
+            raise ValueError(invalid_origin) from None
+        if (port is None or port != binding.get("port") or origin != f"http://{host}:{port}"
+                or binding.get("lanHost", host) != host):
+            raise ValueError(invalid_origin)
 
     def network_address(value, scheme=None, loopback=False):
         parsed = urlsplit(value if scheme else "//" + value)
@@ -399,6 +421,8 @@ def site_access_preview(binding):
         if (not file.is_absolute() or not file.is_file()
                 or (name in private_keys and (file.stat().st_uid != os.getuid() or file.stat().st_mode & 0o077))):
             raise ValueError("managed preview requires existing TLS and identity files")
+    if branded_login:
+        site["LANBrandedLogin"] = True
     return site, {**gateway, "siteGatewayHost": browser.hostname}
 
 

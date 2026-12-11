@@ -11,7 +11,7 @@ const ru_RU = {
   personalCollection: 'Личные коллекции',
   menu: {
     ops_cases: 'Alert operations',
-    ops_knowledge: 'Operations knowledge',
+    ops_knowledge: 'База знаний',
 
     archives: 'Archives',
     cmdb: 'CMDB',
