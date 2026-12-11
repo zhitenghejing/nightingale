@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 	"github.com/gin-gonic/gin"
@@ -11,7 +12,7 @@ import (
 )
 
 func siteVPNLocal(c *gin.Context) {
-	if c.MustGet("user").(*models.User).IsDisabled() {
+	if _, managed := siteaccess.ManagedIdentity(c.Request.Context()); managed || c.MustGet("user").(*models.User).IsDisabled() {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 	c.Next()

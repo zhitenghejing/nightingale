@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Card, Form, Input, Button, message, Row, Col, Space, Select, Switch, Tabs } from 'antd';
 import PageLayout from '@/components/pageLayout';
 import { CommonStateContext } from '@/App';
+import { managedSiteSession } from '@/utils/managedSite';
 import VPNAccess from './VPNAccess';
 import { IS_ENT } from '@/utils/constant';
 import { getN9eConfig, putN9eConfig } from './services';
@@ -168,7 +169,7 @@ export default function index() {
               </Form>
             </Card>
           </Tabs.TabPane>
-          {profile?.admin && (
+          {profile?.admin && !managedSiteSession && (
             <Tabs.TabPane tab={t('vpn.title')} key='openvpn'>
               <VPNAccess />
             </Tabs.TabPane>

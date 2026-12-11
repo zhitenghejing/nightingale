@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Form, Input, Popconfirm, Space, Spin, Switch, Tag, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { CommonStateContext } from '@/App';
+import { managedSiteSession } from '@/utils/managedSite';
 import { RequestMethod } from '@/store/common';
 import request from '@/utils/request';
 
@@ -30,7 +31,7 @@ export default function VPNAccess() {
   const [testing, setTesting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [testResult, setTestResult] = useState<Status>();
-  const visible = profile?.admin;
+  const visible = profile?.admin && !managedSiteSession;
 
   useEffect(() => {
     if (!visible || deleting || toggling) return;

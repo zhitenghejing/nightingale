@@ -24,6 +24,7 @@ import (
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/externalpush"
+	"github.com/ccfos/nightingale/v6/pkg/siteevent"
 
 	"github.com/toolkits/pkg/logger"
 )
@@ -230,6 +231,14 @@ func (e *Dispatch) handleEventWithNotifyRule(eventOrigin *models.AlertCurEvent, 
 					continue
 				}
 
+				if notifyChannel.Enable {
+					if sink := siteevent.FromContext(e.ctx.Ctx); sink != nil && !eventCopy.IsRecovered {
+						ids := siteRecipientIDs(&notifyRule.NotifyConfigs[i], e.userGroupCache)
+						if err := sink(e.ctx.Ctx, eventCopy.Id, notifyRuleId, ids); err != nil {
+							logger.Warningf("queue site alert candidates: %v", err)
+						}
+					}
+				}
 				if notifyChannel.RequestType == models.ExternalPushType {
 					if notifyChannel.Enable {
 						batch.add(externalpush.Submission{ChannelID: notifyChannel.ID, NotifyRuleID: notifyRuleId, Params: notifyRule.NotifyConfigs[i].Params, Event: eventCopy})
@@ -869,7 +878,17 @@ func (e *Dispatch) CleanupNotifyMuted(event *models.AlertCurEvent) {
 func (e *Dispatch) Send(rule *models.AlertRule, event *models.AlertCurEvent, notifyTarget *NotifyTarget, isSubscribe bool) {
 	needSend := e.BeforeSenderHook(event)
 	if needSend {
-		for channel, uids := range notifyTarget.ToChannelUserMap() {
+		routes := notifyTarget.ToChannelUserMap()
+		if sink := siteevent.FromContext(e.ctx.Ctx); sink != nil && !event.IsRecovered {
+			var recipients []int64
+			for _, ids := range routes {
+				recipients = append(recipients, ids...)
+			}
+			if err := sink(e.ctx.Ctx, event.Id, rule.Id, recipients); err != nil {
+				logger.Warningf("queue site alert candidates: %v", err)
+			}
+		}
+		for channel, uids := range routes {
 			msgCtx := sender.BuildMessageContext(e.ctx, rule, []*models.AlertCurEvent{event},
 				uids, e.userCache, e.Astats)
 			e.RwLock.RLock()
@@ -1062,4 +1081,14 @@ func getSendTarget(customParams map[string]string, sendtos []string) string {
 		return target
 	}
 	return strings.Join(sendtos, ",")
+}
+
+func siteRecipientIDs(config *models.NotifyConfig, groups *memsto.UserGroupCacheType) []int64 {
+	ids := config.ParseUserIDs()
+	if groups != nil {
+		for _, group := range groups.GetByUserGroupIds(config.ParseUserGroupIDs()) {
+			ids = append(ids, group.UserIds...)
+		}
+	}
+	return ids
 }
