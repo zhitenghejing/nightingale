@@ -2,4 +2,14 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 python3 -B scripts/check_git_objects.py --pre-push "$1"
+
+# GUI Git clients may start without nvm's shell initialization.
+required_node=$(< frontend/.node-version)
+if [[ $(node --version 2>/dev/null || true) != "v$required_node" ]]; then
+  nvm_node_bin="${NVM_DIR:-$HOME/.nvm}/versions/node/v$required_node/bin"
+  if [[ -x "$nvm_node_bin/node" ]]; then
+    export PATH="$nvm_node_bin:$PATH"
+  fi
+fi
+
 exec make verify
