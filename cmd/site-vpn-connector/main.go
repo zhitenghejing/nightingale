@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -26,21 +27,30 @@ import (
 const tunnelDevice = "n9evpn0"
 
 type connectorSettings struct {
-	origin, target, directory, port, caFile, siteID string
+	origin, target, directory, port, caFile string
+}
+
+type enableChange struct {
+	enabled bool
+	result  chan string
 }
 
 type connector struct {
-	origin, target, directory, port, expectedSiteID string
-	http                                            *http.Client
-	wake                                            chan struct{}
-	operation                                       sync.Mutex
-	mu                                              sync.RWMutex
-	credential                                      credential
-	key                                             *ecdsa.PrivateKey
-	generation                                      uint64
-	running, connected                              bool
-	problem                                         string
-	renewProblem                                    string
+	disabled                        bool
+	enable                          chan enableChange
+	origin, target, directory, port string
+	http                            *http.Client
+	wake                            chan struct{}
+	remove                          chan chan string
+	operation                       sync.Mutex
+	management                      sync.Mutex
+	mu                              sync.RWMutex
+	credential                      credential
+	key                             *ecdsa.PrivateKey
+	generation                      uint64
+	running, connected              bool
+	problem                         string
+	renewProblem                    string
 }
 
 func setting(name, fallback string) string {
@@ -57,11 +67,11 @@ func newConnector(settings connectorSettings) (*connector, error) {
 		return nil, errors.New("configure an HTTPS GVA origin")
 	}
 	host, targetPort, err := net.SplitHostPort(settings.target)
-	if err != nil || !safeHost(host) || !portOK(targetPort) || !portOK(settings.port) || !filepath.IsAbs(settings.directory) {
-		return nil, errors.New("configure a fixed Nightingale host:port, tunnel port and absolute state directory")
+	if settings.target != "" && (err != nil || !safeHost(host) || !portOK(targetPort)) {
+		return nil, errors.New("configure a fixed Nightingale host:port for the optional relay")
 	}
-	if settings.siteID != "" && !siteIDPattern.MatchString(settings.siteID) {
-		return nil, errors.New("configure a canonical site UUID")
+	if !portOK(settings.port) || !filepath.IsAbs(settings.directory) {
+		return nil, errors.New("configure a tunnel port and absolute state directory")
 	}
 	if err := os.MkdirAll(settings.directory, 0700); err != nil {
 		return nil, err
@@ -82,11 +92,28 @@ func newConnector(settings connectorSettings) (*connector, error) {
 		}
 		transport.TLSClientConfig.RootCAs = roots
 	}
-	c := &connector{origin: "https://" + parsed.Host, target: settings.target, directory: settings.directory,
-		port: settings.port, expectedSiteID: settings.siteID, wake: make(chan struct{}, 1)}
+	c := &connector{
+		origin:    "https://" + parsed.Host,
+		target:    settings.target,
+		directory: settings.directory,
+		port:      settings.port,
+
+		wake:   make(chan struct{}, 1),
+		remove: make(chan chan string),
+		enable: make(chan enableChange),
+	}
 	c.http = &http.Client{
 		Transport: transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	if raw, err := os.ReadFile(filepath.Join(c.directory, "enabled.json")); err == nil {
+		var enabled bool
+		if json.Unmarshal(raw, &enabled) != nil {
+			return nil, errors.New("invalid VPN enable setting")
+		}
+		c.disabled = !enabled
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	raw, err := os.ReadFile(filepath.Join(c.directory, credentialName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -94,9 +121,6 @@ func newConnector(settings connectorSettings) (*connector, error) {
 	}
 	if err != nil || json.Unmarshal(raw, &c.credential) != nil {
 		return nil, errors.New("invalid stored VPN credentials")
-	}
-	if c.expectedSiteID != "" && c.credential.SiteID != c.expectedSiteID {
-		return nil, errors.New("stored VPN credentials belong to a different site")
 	}
 	c.key, err = readOrCreateKey(c.directory)
 	if err != nil || c.credential.validate(c.key, time.Now(), false) != nil {
@@ -120,17 +144,33 @@ func (c *connector) snapshot() (credential, *ecdsa.PrivateKey, uint64) {
 func (c *connector) appliedStatus() sitevpn.Status {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	result := sitevpn.Status{Enabled: true, State: "unpaired", Problem: c.problem}
+	return c.statusLocked()
+}
+
+func (c *connector) statusLocked() sitevpn.Status {
+	result := sitevpn.Status{Configured: true, Enabled: !c.disabled, State: "unpaired", Problem: c.problem}
+	if c.disabled {
+		result.State = "disabled"
+		result.Problem = ""
+	}
 	if c.credential.SiteID == "" {
 		return result
 	}
 	result.SiteID = c.credential.SiteID
+	result.CustomerName = c.credential.CustomerName
+	result.SiteName = strings.TrimSpace(c.credential.SiteName)
+	result.Server = net.JoinHostPort(c.credential.RemoteHost, strconv.Itoa(c.credential.RemotePort))
+	result.Protocol = c.credential.Protocol
 	result.ExpiresAt = c.credential.ExpiresAt.Format(time.RFC3339)
 	switch {
+	case c.disabled:
+		result.State, result.Problem = "disabled", ""
+		return result
 	case !time.Now().Before(c.credential.ExpiresAt):
 		result.State, result.Problem = "expired", "certificate_expired"
 	case c.connected:
 		result.State = "connected"
+		result.TunnelAddress = c.credential.TunnelAddress
 	case c.running:
 		result.State = "connecting"
 	default:
@@ -151,7 +191,7 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 		return err
 	}
 	c.mu.Lock()
-	if c.credential.CertificatePEM != value.CertificatePEM || c.credential.RemoteHost != value.RemoteHost ||
+	if c.credential.SiteID != value.SiteID || c.credential.CertificatePEM != value.CertificatePEM || c.credential.RemoteHost != value.RemoteHost ||
 		c.credential.RemotePort != value.RemotePort || c.credential.TunnelAddress != value.TunnelAddress ||
 		c.credential.ServerName != value.ServerName || c.credential.Protocol != value.Protocol ||
 		c.credential.CAPEM != value.CAPEM || c.credential.TLSCryptKey != value.TLSCryptKey {
@@ -168,28 +208,23 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 }
 
 func (c *connector) pair(ctx context.Context, code string) string {
-	if !tokenPattern.MatchString(code) {
+	if !sitevpn.ValidEnrollmentCode(code) {
 		return "invalid_code"
 	}
 	if !c.operation.TryLock() {
 		return "operation_pending"
 	}
 	defer c.operation.Unlock()
-	prior, _, _ := c.snapshot()
+	if !c.appliedStatus().Enabled {
+		return "connector_disabled"
+	}
 	key, err := readOrCreateKey(c.directory)
 	if err != nil {
 		return "storage_error"
 	}
-	expectedSiteID := c.expectedSiteID
-	if expectedSiteID == "" {
-		expectedSiteID = prior.SiteID
-	}
-	value, problem := c.requestCredential(ctx, "enroll", code, expectedSiteID, key)
+	value, problem := c.requestCredential(ctx, "enroll", code, key)
 	if problem != "" {
 		return problem
-	}
-	if expectedSiteID != "" && value.SiteID != expectedSiteID {
-		return "site_mismatch"
 	}
 	if value.validate(key, time.Now(), true) != nil {
 		return "enrollment_rejected"
@@ -205,11 +240,20 @@ func (c *connector) renew(ctx context.Context) {
 		return
 	}
 	defer c.operation.Unlock()
+	if !c.appliedStatus().Enabled {
+		return
+	}
 	prior, key, _ := c.snapshot()
 	if key == nil || time.Until(prior.ExpiresAt) > 14*24*time.Hour {
 		return
 	}
-	value, problem := c.requestCredential(ctx, "renew", prior.RenewalToken, "", key)
+	value, problem := c.requestCredential(ctx, "renew", prior.RenewalToken, key)
+	if value.SiteName == "" {
+		value.SiteName = prior.SiteName
+	}
+	if value.CustomerName == "" {
+		value.CustomerName = prior.CustomerName
+	}
 	if value.RenewalToken == "" {
 		value.RenewalToken = prior.RenewalToken
 	}
@@ -226,6 +270,60 @@ func (c *connector) renew(ctx context.Context) {
 	c.mu.Unlock()
 }
 
+func (c *connector) removeConnection(ctx context.Context) string {
+	if !c.operation.TryLock() {
+		return "operation_pending"
+	}
+	defer c.operation.Unlock()
+
+	result := make(chan string, 1)
+	select {
+	case c.remove <- result:
+		return <-result
+	case <-ctx.Done():
+		return "operation_pending"
+	}
+}
+
+func (c *connector) testConnection() sitevpn.Status {
+	value, key, generation := c.snapshot()
+	ready := key != nil && time.Now().Before(value.ExpiresAt) && c.tunnelConnected(value.TunnelAddress)
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	status := c.statusLocked()
+	if generation != c.generation || status.State == "disabled" || status.State == "unpaired" || status.State == "expired" {
+		if status.State == "connected" {
+			status.State = "connecting"
+			status.TunnelAddress = ""
+		}
+		return status
+	}
+	if ready {
+		status.State = "connected"
+		status.TunnelAddress = value.TunnelAddress
+		status.Problem = ""
+	} else if status.State == "connected" {
+		status.State, status.Problem = "disconnected", "tunnel_unavailable"
+		status.TunnelAddress = ""
+	}
+	return status
+}
+
+func (c *connector) setEnabled(ctx context.Context, enabled bool) string {
+	if !c.operation.TryLock() {
+		return "operation_pending"
+	}
+	defer c.operation.Unlock()
+	result := make(chan string, 1)
+	select {
+	case c.enable <- enableChange{enabled: enabled, result: result}:
+		return <-result
+	case <-ctx.Done():
+		return "operation_pending"
+	}
+}
+
 func (c *connector) control() http.Handler {
 	mux := http.NewServeMux()
 	send := func(w http.ResponseWriter, status int, problem string) {
@@ -234,12 +332,40 @@ func (c *connector) control() http.Handler {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(sitevpn.Reply{Status: c.appliedStatus(), Error: problem})
 	}
+	mux.HandleFunc("PUT /enabled", func(w http.ResponseWriter, r *http.Request) {
+		var input sitevpn.EnableRequest
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&input) != nil || input.Enabled == nil {
+			send(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		problem := c.setEnabled(r.Context(), *input.Enabled)
+		if problem != "" {
+			send(w, http.StatusConflict, problem)
+			return
+		}
+		send(w, http.StatusOK, "")
+	})
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		send(w, http.StatusOK, "")
 	})
+	mux.HandleFunc("POST /test", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(sitevpn.Reply{Status: c.testConnection()})
+	})
+	mux.HandleFunc("DELETE /connection", func(w http.ResponseWriter, r *http.Request) {
+		switch problem := c.removeConnection(r.Context()); problem {
+		case "":
+			send(w, http.StatusOK, "")
+		case "operation_pending":
+			send(w, http.StatusConflict, problem)
+		default:
+			send(w, http.StatusInternalServerError, problem)
+		}
+	})
 	mux.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
 		var input sitevpn.PairRequest
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, sitevpn.MaxPairBody))
 		if err != nil || json.Unmarshal(raw, &input) != nil {
 			send(w, http.StatusBadRequest, "invalid_code")
 			return
@@ -257,10 +383,14 @@ func (c *connector) control() http.Handler {
 }
 
 func controlListener(socket string) (net.Listener, error) {
+	directoryMode, socketMode := os.FileMode(0700), os.FileMode(0600)
+	if os.Getenv("N9E_SITE_VPN_SOCKET_GROUP_ACCESS") == "true" {
+		directoryMode, socketMode = 0750, 0660
+	}
 	if !filepath.IsAbs(socket) {
 		return nil, errors.New("absolute control socket path required")
 	}
-	if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(socket), directoryMode); err != nil {
 		return nil, err
 	}
 	if info, err := os.Lstat(socket); err == nil {
@@ -282,7 +412,7 @@ func controlListener(socket string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(socket, 0600); err != nil {
+	if err := os.Chmod(socket, socketMode); err != nil {
 		listener.Close()
 		return nil, err
 	}
@@ -298,7 +428,6 @@ func run(ctx context.Context) error {
 		directory: setting("N9E_SITE_VPN_STATE_DIR", "/var/lib/n9e-site-vpn"),
 		port:      setting("N9E_SITE_VPN_PORT", "8443"),
 		caFile:    os.Getenv("N9E_SITE_VPN_CA_FILE"),
-		siteID:    os.Getenv("N9E_SITE_VPN_SITE_ID"),
 	})
 	if err != nil {
 		return err

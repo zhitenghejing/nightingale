@@ -60,6 +60,10 @@ class PreviewTest(unittest.TestCase):
                 self.assertEqual(config["DB"]["DBType"], "postgres")
                 self.assertEqual(config["Redis"]["RedisType"], "miniredis")
                 self.assertFalse(config["EmbeddedTSDB"]["Enable"])
+                self.assertEqual(config["Center"]["SiteVPNSocket"], "")
+                binding["siteVPNSocket"] = str(directory / "vpn/control.sock")
+                vpn_config = tomllib.loads(preview.app_config(binding, 30300))
+                self.assertEqual(vpn_config["Center"]["SiteVPNSocket"], binding["siteVPNSocket"])
 
     def test_managed_site_preview_requires_private_opt_in_and_keeps_services_closed(self):
         binding = {"instance": "site-instance", "role": "development", "port": 30301,

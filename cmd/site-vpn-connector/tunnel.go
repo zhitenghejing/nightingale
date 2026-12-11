@@ -86,7 +86,7 @@ func (c *connector) supervise(ctx context.Context) {
 	for {
 		value, key, generation := c.snapshot()
 		now := time.Now()
-		if key != nil && now.After(nextRenew) && time.Until(value.ExpiresAt) < 14*24*time.Hour {
+		if c.appliedStatus().Enabled && key != nil && now.After(nextRenew) && time.Until(value.ExpiresAt) < 14*24*time.Hour {
 			nextRenew = now.Add(time.Minute)
 			go c.renew(ctx)
 		}
@@ -106,7 +106,7 @@ func (c *connector) supervise(ctx context.Context) {
 			default:
 			}
 		}
-		if current == nil && key != nil && now.Before(value.ExpiresAt) && now.After(retry) {
+		if c.appliedStatus().Enabled && current == nil && key != nil && now.Before(value.ExpiresAt) && now.After(retry) {
 			var err error
 			current, err = c.start(ctx, value, key, generation)
 			if err != nil {
@@ -116,28 +116,95 @@ func (c *connector) supervise(ctx context.Context) {
 		}
 		if current != nil {
 			problem := ""
-			ready := managementConnected(filepath.Join(c.directory, "management.sock"), value.TunnelAddress) && ownsTunnelAddress(value.TunnelAddress)
+			ready := c.tunnelConnected(value.TunnelAddress)
 			if !ready {
 				current.closeRelay()
 				if now.Sub(current.started) > 30*time.Second {
 					problem = "tunnel_unavailable"
 				}
-			} else if current.relay == nil {
+			} else if c.target != "" && current.relay == nil {
 				var err error
 				current.relay, err = relay(ctx, net.JoinHostPort(value.TunnelAddress, c.port), c.target)
 				if err != nil {
 					problem = "relay_unavailable"
 				}
 			}
-			c.setConnectivity(generation, true, current.relay != nil, problem)
+			c.setConnectivity(generation, true, ready, problem)
 		}
 		select {
 		case <-ctx.Done():
 			return
+		case change := <-c.enable:
+			problem := c.applyEnabled(&current, change.enabled)
+			retry = time.Time{}
+			change.result <- problem
+		case result := <-c.remove:
+			problem := c.removeCredentials(&current)
+			if current == nil {
+				retry = time.Time{}
+				nextRenew = time.Now()
+			}
+			result <- problem
 		case <-c.wake:
 		case <-ticker.C:
 		}
 	}
+}
+
+// Called only by the supervisor, which owns the current process and relay.
+func (c *connector) applyEnabled(current **vpnSession, enabled bool) string {
+	raw := []byte("false")
+	if enabled {
+		raw = []byte("true")
+	}
+	if err := writePrivate(c.directory, "enabled.json", raw); err != nil {
+		return "storage_error"
+	}
+	if !enabled && *current != nil {
+		(*current).stop()
+		*current = nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.disabled = !enabled
+	c.generation++
+	c.running, c.connected, c.problem = false, false, ""
+	return ""
+}
+
+// The supervisor owns the session and profile, so teardown cannot race with a
+// process launch. Removing the saved credential first prevents a restart from
+// reconnecting if shutdown or credential cleanup is interrupted.
+func (c *connector) removeCredentials(current **vpnSession) string {
+	if err := os.Remove(filepath.Join(c.directory, credentialName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "storage_error"
+	}
+	if *current != nil {
+		(*current).stop()
+		*current = nil
+	}
+	problem := ""
+	for _, name := range []string{profileName, privateKeyName} {
+		if err := os.Remove(filepath.Join(c.directory, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			problem = "storage_error"
+		}
+	}
+	if err := syncDirectory(c.directory); err != nil {
+		problem = "storage_error"
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.credential, c.key = credential{}, nil
+	c.generation++
+	c.running, c.connected, c.problem, c.renewProblem = false, false, problem, ""
+	return problem
+}
+
+func (c *connector) tunnelConnected(address string) bool {
+	c.management.Lock()
+	defer c.management.Unlock()
+	return managementConnected(filepath.Join(c.directory, "management.sock"), address) && ownsTunnelAddress(address)
 }
 
 func managementConnected(socket, address string) bool {

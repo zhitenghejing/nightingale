@@ -22,6 +22,11 @@ import (
 )
 
 func TestBrowserFlowBindsStatePKCEAndNonce(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { testBrowserFlowBindsStatePKCEAndNonce(t, false) })
+	t.Run("backchannel", func(t *testing.T) { testBrowserFlowBindsStatePKCEAndNonce(t, true) })
+}
+
+func testBrowserFlowBindsStatePKCEAndNonce(t *testing.T, useBackchannel bool) {
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +36,11 @@ func TestBrowserFlowBindsStatePKCEAndNonce(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	address = server.URL
+	backchannel := ""
+	if useBackchannel {
+		address = "https://issuer.example.invalid"
+		backchannel = server.URL
+	}
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q}`, address, address+"/auth", address+"/token", address+"/jwks")
@@ -71,7 +81,7 @@ func TestBrowserFlowBindsStatePKCEAndNonce(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"id_token": raw, "access_token": "opaque"})
 	})
 
-	client, err := New(Config{Enable: true, SsoAddr: address, ClientId: "night", RedirectURL: "https://site.example.invalid/oidc"})
+	client, err := New(Config{Enable: true, SsoAddr: address, BackchannelURL: backchannel, ClientId: "night", RedirectURL: "https://site.example.invalid/oidc"})
 	if err != nil {
 		t.Fatal(err)
 	}

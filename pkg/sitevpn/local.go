@@ -9,17 +9,41 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"time"
 )
 
 const SocketEnv = "N9E_SITE_VPN_SOCKET"
 
+const MaxPairBody = 4096
+
+var enrollmentCodePattern = regexp.MustCompile("^[A-Za-z0-9_-]{32,128}(\\.[A-Za-z0-9_-]+)?$")
+
+func ValidEnrollmentCode(code string) bool {
+	return len(code) <= 2048 && enrollmentCodePattern.MatchString(code)
+}
+
 type Status struct {
-	Enabled   bool   `json:"enabled"`
-	State     string `json:"state"`
-	SiteID    string `json:"siteId,omitempty"`
-	ExpiresAt string `json:"expiresAt,omitempty"`
-	Problem   string `json:"problem,omitempty"`
+	Configured    bool   `json:"configured"`
+	Enabled       bool   `json:"enabled"`
+	State         string `json:"state"`
+	Server        string `json:"server,omitempty"`
+	Protocol      string `json:"protocol,omitempty"`
+	SiteID        string `json:"siteId,omitempty"`
+	SiteName      string `json:"siteName,omitempty"`
+	CustomerName  string `json:"customerName,omitempty"`
+	TunnelAddress string `json:"tunnelAddress,omitempty"`
+	ExpiresAt     string `json:"expiresAt,omitempty"`
+	Problem       string `json:"problem,omitempty"`
+}
+
+type EnableRequest struct {
+	Enabled *bool `json:"enabled"`
+}
+
+func SetEnabled(ctx context.Context, socket string, enabled bool) (Status, error) {
+	data, _ := json.Marshal(EnableRequest{Enabled: &enabled})
+	return call(ctx, socket, http.MethodPut, "/enabled", bytes.NewReader(data))
 }
 
 type PairRequest struct {
@@ -32,6 +56,25 @@ type Reply struct {
 }
 
 func Call(ctx context.Context, socket string, pair *PairRequest) (Status, error) {
+	if pair == nil {
+		return call(ctx, socket, http.MethodGet, "/status", nil)
+	}
+	data, err := json.Marshal(pair)
+	if err != nil {
+		return Status{}, err
+	}
+	return call(ctx, socket, http.MethodPost, "/pair", bytes.NewReader(data))
+}
+
+func Test(ctx context.Context, socket string) (Status, error) {
+	return call(ctx, socket, http.MethodPost, "/test", nil)
+}
+
+func Delete(ctx context.Context, socket string) (Status, error) {
+	return call(ctx, socket, http.MethodDelete, "/connection", nil)
+}
+
+func call(ctx context.Context, socket, method, path string, body io.Reader) (Status, error) {
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
@@ -43,16 +86,7 @@ func Call(ctx context.Context, socket string, pair *PairRequest) (Status, error)
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	method, endpoint := http.MethodGet, "http://connector/status"
-	var body io.Reader
-	if pair != nil {
-		data, err := json.Marshal(pair)
-		if err != nil {
-			return Status{}, err
-		}
-		method, endpoint, body = http.MethodPost, "http://connector/pair", bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://connector"+path, body)
 	if err != nil {
 		return Status{}, err
 	}
@@ -68,7 +102,7 @@ func Call(ctx context.Context, socket string, pair *PairRequest) (Status, error)
 	}
 	if res.StatusCode != http.StatusOK {
 		switch reply.Error {
-		case "invalid_code", "enrollment_rejected", "gva_unavailable", "site_mismatch", "storage_error", "operation_pending":
+		case "invalid_code", "enrollment_rejected", "gva_unavailable", "site_mismatch", "storage_error", "operation_pending", "connector_disabled":
 			return reply.Status, errors.New(reply.Error)
 		default:
 			return reply.Status, errors.New("connector_unavailable")

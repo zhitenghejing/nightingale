@@ -223,7 +223,8 @@ func (e *Dispatch) handleEventWithNotifyRule(eventOrigin *models.AlertCurEvent, 
 				// TODO: 例外应按 request_config 是否引用 $tpl 判定，而不是按 ident 硬编码，
 				// 免得前后端两份例外清单再次漂移。
 				if notifyChannel.RequestType != "flashduty" && notifyChannel.RequestType != "pagerduty" &&
-					notifyChannel.Ident != "callback" && notifyChannel.RequestType != models.ExternalPushType && messageTemplate == nil {
+					notifyChannel.Ident != "callback" && notifyChannel.RequestType != models.ExternalPushType &&
+					notifyChannel.RequestType != models.RequestTypePlatform20 && messageTemplate == nil {
 					logger.Warningf("notify_id: %d, channel_name: %v, event:%s, template_id: %d, message_template not found", notifyRuleId, notifyChannel.Ident, eventCopy.Hash, notifyRule.NotifyConfigs[i].TemplateID)
 					sender.NotifyRecord(e.ctx, []*models.AlertCurEvent{eventCopy}, notifyRuleId, notifyChannel.Name, "", "", errors.New("message_template not found"))
 
@@ -660,7 +661,8 @@ func SendNotifyRuleMessage(ctx *ctx.Context, userCache *memsto.UserCacheType, us
 	tplContent := make(map[string]interface{})
 	// flashduty / pagerduty 直接从 event 字段构造 payload，不需要模板，
 	// 与 dispatch 入口处 messageTemplate 的可空判断保持一致，避免 nil 解引用。
-	if notifyChannel.RequestType != "flashduty" && notifyChannel.RequestType != "pagerduty" && messageTemplate != nil {
+	if notifyChannel.RequestType != "flashduty" && notifyChannel.RequestType != "pagerduty" &&
+		notifyChannel.RequestType != models.RequestTypePlatform20 && messageTemplate != nil {
 		// 原生对接的媒介按纯文本渲染，其余沿用各自的既有分支（见 RenderEventForChannel）
 		tplContent = messageTemplate.RenderEventForChannel(notifyChannel.RequestType, events, siteInfo.SiteUrl)
 	}

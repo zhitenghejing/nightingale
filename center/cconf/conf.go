@@ -9,6 +9,7 @@ import (
 )
 
 type Center struct {
+	SiteVPNSocket string
 	// ExternalPushKeyFiles maps versioned signing references to center-only paths.
 	// Passwords are provisioned separately and never belong in application config.
 	ExternalPushKeyFiles   map[string]string

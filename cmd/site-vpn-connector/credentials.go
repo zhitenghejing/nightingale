@@ -30,6 +30,8 @@ const (
 
 type credential struct {
 	SiteID         string    `json:"siteId"`
+	SiteName       string    `json:"siteName,omitempty"`
+	CustomerName   string    `json:"customerName,omitempty"`
 	RemoteHost     string    `json:"remoteHost"`
 	RemotePort     int       `json:"remotePort"`
 	Protocol       string    `json:"protocol"`
@@ -43,7 +45,6 @@ type credential struct {
 }
 
 var (
-	siteIDPattern   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	siteNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 	dnsNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
 	tokenPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
@@ -97,6 +98,10 @@ func writePrivate(directory, name string, data []byte) error {
 	if err := os.Rename(f.Name(), filepath.Join(directory, name)); err != nil {
 		return err
 	}
+	return syncDirectory(directory)
+}
+
+func syncDirectory(directory string) error {
 	dir, err := os.Open(directory)
 	if err != nil {
 		return err
@@ -189,7 +194,7 @@ func vpnProfile(value credential, key *ecdsa.PrivateKey) ([]byte, error) {
 	return result.Bytes(), nil
 }
 
-func (c *connector) requestCredential(ctx context.Context, action, secret, expectedSiteID string, key *ecdsa.PrivateKey) (credential, string) {
+func (c *connector) requestCredential(ctx context.Context, action, secret string, key *ecdsa.PrivateKey) (credential, string) {
 	var result credential
 	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "site-vpn"}}, key)
 	if err != nil {
@@ -198,9 +203,6 @@ func (c *connector) requestCredential(ctx context.Context, action, secret, expec
 	fields := map[string]string{"csrPem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))}
 	if action == "enroll" {
 		fields["code"] = secret
-		if expectedSiteID != "" {
-			fields["expectedSiteId"] = expectedSiteID
-		}
 	} else {
 		fields["renewalToken"] = secret
 	}

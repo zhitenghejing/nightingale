@@ -1,72 +1,40 @@
-# 夜莺站点 OpenVPN 连接服务
+# 站点 OpenVPN 客户端
 
-夜莺发布包可附带一个独立的 OpenVPN 连接服务镜像。连接服务领取本站配置、维护
-VPN 会话，并把公司网关访问的单个 TCP 端口转给夜莺现有 mTLS 入口。
-院内页面和告警进程独立于连接状态运行。
+在「系统配置 → 站点设置 → OpenVPN 客户端」粘贴 GVA 为本站生成的完整接入码，点击「保存并连接」。新码包含客户名称，已签发且未使用的旧码也可提交。连接服务从预先配置的 HTTPS GVA 地址领取经校验的客户名称、OpenVPN 服务端地址、协议和客户端证书。证书和私钥保存在连接容器的私有卷中，客户端配置不写入夜莺数据库。配对后，页面显示客户名称、站点 ID、服务端、连接状态和证书有效期，有站点名称时也会显示。本机隧道 IP 在 OpenVPN 建立会话且本机隧道网卡持有该地址时显示。
 
-## 准备
+支持新版接入码需要同步更新夜莺和连接服务镜像。连接服务根据中控对接入码的校验结果领取站点配置，无需预设站点 ID 或名称。使用另一个站点的有效接入码重新配对后，连接服务以新配置替换本地连接；配对失败保留原配置。续期仍使用当前连接的续期凭证。
 
-公司侧先登记 GVA 站点及 VPN 分配。在 GVA 和夜莺按
-[站点接入](site-access.md) 配置现有授权同步证书、夜莺 mTLS 服务证书、OIDC 和网关。
-网关的夜莺上游使用本站固定隧道地址和隧道服务端口，默认为 8443。公司
-网关验证的主机名须在夜莺 mTLS 证书 SAN 中。公司 VPN 放行网关到该地址和端口。
-医院侧批准到接入 GVA 的 HTTPS、公司 VPN 端点及统一身份认证服务的出站连接。
+页面提供「启用 OpenVPN」开关。关闭后断开隧道和转发，但保留配对证书及配置；重新开启后恢复连接。开关状态保存在连接服务私有卷中，重启后仍然生效。停用时不允许配对。旧部署默认保持启用。未配置连接服务时开关不可操作，页面提示先部署服务；页面不会创建容器或授予系统网络权限。
 
-以同机 Docker Compose 为例，将夜莺的 `[Center.SiteAccess].Bind` 设为
-`:9443`。该端口只通过私有 Compose 网络到达，连接服务默认在容器内将
-隧道侧的 8443 透传到 `nightingale:9443`。院内 HTTP 入口沿用既有配置。
-`N9E_SITE_VPN_NIGHTINGALE` 可在院方网络环境中指定另一个固定夜莺 mTLS 地址。
-夜莺自身继续验证网关客户端证书，TCP 转发保留端到端 TLS。
+点击「测试连接」可即时查询 OpenVPN 管理接口，检查当前会话的握手状态和隧道网卡的分配地址。测试不会重启会话。断线、证书过期或配对未完成时，页面显示相应状态。
 
-## 同包安装
+点击「删除连接」并确认后，连接服务断开隧道，清除本地证书、私钥和配置，页面回到「未配对」。再次连接需要 GVA 签发新的接入码。GVA 中的站点登记保留。
 
-制品维护者可在仓库根目录构建站点连接服务镜像，构建环境需提供 Go 和 Docker。
+## 部署
 
-```sh
-sh docker/site-vpn/build.sh n9e-site-vpn:local
-```
+使用 `sh docker/site-vpn/build.sh n9e-site-vpn:local` 构建连接服务镜像。将 `docker/site-vpn/compose.yaml` 叠加到现有夜莺 Compose 配置，并设置以下变量。
 
-院方使用同一发布包提供的夜莺和站点连接服务镜像，按环境替换域名及镜像名。
-这里示例采用 PostgreSQL Compose，并叠加站点连接服务。
+| 变量 | 值 |
+| --- | --- |
+| `N9E_SITE_VPN_NIGHTINGALE_IMAGE` | 带 OpenVPN 客户端页面和 API 的夜莺镜像 |
+| `N9E_SITE_VPN_GVA_ORIGIN` | 站点登记所在 GVA 的 HTTPS 地址 |
 
-```sh
-export N9E_SITE_VPN_SITE_ID=01785846-a30a-4a3a-bfed-e81c004899de
-export N9E_SITE_VPN_GVA_ORIGIN=https://gva.example.org
-export N9E_SITE_VPN_NIGHTINGALE_IMAGE=nightingale:managed-site
-export N9E_SITE_VPN_CONNECTOR_IMAGE=n9e-site-vpn:local
-docker compose -f docker/compose-postgres/docker-compose.yaml \
-  -f docker/site-vpn/compose.yaml up -d
-```
+连接服务需要 Linux 的 `/dev/net/tun` 及容器内 `NET_ADMIN`。夜莺通过只读挂载的 Unix 套接字访问连接服务，运行用户须有套接字的访问权限。不同运行 UID 可在连接容器设置 `N9E_SITE_VPN_SOCKET_GROUP_ACCESS=true`，并使用与夜莺相同的 GID；此时控制目录/套接字分别使用 0750/0660 权限，已有挂载目录也需设置相同 GID。默认仍使用 0700/0600。可用 `[Center].SiteVPNSocket` 指定套接字路径，未设置时读取 `N9E_SITE_VPN_SOCKET`。
 
-`N9E_SITE_VPN_SITE_ID` 使用 GVA 分配的 UUID，与 Nightingale 的
-`[Center.SiteAccess].SiteID` 一致。MySQL 环境可以使用 `docker/compose-bridge/docker-compose.yaml` 作为基础文件。
-连接服务容器需要 `/dev/net/tun` 和 `NET_ADMIN`，夜莺容器通过一个只读挂载的
-本地 Unix 套接字读取状态和提交接入码。默认两个容器使用同一 UID 访问权限为
-0600 的套接字。凭证卷单独挂载给连接服务，保留该卷可让容器重建后继续使用原有身份。
-控制接口没有 TCP 监听端口。
+连接服务可把公司网关对站点隧道服务端口（默认 8443）的访问透传到夜莺的 mTLS 入口。Compose 默认使用 `nightingale:9443`，可用 `N9E_SITE_VPN_NIGHTINGALE` 指定其他地址或设为空关闭转发。远程运维仍按[站点接入](site-access.md)配置独立的 `[Center.SiteAccess].SiteID`、mTLS 和网关授权。VPN 接入码只更新连接配置。通过上述页面验证 OpenVPN 握手时，夜莺无需启用 mTLS 入口。隧道忽略服务端推送的路由。
 
-公司管理员生成本站接入码后，院方管理员登录夜莺院内入口，在「系统配置 →
-站点设置 → 远程运维接入」粘贴接入码。连接服务在本地产生密钥，通过 HTTPS
-向 GVA 提交 CSR，并校验和保存本站证书。VPN 连接可用时页面显示「VPN 已连接」。
-公司侧网关继续通过请求夜莺 mTLS 健康路由确认真正可达，GVA 按既有授权同步与网关
-健康状态决定工程师能否进入。证书进入续期窗口后由连接服务自动更新。
+## 分支预览
 
-## 状态和故障
+独立连接服务使用本预览专属容器、私有状态目录和控制套接字。通过 `python3 -B scripts/preview.py refresh --site-vpn-socket /absolute/private/control.sock` 配置套接字，后续刷新保留该路径。连接服务独立部署；停止或销毁预览时也应停止或删除其专属容器，删除私有目录前先保存所需证据。不要复用生产站点证书。
 
-- 「连接服务不可用」时，检查 Compose 中 `site-vpn` 的运行状态、出站配置及本地套接字。
-- 「VPN 连接中」持续出现时，检查医院到公司 VPN 端点的出站方向、防火墙、协议和端口。
-- 夜莺显示 VPN 已连接但 GVA 显示站点离线时，检查网关到固定隧道端口的防火墙和夜莺 mTLS。
-- 验收时应同时验证院内页面与远程页面，重启连接容器后保留站点身份，断开 VPN 时远程入口暂停，恢复后重新检查健康和授权状态。
+## 管理接口
 
-## 本地管理接口
-
-使用 Nightingale 原有站点管理员权限，从院内入口调用。远程 Web 网关及夜莺的受控入口
-继续使用各自已审核的 API 清单。
+以下接口仅接受院内入口的夜莺管理员身份和 `{"dat": ..., "err": ""}` 响应结构。
 
 | 请求 | 行为 |
-|---|---|
-| `GET /api/n9e/site-vpn/status` | 返回 `enabled`、`state`，可包含站点 ID、证书到期时间及受控故障码 |
-| `POST /api/n9e/site-vpn/pair` | 接收 `{"code":"..."}`，转交专用本地套接字，返回接入状态 |
-
-这两个接口都使用 Nightingale 的 `{"dat": ..., "err": ""}` 响应结构。只返回状态，
-站点证书、OpenVPN 配置、续期凭证和私钥由独立连接服务保存。
+| --- | --- |
+| `GET /api/n9e/site-vpn/status` | 查询连接服务是否已配置（`configured`）及启用状态（`enabled`）、客户名称（`customerName`）、站点、服务端、连接状态及已连接时的本机隧道 IP |
+| `PUT /api/n9e/site-vpn/enabled` | 使用 `{"enabled":true/false}` 启用或停用连接，保留配对信息 |
+| `POST /api/n9e/site-vpn/pair` | 使用 `{"code":"..."}` 配对站点并启动连接 |
+| `POST /api/n9e/site-vpn/test` | 实时检查 OpenVPN 会话及隧道地址 |
+| `DELETE /api/n9e/site-vpn/connection` | 断开并清除本地 VPN 配对配置，可重复调用 |

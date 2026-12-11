@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +56,8 @@ type Config struct {
 	ClientSecret    string
 	CoverAttributes bool
 	SkipTlsVerify   bool
+	ProxyURL        string
+	BackchannelURL  string
 	Attributes      struct {
 		Username string
 		Nickname string
@@ -98,11 +102,9 @@ func (s *SsoClient) Reload(cf Config) error {
 	s.DisplayName = cf.DisplayName
 	s.DefaultRoles = cf.DefaultRoles
 	s.DefaultTeams = cf.DefaultTeams
-	client := &http.Client{Timeout: 10 * time.Second}
-	if cf.SkipTlsVerify {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-		client.Transport = transport
+	client, err := oidcHTTPClient(cf)
+	if err != nil {
+		return err
 	}
 	// Keep the provider's JWKS context alive after discovery, while still
 	// bounding discovery, key loads, token exchange and userinfo HTTP calls.
@@ -130,6 +132,62 @@ func (s *SsoClient) Reload(cf Config) error {
 	}
 
 	return nil
+}
+
+func oidcHTTPClient(cf Config) (*http.Client, error) {
+	if cf.ProxyURL != "" && cf.BackchannelURL != "" {
+		return nil, fmt.Errorf("OIDC ProxyURL and BackchannelURL cannot be combined")
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if cf.SkipTlsVerify {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	if cf.ProxyURL != "" {
+		proxy, err := url.Parse(cf.ProxyURL)
+		if err != nil || proxy.Hostname() == "" || (proxy.Scheme != "http" && proxy.Scheme != "https") ||
+			proxy.User != nil || proxy.Path != "" || proxy.RawQuery != "" || proxy.Fragment != "" {
+			return nil, fmt.Errorf("invalid OIDC proxy URL")
+		}
+		transport.Proxy = http.ProxyURL(proxy)
+	}
+	if cf.BackchannelURL != "" {
+		issuer, err := url.Parse(cf.SsoAddr)
+		if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" {
+			return nil, fmt.Errorf("OIDC backchannel requires a public HTTPS issuer")
+		}
+		backend, err := url.Parse(cf.BackchannelURL)
+		if err != nil || backend.Hostname() == "" ||
+			(backend.Scheme != "https" && (backend.Scheme != "http" || !net.ParseIP(backend.Hostname()).IsLoopback())) ||
+			backend.User != nil || (backend.Path != "" && backend.Path != "/") || backend.RawQuery != "" || backend.Fragment != "" {
+			return nil, fmt.Errorf("OIDC backchannel must be an HTTPS or loopback HTTP origin")
+		}
+		transport.Proxy = nil
+		client.Transport = backchannelTransport{transport: transport, issuer: issuer, backend: backend}
+	}
+	return client, nil
+}
+
+// Keep public issuer verification and authorization URLs while routing
+// requests under the issuer path to the configured server-side origin.
+type backchannelTransport struct {
+	transport http.RoundTripper
+	issuer    *url.URL
+	backend   *url.URL
+}
+
+func (t backchannelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	path := strings.TrimRight(t.issuer.Path, "/")
+	if req.URL.Scheme != t.issuer.Scheme || req.URL.Host != t.issuer.Host ||
+		(req.URL.Path != path && !strings.HasPrefix(req.URL.Path, path+"/")) {
+		return t.transport.RoundTrip(req)
+	}
+	local := req.Clone(req.Context())
+	local.Host = req.URL.Host
+	local.URL.Scheme, local.URL.Host = t.backend.Scheme, t.backend.Host
+	local.Header.Set("X-Forwarded-Host", req.URL.Host)
+	local.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
+	return t.transport.RoundTrip(local)
 }
 
 func (s *SsoClient) GetDisplayName() string {

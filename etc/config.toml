@@ -158,6 +158,8 @@ EngineName = "default"
 # MaxConcurrentQueries = 2
 
 [Center]
+# Optional path to the OpenVPN connector Unix control socket
+SiteVPNSocket = ""
 MetricsYamlFile = "./etc/metrics.yaml"
 I18NHeaderKey = "X-Language"
 # directory holding the bundled collector packages (categraf tar.gz) served by
