@@ -450,6 +450,7 @@ IP = "127.0.0.1"
 EngineName = "preview-{binding['instance']}"
 Interval = 1000
 [Center]
+SiteVPNSocket = {json.dumps(binding.get("siteVPNSocket", ""))}
 UseFileAssets = {str(bool(binding.get('frontendDir') or binding.get('inTreeFrontend'))).lower()}
 MetricsYamlFile = {json.dumps(str(ROOT / 'etc/metrics.yaml'))}
 BuiltinIntegrationsDir = {json.dumps(str(ROOT / 'integrations'))}
@@ -610,7 +611,10 @@ def main():
     parser.add_argument("--profile", choices=["basic", "full"], default=None)
     parser.add_argument("--frontend-dir", type=Path, help="built frontend directory containing index.html")
     parser.add_argument("--frontend-ref", help="frontend commit/tag corresponding to --frontend-dir")
+    parser.add_argument("--site-vpn-socket", type=Path, help="up/refresh: private Unix socket of this preview connector")
     args = parser.parse_args()
+    if args.site_vpn_socket and (args.stable or args.command not in ("up", "refresh") or not args.site_vpn_socket.is_absolute()):
+        parser.error("--site-vpn-socket requires a development up/refresh and an absolute path")
     if (args.lan_host or args.no_lan) and (args.stable or args.command not in ("up", "refresh")):
         parser.error("--lan-host/--no-lan apply only to development up/refresh")
     if (args.lan or args.public) and args.command != "url":
@@ -675,6 +679,8 @@ def main():
         if binding and alive(binding) and args.command == "up":
             if (args.lan_host and args.lan_host != binding.get("lanHost")) or (args.no_lan and binding.get("lanHost")):
                 raise RuntimeError("use refresh to change the LAN entry")
+            if args.site_vpn_socket and str(args.site_vpn_socket) != binding.get("siteVPNSocket"):
+                raise RuntimeError("use refresh to change the VPN connector")
             if args.frontend_dir:
                 raise RuntimeError("use refresh to change frontend assets")
             if args.profile and args.profile != binding.get("profile"):
@@ -691,6 +697,8 @@ def main():
                 binding["lanHost"] = args.lan_host
             elif args.no_lan:
                 binding.pop("lanHost", None)
+            if args.site_vpn_socket:
+                binding["siteVPNSocket"] = str(args.site_vpn_socket)
             # Persist binding before build: failures remain inspectable/cleanable.
             write_json(STATE / "bindings.json", all_bindings)
             check_listeners(binding)

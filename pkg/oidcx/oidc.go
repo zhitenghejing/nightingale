@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +52,8 @@ type Config struct {
 	ClientSecret    string
 	CoverAttributes bool
 	SkipTlsVerify   bool
+	ProxyURL        string
+	BackchannelURL  string
 	Attributes      struct {
 		Username string
 		Nickname string
@@ -96,13 +100,11 @@ func (s *SsoClient) Reload(cf Config) error {
 	s.DefaultTeams = cf.DefaultTeams
 	s.Ctx = context.Background()
 
-	if cf.SkipTlsVerify {
-		transport := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	if cf.SkipTlsVerify || cf.ProxyURL != "" || cf.BackchannelURL != "" {
+		client, err := oidcHTTPClient(cf)
+		if err != nil {
+			return err
 		}
-
-		// Create an HTTP client that uses our custom transport
-		client := &http.Client{Transport: transport}
 		s.Ctx = context.WithValue(s.Ctx, oauth2.HTTPClient, client)
 	}
 
@@ -129,6 +131,66 @@ func (s *SsoClient) Reload(cf Config) error {
 	}
 
 	return nil
+}
+
+func oidcHTTPClient(cf Config) (*http.Client, error) {
+	if cf.ProxyURL != "" && cf.BackchannelURL != "" {
+		return nil, fmt.Errorf("OIDC ProxyURL and BackchannelURL cannot be combined")
+	}
+	transport := &http.Transport{}
+	if cf.ProxyURL != "" || cf.BackchannelURL != "" {
+		transport = http.DefaultTransport.(*http.Transport).Clone()
+	}
+	if cf.SkipTlsVerify {
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	client := &http.Client{Transport: transport}
+	if cf.ProxyURL != "" {
+		proxy, err := url.Parse(cf.ProxyURL)
+		if err != nil || proxy.Hostname() == "" || (proxy.Scheme != "http" && proxy.Scheme != "https") ||
+			proxy.User != nil || proxy.Path != "" || proxy.RawQuery != "" || proxy.Fragment != "" {
+			return nil, fmt.Errorf("invalid OIDC proxy URL")
+		}
+		transport.Proxy = http.ProxyURL(proxy)
+	}
+	if cf.BackchannelURL != "" {
+		issuer, err := url.Parse(cf.SsoAddr)
+		if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" {
+			return nil, fmt.Errorf("OIDC backchannel requires a public HTTPS issuer")
+		}
+		backend, err := url.Parse(cf.BackchannelURL)
+		if err != nil || backend.Hostname() == "" ||
+			(backend.Scheme != "https" && (backend.Scheme != "http" || !net.ParseIP(backend.Hostname()).IsLoopback())) ||
+			backend.User != nil || (backend.Path != "" && backend.Path != "/") || backend.RawQuery != "" || backend.Fragment != "" {
+			return nil, fmt.Errorf("OIDC backchannel must be an HTTPS or loopback HTTP origin")
+		}
+		transport.Proxy = nil
+		client.Transport = backchannelTransport{transport: transport, issuer: issuer, backend: backend}
+		client.Timeout = 12 * time.Second
+	}
+	return client, nil
+}
+
+// Keep public issuer verification and authorization URLs while routing
+// requests under the issuer path to the configured server-side origin.
+type backchannelTransport struct {
+	transport http.RoundTripper
+	issuer    *url.URL
+	backend   *url.URL
+}
+
+func (t backchannelTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	path := strings.TrimRight(t.issuer.Path, "/")
+	if req.URL.Scheme != t.issuer.Scheme || req.URL.Host != t.issuer.Host ||
+		(req.URL.Path != path && !strings.HasPrefix(req.URL.Path, path+"/")) {
+		return t.transport.RoundTrip(req)
+	}
+	local := req.Clone(req.Context())
+	local.Host = req.URL.Host
+	local.URL.Scheme, local.URL.Host = t.backend.Scheme, t.backend.Host
+	local.Header.Set("X-Forwarded-Host", req.URL.Host)
+	local.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
+	return t.transport.RoundTrip(local)
 }
 
 func (s *SsoClient) GetDisplayName() string {
@@ -228,23 +290,23 @@ func (s *SsoClient) exchangeUser(code string) (*CallbackOutput, error) {
 
 	rawIDToken, ok := oauth2Token.Extra("id_token").(string)
 	if !ok {
-		rerr := fmt.Errorf("sso_exchange_user: no id_token field in oauth2 token %v", oauth2Token)
+		rerr := fmt.Errorf("sso_exchange_user: no ID token in OAuth response")
 		logger.Error(rerr)
 		return nil, rerr
 	}
 
 	idToken, err := s.Verifier.Verify(s.Ctx, rawIDToken)
 	if err != nil {
-		rerr := fmt.Errorf("sso_exchange_user: failed to verify id_token: %s, error:%v", rawIDToken, err)
+		rerr := fmt.Errorf("sso_exchange_user: failed to verify ID token: %w", err)
 		logger.Error(rerr)
 		return nil, rerr
 	}
 
-	logger.Infof("sso_exchange_user: verify id_token success. token:%s", rawIDToken)
+	logger.Debug("sso_exchange_user: verified ID token")
 
 	data := map[string]interface{}{}
 	if err := idToken.Claims(&data); err != nil {
-		rerr := fmt.Errorf("sso_exchange_user: failed to parse id_token: %s, error:%+v", rawIDToken, err)
+		rerr := fmt.Errorf("sso_exchange_user: failed to parse ID token: %w", err)
 		logger.Error(rerr)
 		return nil, rerr
 	}

@@ -14,12 +14,11 @@
  * limitations under the License.
  *
  */
-import React, { useState, useEffect, useRef, useContext } from 'react';
-import { Form, Input, Button, message, Space, Dropdown, Menu, Spin } from 'antd';
+import React, { useState, useEffect, useContext } from 'react';
+import { Form, Input, Button, Radio, message, Space, Dropdown, Menu, Spin } from 'antd';
 import { useLocation } from 'react-router-dom';
 import { PictureOutlined, UserOutlined, LockOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import _ from 'lodash';
 
 import {
   ifShowCaptcha,
@@ -79,6 +78,23 @@ const SSO_REDIRECT_GETTERS: Record<string, (redirect: string) => Promise<any>> =
   feishu: getRedirectURLFeishu,
 };
 
+function getSsoRedirect(provider: string) {
+  return Object.prototype.hasOwnProperty.call(SSO_REDIRECT_GETTERS, provider) ? SSO_REDIRECT_GETTERS[provider] : undefined;
+}
+
+async function goToSso(provider: string, redirect: string) {
+  const getRedirect = getSsoRedirect(provider);
+  if (!getRedirect) return false;
+  const { dat } = await getRedirect(redirect);
+  const url = provider === 'cas' ? dat?.redirect : dat;
+  if (!url) return false;
+  if (provider === 'cas') {
+    localStorage.setItem('CAS_state', dat.state);
+  }
+  window.location.href = url;
+  return true;
+}
+
 export default function Login() {
   const { t, i18n } = useTranslation(NAME_SPACE);
   const [form] = Form.useForm();
@@ -88,113 +104,107 @@ export default function Login() {
   const searchParams = new URLSearchParams(location.search);
   // 带 ?admin 表示要用本地账号登录，此时不自动跳转，与 Plus 侧全局自动跳转的约定保持一致
   const ssoWay = searchParams.has('admin') ? '' : (searchParams.get('sso') || '').toLowerCase();
-  const [ssoRedirecting, setSsoRedirecting] = useState(!!SSO_REDIRECT_GETTERS[ssoWay]);
-  const [displayName, setDis] = useState<DisplayName>({
-    oidc: 'OIDC',
-    cas: 'CAS',
-    oauth: 'OAuth',
-    custom: 'Custom',
-    dingTalk: 'dingTalk',
-    feishu: 'Feishu',
-  });
+  const [ssoRedirecting, setSsoRedirecting] = useState(!!getSsoRedirect(ssoWay));
+  const [mode, setMode] = useState<'local' | 'sso'>('local');
+  const [ssoLoading, setSsoLoading] = useState(false);
+  const [displayName, setDisplayName] = useState<Partial<DisplayName>>({});
+  const providers = (Object.keys(displayName) as (keyof DisplayName)[]).filter((provider) => displayName[provider]);
   const [showcaptcha, setShowcaptcha] = useState(false);
+  const [captcha, setCaptcha] = useState<{ imgdata: string; captchaid: string }>();
   const [curLanguage, setCurLanguage] = useState(i18nMap[i18n.language] || i18nMap.zh_CN);
-  const verifyimgRef = useRef<HTMLImageElement>(null);
-  const captchaidRef = useRef<string>();
-  const refreshCaptcha = () => {
-    getCaptcha().then((res) => {
-      if (res.dat && verifyimgRef.current) {
-        verifyimgRef.current.src = res.dat.imgdata;
-        captchaidRef.current = res.dat.captchaid;
-      } else {
-        message.warning(t('get_captcha_failed'));
-      }
-    });
-  };
   useSsoWay(redirect);
 
-  // /login?sso=oidc 直接跳转到指定的第三方登录，跳转成功后浏览器会离开当前页面，
-  // 只有拿不到登录地址或接口异常时才复位 loading，把登录表单还给用户
   useEffect(() => {
-    const getSSORedirectURL = SSO_REDIRECT_GETTERS[ssoWay];
-    if (!getSSORedirectURL) return;
-    getSSORedirectURL(redirect)
-      .then((res) => {
-        if (!res.dat) {
+    if (!getSsoRedirect(ssoWay)) return;
+    goToSso(ssoWay, redirect)
+      .then((redirected) => {
+        if (!redirected) {
           message.warning(t('sso_no_url', { name: ssoWay }));
           setSsoRedirecting(false);
-        } else if (ssoWay === 'cas') {
-          localStorage.setItem('CAS_state', res.dat.state);
-          window.location.href = res.dat.redirect;
-        } else {
-          window.location.href = res.dat;
         }
       })
-      .catch(() => {
-        setSsoRedirecting(false);
-      });
+      .catch(() => setSsoRedirecting(false));
   }, []);
 
   useEffect(() => {
-    // 自动跳转期间登录表单未挂载，verifyimgRef 为空，此时拉验证码会误报「获取验证码失败」，
-    // 且跳转失败复位后验证码图没有 src。等 ssoRedirecting 复位、表单挂载后再拉
     if (ssoRedirecting) return;
-    getSsoConfig().then((res) => {
-      if (res.dat) {
-        setDis({
-          oidc: res.dat.oidcDisplayName,
-          cas: res.dat.casDisplayName,
-          oauth: res.dat.oauthDisplayName,
-          custom: res.dat.customDisplayName,
-          dingTalk: res.dat.dingTalkDisplayName,
-          feishu: res.dat.feishuDisplayName,
-        });
-      }
-    });
-
-    ifShowCaptcha().then((res) => {
-      setShowcaptcha(res?.dat?.show);
-      if (res?.dat?.show) {
-        getCaptcha().then((res) => {
-          if (res.dat && verifyimgRef.current) {
-            verifyimgRef.current.src = res.dat.imgdata;
-            captchaidRef.current = res.dat.captchaid;
-          } else {
-            message.warning(t('get_captcha_failed'));
-          }
-        });
-      }
-    });
-  }, [ssoRedirecting]);
-
-  const handleSubmit = () => {
-    form.validateFields().then(() => {
-      login();
-    });
-  };
-
-  const login = async () => {
-    let { username, password, verifyvalue } = form.getFieldsValue();
-    const rsaConf = await getRSAConfig();
-    const {
-      dat: { OpenRSA, RSAPublicKey },
-    } = rsaConf;
-    const authPassWord = OpenRSA ? RsaEncry(password, RSAPublicKey) : password;
-    authLogin(username, authPassWord, captchaidRef.current!, verifyvalue)
-      .then((res) => {
-        const { dat, err } = res;
-        const { access_token, refresh_token } = dat;
-        localStorage.setItem(AccessTokenKey, access_token);
-        localStorage.setItem('refresh_token', refresh_token);
-        if (!err) {
-          window.location.href = redirect || '/';
+    getSsoConfig()
+      .then(({ dat }) => {
+        if (dat) {
+          setDisplayName({
+            oidc: dat.oidcDisplayName,
+            cas: dat.casDisplayName,
+            oauth: dat.oauthDisplayName,
+            custom: dat.customDisplayName,
+            dingTalk: dat.dingTalkDisplayName,
+            feishu: dat.feishuDisplayName,
+          });
         }
       })
+      .catch(() => setDisplayName({}));
+  }, [ssoRedirecting]);
+
+  const refreshCaptcha = async (isCurrent = () => true) => {
+    const { dat } = await getCaptcha();
+    if (!isCurrent()) return;
+    if (dat) {
+      setCaptcha(dat);
+    } else {
+      message.warning(t('get_captcha_failed'));
+    }
+  };
+
+  useEffect(() => {
+    if (ssoRedirecting || mode !== 'local') return;
+    let active = true;
+    ifShowCaptcha()
+      .then(({ dat }) => {
+        if (!active) return;
+        const show = !!dat?.show;
+        setShowcaptcha(show);
+        if (show) return refreshCaptcha(() => active);
+      })
       .catch(() => {
-        if (showcaptcha) {
-          refreshCaptcha();
-        }
+        // Request errors are handled by the shared request client.
       });
+    return () => {
+      active = false;
+    };
+  }, [ssoRedirecting, mode]);
+
+  const login = async ({ username, password, verifyvalue }: { username: string; password: string; verifyvalue?: string }) => {
+    if (mode !== 'local') return;
+    try {
+      const {
+        dat: { OpenRSA, RSAPublicKey },
+      } = await getRSAConfig();
+      const authPassword = OpenRSA ? RsaEncry(password, RSAPublicKey) : password;
+      if (!authPassword) {
+        message.error(t('password_encryption_failed'));
+        return;
+      }
+      const { dat, err } = await authLogin(username, authPassword, captcha?.captchaid, verifyvalue);
+      if (!err) {
+        localStorage.setItem(AccessTokenKey, dat.access_token);
+        localStorage.setItem('refresh_token', dat.refresh_token);
+        window.location.href = redirect || '/';
+      }
+    } catch {
+      if (showcaptcha) {
+        refreshCaptcha().catch(() => undefined);
+      }
+    }
+  };
+
+  const loginWithSso = async (provider: keyof DisplayName) => {
+    setSsoLoading(true);
+    try {
+      if (await goToSso(provider.toLowerCase(), redirect)) return;
+      message.warning(t('sso_no_url', { name: displayName[provider] }));
+    } catch {
+      // Request errors are handled by the shared request client.
+    }
+    setSsoLoading(false);
   };
 
   if (ssoRedirecting) {
@@ -220,163 +230,65 @@ export default function Login() {
             />
             {!siteInfo?.login_page_logo_url && <div className='mt-3 text-[18px] font-semibold'>{PRODUCT_NAME}</div>}
           </div>
-          <Form form={form} layout='vertical' requiredMark={true}>
-            <Form.Item
-              label={t('username')}
-              name='username'
-              rules={[
-                {
-                  required: true,
-                  message: t('username_required'),
-                },
-              ]}
-            >
-              <Input placeholder={t('username_required')} prefix={<UserOutlined />} />
-            </Form.Item>
-            <Form.Item
-              label={t('password')}
-              name='password'
-              rules={[
-                {
-                  required: true,
-                  message: t('password_required'),
-                },
-              ]}
-            >
-              <Input type='password' placeholder={t('password_required')} onPressEnter={handleSubmit} prefix={<LockOutlined />} />
-            </Form.Item>
+          <Form form={form} layout='vertical' requiredMark onFinish={login}>
+            {mode === 'local' && (
+              <>
+                <Form.Item label={t('username')} name='username' rules={[{ required: true, message: t('username_required') }]}>
+                  <Input placeholder={t('username_required')} autoComplete='username' prefix={<UserOutlined />} />
+                </Form.Item>
+                <Form.Item label={t('password')} name='password' preserve={false} rules={[{ required: true, message: t('password_required') }]}>
+                  <Input type='password' placeholder={t('password_required')} autoComplete='current-password' prefix={<LockOutlined />} />
+                </Form.Item>
+                {showcaptcha && (
+                  <>
+                    <Form.Item label={t('verifyvalue')} name='verifyvalue' preserve={false} rules={[{ required: true, message: t('verifyvalue_required') }]}>
+                      <Input placeholder={t('verifyvalue_required')} prefix={<PictureOutlined />} />
+                    </Form.Item>
+                    <img src={captcha?.imgdata} className='mb-4' onClick={() => refreshCaptcha().catch(() => undefined)} alt={t('click_get_verify')} />
+                  </>
+                )}
+              </>
+            )}
 
-            <div className='text-[14px]'>
-              <Form.Item
-                label={t('verifyvalue')}
-                name='verifyvalue'
-                rules={[
-                  {
-                    required: showcaptcha,
-                    message: t('verifyvalue_required'),
-                  },
-                ]}
-                hidden={!showcaptcha}
-              >
-                <Input placeholder={t('verifyvalue_required')} onPressEnter={handleSubmit} prefix={<PictureOutlined />} />
+            {providers.length > 0 && (
+              <Form.Item>
+                <div role='radiogroup' aria-label={t('login_mode')}>
+                  <Radio.Group name='login-mode' value={mode} onChange={(event) => setMode(event.target.value)} disabled={ssoLoading}>
+                    <Space wrap>
+                      <Radio value='local'>{t('local_login')}</Radio>
+                      <Radio value='sso'>{t('sso_login')}</Radio>
+                    </Space>
+                  </Radio.Group>
+                </div>
               </Form.Item>
-
-              <img
-                ref={verifyimgRef}
-                className='mb-4'
-                style={{
-                  display: showcaptcha ? 'inline-block' : 'none',
-                }}
-                onClick={refreshCaptcha}
-                alt={t('click_get_verify')}
-              />
-            </div>
+            )}
 
             <Form.Item>
-              <Button type='primary' onClick={handleSubmit}>
-                {t('login')}
-              </Button>
+              {mode === 'local' ? (
+                <Button type='primary' htmlType='submit'>
+                  {t('login')}
+                </Button>
+              ) : providers.length === 1 ? (
+                <Button type='primary' loading={ssoLoading} onClick={() => loginWithSso(providers[0])}>
+                  {t('unified_login')}
+                </Button>
+              ) : (
+                <Dropdown
+                  trigger={['click']}
+                  overlay={
+                    <Menu onClick={({ key }) => loginWithSso(key as keyof DisplayName)}>
+                      {providers.map((provider) => (
+                        <Menu.Item key={provider}>{displayName[provider]}</Menu.Item>
+                      ))}
+                    </Menu>
+                  }
+                >
+                  <Button type='primary' loading={ssoLoading}>
+                    {t('unified_login')}
+                  </Button>
+                </Dropdown>
+              )}
             </Form.Item>
-            {_.some(displayName, (value) => {
-              return !!value;
-            }) && (
-              <div className='mb-2 text-[14px]'>
-                <Space align='baseline'>
-                  <div>{t('other_types')}:</div>
-                  {displayName.oidc && (
-                    <a
-                      onClick={() => {
-                        getRedirectURL(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat;
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'OIDC' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.oidc}
-                    </a>
-                  )}
-                  {displayName.cas && (
-                    <a
-                      onClick={() => {
-                        getRedirectURLCAS(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat.redirect;
-                            localStorage.setItem('CAS_state', res.dat.state);
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'CAS' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.cas}
-                    </a>
-                  )}
-                  {displayName.oauth && (
-                    <a
-                      onClick={() => {
-                        getRedirectURLOAuth(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat;
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'OAuth' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.oauth}
-                    </a>
-                  )}
-                  {displayName.custom && (
-                    <a
-                      onClick={() => {
-                        getRedirectURLCustom(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat;
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'custom' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.custom}
-                    </a>
-                  )}
-                  {displayName.dingTalk && (
-                    <a
-                      onClick={() => {
-                        getRedirectURLDingtalk(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat;
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'dingTalk' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.dingTalk}
-                    </a>
-                  )}
-                  {displayName.feishu && (
-                    <a
-                      onClick={() => {
-                        getRedirectURLFeishu(redirect).then((res) => {
-                          if (res.dat) {
-                            window.location.href = res.dat;
-                          } else {
-                            message.warning(t('sso_no_url', { name: 'feishu' }));
-                          }
-                        });
-                      }}
-                    >
-                      {displayName.feishu}
-                    </a>
-                  )}
-                </Space>
-              </div>
-            )}
             <div className='text-[14px]'>
               <Space>
                 <div>{t('language')}:</div>

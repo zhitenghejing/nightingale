@@ -709,6 +709,11 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.PUT("/user-variable-config/:id", rt.auth(), rt.user(), rt.perm("/system/variable-settings"), rt.userVariableConfigPut)
 		pages.DELETE("/user-variable-config/:id", rt.auth(), rt.user(), rt.perm("/system/variable-settings"), rt.userVariableConfigDel)
 
+		pages.GET("/site-vpn/status", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNStatus)
+		pages.PUT("/site-vpn/enabled", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNEnable)
+		pages.POST("/site-vpn/pair", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNPair)
+		pages.POST("/site-vpn/test", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNTest)
+		pages.DELETE("/site-vpn/connection", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNDelete)
 		pages.GET("/config", rt.auth(), rt.admin(), rt.configGetByKey)
 		pages.PUT("/config", rt.auth(), rt.admin(), rt.configPutByKey)
 		pages.GET("/site-info", rt.siteInfo)
