@@ -187,6 +187,11 @@ func (s *SsoClient) AuthorizeBrowser(ctx context.Context, redis storage.Redis, r
 	return s.authorizeBrowser(ctx, redis, redirect, browser, nil)
 }
 
+// AuthorizeInteractiveBrowser shows the credential form even when another account owns the provider session.
+func (s *SsoClient) AuthorizeInteractiveBrowser(ctx context.Context, redis storage.Redis, redirect, browser string) (string, error) {
+	return s.authorizeBrowser(ctx, redis, redirect, browser, []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "login")})
+}
+
 // AuthorizeSilentBrowser reuses an existing provider session without requesting a login page.
 func (s *SsoClient) AuthorizeSilentBrowser(ctx context.Context, redis storage.Redis, redirect, browser string) (string, error) {
 	return s.authorizeBrowser(ctx, redis, redirect, browser, []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "none")})

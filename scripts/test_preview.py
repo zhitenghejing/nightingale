@@ -62,7 +62,8 @@ class PreviewTest(unittest.TestCase):
                 self.assertFalse(config["EmbeddedTSDB"]["Enable"])
 
     def test_managed_site_preview_requires_private_opt_in_and_keeps_services_closed(self):
-        binding = {"instance": "site-instance", "role": "development", "url": "https://n9e-dev1.zhiteng.win"}
+        binding = {"instance": "site-instance", "role": "development", "port": 30301,
+                   "url": "https://n9e-dev1.zhiteng.win"}
         directory = preview.instance(binding)
         directory.mkdir(parents=True)
         (directory / "postgres.json").write_text(json.dumps({"dsn": "isolated-preview"}))
@@ -87,6 +88,32 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(config["Center"]["SiteAccess"]["Bind"], site["Bind"])
         self.assertFalse(config["HTTP"]["APIForService"]["Enable"])
         self.assertEqual(preview.site_access_preview(binding)[1]["siteGatewayHost"], "n9e-dev1.zhiteng.win")
+
+        preview.write_json(path, {"site": {**site, "LANBrandedLogin": True}, "gateway": gateway})
+        self.assertIs(tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]["LANBrandedLogin"], True)
+        preview.write_json(path, {"site": {**site, "LANBrandedLogin": "true"}, "gateway": gateway})
+        with self.assertRaisesRegex(ValueError, "must be a boolean"):
+            preview.site_access_preview(binding)
+
+        lan_origin = "http://192.168.0.152:30301"
+        branded_site = {**site, "LANBrandedLogin": True, "LANAdminOrigin": lan_origin}
+        preview.write_json(path, {"site": branded_site, "gateway": gateway})
+        self.assertEqual(tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]["LANAdminOrigin"], lan_origin)
+        self.assertEqual(preview.site_access_preview({**binding, "lanHost": "192.168.0.152"})[0]["LANAdminOrigin"], lan_origin)
+        with self.assertRaisesRegex(ValueError, "private HTTP preview listener"):
+            preview.site_access_preview({**binding, "lanHost": "192.168.0.153"})
+        for invalid in ("https://192.168.0.152:30301", "http://192.168.0.152:30302",
+                        "http://192.168.0.152:30301/", "http://192.168.0.152:30301?",
+                        "http://user@192.168.0.152:30301", "http://192.168.0.152:030301",
+                        "http://127.0.0.1:30301", "http://203.0.113.1:30301"):
+            with self.subTest(lan_origin=invalid):
+                preview.write_json(path, {"site": {**branded_site, "LANAdminOrigin": invalid}, "gateway": gateway})
+                with self.assertRaisesRegex(ValueError, "private HTTP preview listener"):
+                    preview.site_access_preview(binding)
+        preview.write_json(path, {"site": {**site, "LANAdminOrigin": lan_origin}, "gateway": gateway})
+        with self.assertRaisesRegex(ValueError, "requires LANBrandedLogin"):
+            preview.site_access_preview(binding)
+        preview.write_json(path, {"site": site, "gateway": gateway})
 
         with self.assertRaisesRegex(ValueError, "private development"):
             preview.site_access_preview({**binding, "role": "stable"})

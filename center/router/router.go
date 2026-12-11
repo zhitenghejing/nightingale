@@ -248,6 +248,9 @@ func languageDetector(i18NHeaderKey string) gin.HandlerFunc {
 
 func (rt *Router) configNoRoute(r *gin.Engine, fs *http.FileSystem) {
 	r.NoRoute(func(c *gin.Context) {
+		if rt.serveBrandedLANLogin(c) {
+			return
+		}
 		arr := strings.Split(c.Request.URL.Path, ".")
 		suffix := arr[len(arr)-1]
 
@@ -625,6 +628,8 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.DELETE("/alert-his-events", rt.auth(), rt.admin(), rt.alertHisEventsDelete)
 		pages.DELETE("/alert-cur-events", rt.auth(), rt.user(), rt.perm("/alert-cur-events/del"), rt.alertCurEventDel)
 		pages.GET("/alert-cur-events/stats", rt.auth(), rt.alertCurEventsStatistics)
+		pages.GET("/landing/alerts", rt.auth(), rt.user(), rt.perm("/alert-cur-events"), rt.landingAlerts)
+		pages.GET("/landing/alert-transitions", rt.auth(), rt.user(), rt.perm("/alert-cur-events"), rt.landingAlertTransitions)
 
 		pages.GET("/alert-aggr-views", rt.auth(), rt.alertAggrViewGets)
 		pages.DELETE("/alert-aggr-views", rt.auth(), rt.user(), rt.alertAggrViewDel)

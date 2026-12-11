@@ -11,7 +11,7 @@ const zh_HK = {
   personalCollection: '個人收藏',
   menu: {
     ops_cases: '告警處置',
-    ops_knowledge: '運維知識',
+    ops_knowledge: '知識庫',
 
     archives: '檔案管理',
     cmdb: 'CMDB',

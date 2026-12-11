@@ -11,7 +11,7 @@ const ja_JP = {
   personalCollection: '個人コレクション',
   menu: {
     ops_cases: 'Alert operations',
-    ops_knowledge: 'Operations knowledge',
+    ops_knowledge: 'ナレッジベース',
 
     archives: 'Archives',
     cmdb: 'CMDB',

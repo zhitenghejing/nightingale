@@ -7,7 +7,7 @@ import _ from 'lodash';
 import { UpdateAccessToken } from '@/services/login';
 import { N9E_PATHNAME, AccessTokenKey } from '@/utils/constant';
 import i18next from 'i18next';
-import { basePrefix } from '@/App';
+import { basePrefix } from '@/utils/basePrefix';
 import ErrorWithDetail from '@/components/ErrorWithDetail';
 import { normalizeError } from '@/utils/appError';
 import { reportPageError } from '@/utils/pageError';

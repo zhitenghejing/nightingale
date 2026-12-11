@@ -273,7 +273,7 @@ func (rt *Router) refreshPost(c *gin.Context) {
 }
 
 func (rt *Router) loginRedirect(c *gin.Context) {
-	redirect := ginx.QueryStr(c, "redirect", "/")
+	redirect := localLoginRedirect(c.Query("redirect"))
 
 	v, exists := c.Get("userid")
 	if exists {
@@ -295,23 +295,46 @@ func (rt *Router) loginRedirect(c *gin.Context) {
 		return
 	}
 
-	// The return destination is local and the OIDC transaction belongs to this browser.
+	var destination string
+	var err error
+	if login, managed := rt.managedOIDCLogin(); managed {
+		loginEntryHeaders(c)
+		destination, err = rt.managedAuthorizationURL(c, login, redirect, false)
+	} else {
+		destination, err = rt.browserAuthorizationURL(c, redirect, false)
+	}
+	ginx.Dangerous(err)
+	ginx.NewRender(c).Data(destination, err)
+}
+
+func localLoginRedirect(redirect string) string {
 	if parsed, err := url.ParseRequestURI(redirect); err != nil || parsed.IsAbs() ||
 		!strings.HasPrefix(redirect, "/") || strings.HasPrefix(redirect, "//") || strings.Contains(redirect, "\\") {
-		redirect = "/"
+		return "/"
 	}
+	return redirect
+}
+
+func (rt *Router) browserAuthorizationURL(c *gin.Context, redirect string, interactive bool) (string, error) {
 	browser, _ := c.Cookie("n9e_oidc_browser")
 	if len(browser) != 43 {
 		var raw [32]byte
 		_, _ = rand.Read(raw[:])
 		browser = base64.RawURLEncoding.EncodeToString(raw[:])
 	}
+	var destination string
+	var err error
+	if interactive {
+		destination, err = rt.Sso.OIDC.AuthorizeInteractiveBrowser(c.Request.Context(), rt.Redis, redirect, browser)
+	} else {
+		destination, err = rt.Sso.OIDC.AuthorizeBrowser(c.Request.Context(), rt.Redis, redirect, browser)
+	}
+	if err != nil {
+		return "", err
+	}
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("n9e_oidc_browser", browser, 600, "/", "", strings.HasPrefix(rt.Sso.OIDC.CallbackAddr, "https://"), true)
-	redirect, err := rt.Sso.OIDC.AuthorizeBrowser(c.Request.Context(), rt.Redis, redirect, browser)
-	ginx.Dangerous(err)
-
-	ginx.NewRender(c).Data(redirect, err)
+	return destination, nil
 }
 
 type CallbackOutput struct {
@@ -399,9 +422,10 @@ func (rt *Router) loginCallback(c *gin.Context) {
 		}
 	}
 
-	redirect := "/"
-	if ret.Redirect != "/login" {
-		redirect = ret.Redirect
+	rt.clearLANAdminReturn(c)
+	redirect := localLoginRedirect(ret.Redirect)
+	if target, err := url.ParseRequestURI(redirect); err == nil && strings.TrimSuffix(target.Path, "/") == "/login" {
+		redirect = "/"
 	}
 
 	ginx.NewRender(c).Data(CallbackOutput{

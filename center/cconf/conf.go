@@ -182,6 +182,8 @@ type SiteAccessConfig struct {
 	OIDCSecretFile        string
 	AlertPush             bool
 	AllowLANReadonlyGrace bool
+	LANBrandedLogin       bool
+	LANAdminOrigin        string
 	LANEmergencyUsers     []string
 	Bind                  string
 	ServerCertFile        string

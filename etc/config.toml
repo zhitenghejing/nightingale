@@ -192,6 +192,10 @@ Enable = false
 # OIDCSecretFile = ""
 # AlertPush = false
 # AllowLANReadonlyGrace = false
+# Enable only after installing the Nightingale login theme on this LAN OIDC client.
+# LANBrandedLogin = false
+# Optional fixed local browser origin for the Keycloak administrator recovery link.
+# LANAdminOrigin = "http://192.168.1.10:30301"
 # LANEmergencyUsers = ["emergency-admin"]
 
 # Evidence-based operations handling. Model access and production execution are opt-in.

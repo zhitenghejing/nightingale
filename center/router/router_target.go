@@ -110,6 +110,18 @@ func (rt *Router) targetGets(c *gin.Context) {
 		models.BuildTargetWhereWithHosts(hosts),
 	}
 
+	if c.Query("reporting") == "abnormal" {
+		if rt.TargetCache == nil {
+			ginx.Bomb(http.StatusServiceUnavailable, "target reporting status unavailable")
+		}
+		idents := rt.abnormalReportingTargetIdents(c, bgids)
+		if len(idents) == 0 {
+			ginx.NewRender(c).Data(gin.H{"list": []*models.Target{}, "total": 0}, nil)
+			return
+		}
+		options = append(options, models.BuildTargetWhereWithIdents(idents))
+	}
+
 	// downtime 筛选：从缓存获取心跳时间，选择较小的集合用 IN 或 NOT IN 过滤
 	if downtime != 0 {
 		downtimeOpt, hasMatch := rt.collectionDowntimeFilter(c, downtime)
@@ -786,42 +798,23 @@ func (rt *Router) targetStats(c *gin.Context) {
 	memUsage := map[string]int64{"-1": 0, "20": 0, "40": 0, "60": 0, "80": 0, "100": 0}
 	cpuUsage := map[string]int64{"-1": 0, "20": 0, "40": 0, "60": 0, "80": 0, "100": 0}
 	versions := make(map[string]int64)
-
-	bgidSet := make(map[int64]struct{}, len(bgids))
-	for _, gid := range bgids {
-		bgidSet[gid] = struct{}{}
-	}
-	hasBgidFilter := len(bgids) > 0
+	reportingGroups := reportingGroupSet(bgids)
 
 	for _, t := range targets {
 		kind := c.Query("collection_kind")
 		if managed[t.Ident] || (rt.Collection != nil && (kind == "snmp" || kind == "mysql" || kind == "managed" || c.Query("collector_id") != "")) {
 			continue
 		}
-		if hasBgidFilter {
-			matched := false
-			if _, ok := bgidSet[0]; ok && len(t.GroupIds) == 0 {
-				matched = true
-			}
-			if !matched {
-				for _, gid := range t.GroupIds {
-					if _, ok := bgidSet[gid]; ok {
-						matched = true
-						break
-					}
-				}
-			}
-			if !matched {
-				continue
-			}
+		if !targetInReportingGroups(t.GroupIds, reportingGroups) {
+			continue
 		}
 
 		count++
 
-		if now-t.BeatTime < 180 {
-			aliveCount++
-		} else {
+		if nativeReportingAbnormal(t.BeatTime, now) {
 			deadCount++
+		} else {
+			aliveCount++
 		}
 
 		if t.CpuNum <= 0 {
@@ -845,7 +838,7 @@ func (rt *Router) targetStats(c *gin.Context) {
 		if state.Health == "healthy" || state.Health == "partial" {
 			aliveCount++
 		}
-		if state.Health == "failed" || state.Health == "interrupted" {
+		if collectionReportingAbnormal(state.Health) {
 			deadCount++
 		}
 		if state.CPUPercent != nil {
