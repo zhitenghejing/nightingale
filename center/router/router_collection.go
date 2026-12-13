@@ -179,6 +179,20 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 	group.POST("/devices/:id/disable", write, rt.collectionDeviceState)
 	group.DELETE("/devices/:id", remove, rt.collectionDeviceState)
 	group.POST("/probes", write, rt.collectionProbeCreate)
+	group.POST("/probes/ssh-host-key", write, func(c *gin.Context) {
+		var f collection.SSHHostKeyProbeInput
+		if err := collectionBody(c, &f); err != nil {
+			collectionReply(c, nil, err)
+			return
+		}
+		scope, err := rt.collectionScope(c)
+		if err != nil {
+			collectionReply(c, nil, err)
+			return
+		}
+		out, err := rt.Collection.CreateSSHHostKeyProbe(scope, f)
+		collectionReply(c, out, err)
+	})
 	group.GET("/probes/:id", read, rt.collectionProbe)
 	group.DELETE("/probes/:id", write, rt.collectionProbeCancel)
 	group.GET("/publications", read, rt.collectionPublications)
@@ -548,18 +562,24 @@ func (rt *Router) collectionMetrics(c *gin.Context) {
 		return
 	}
 	selector := fmt.Sprintf(`collection_device_id=%q,collection_collector_id=%q,collection_revision=%q,collection_mode="managed"`, d.ID, d.CollectorID, d.DesiredRevision)
-	cfg, err := rt.Collection.TemplateConfig(d.TemplateVersionID)
+	var queries map[string]string
+	snmpPanel := c.Query("linux_snmp_panel")
+	if snmpPanel != "" {
+		queries, err = rt.Collection.LinuxSNMPPanelQueries(d, snmpPanel)
+	} else if panel := c.Query("linux_ssh_panel"); panel != "" {
+		queries, err = collection.LinuxSSHPanelQueries(d, panel)
+	} else if names := c.QueryArray("profile_metric"); len(names) > 0 {
+		queries, err = rt.Collection.ProfileMetricQueries(d, names)
+	} else {
+		var cfg collection.TemplateConfig
+		cfg, err = rt.Collection.TemplateConfig(d.TemplateVersionID)
+		if err == nil {
+			queries = collection.MetricQueries(cfg, selector)
+		}
+	}
 	if err != nil {
 		collectionReply(c, nil, err)
 		return
-	}
-	queries := collection.MetricQueries(cfg, selector)
-	if names := c.QueryArray("profile_metric"); len(names) > 0 {
-		queries, err = rt.Collection.ProfileMetricQueries(d, names)
-		if err != nil {
-			collectionReply(c, nil, err)
-			return
-		}
 	}
 	stepSeconds := max(d.IntervalSeconds, 15)
 	if raw, supplied := c.GetQuery("step_seconds"); supplied {
@@ -576,13 +596,21 @@ func (rt *Router) collectionMetrics(c *gin.Context) {
 	results := map[string]model.Value{}
 	timeout, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
+	step := time.Duration(stepSeconds) * time.Second
+	start := now.Add(-time.Hour)
+	if snmpPanel == "ports" {
+		start = now.Add(-step)
+	}
 	for key, query := range queries {
-		value, _, e := client.QueryRange(timeout, query, prompkg.Range{Start: now.Add(-time.Hour), End: now, Step: time.Duration(stepSeconds) * time.Second})
+		value, _, e := client.QueryRange(timeout, query, prompkg.Range{Start: start, End: now, Step: step})
 		if e != nil {
 			collectionReply(c, nil, errors.New("datasource query failed"))
 			return
 		}
 		results[key] = value
+	}
+	if snmpPanel == "ports" {
+		results = map[string]model.Value{"监听端口": collection.LinuxSNMPListenerSeries(results, model.TimeFromUnix(now.Unix()))}
 	}
 	collectionReply(c, gin.H{"checked_at": now.Unix(), "step_seconds": stepSeconds, "metrics": results}, nil)
 }

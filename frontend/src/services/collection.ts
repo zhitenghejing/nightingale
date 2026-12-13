@@ -3,7 +3,7 @@ import { RequestMethod } from '@/store/common';
 
 export interface CollectionState {
   device_id: string;
-  kind: 'snmp' | 'mysql';
+  kind: 'snmp' | 'mysql' | 'ssh';
   configuration_state: string;
   health: string;
   collector_id: string;
@@ -66,6 +66,7 @@ export interface Probe {
   result: string;
   deadline: number;
   cleanup_version: string;
+  fingerprint?: string;
 }
 export const collectionRequest = (path: string, method = RequestMethod.Get, data?: unknown, headers?: Record<string, string>): Promise<any> =>
   request(`/api/n9e/collection/${path}`, { method, data, headers, silence: true }).then((res) => res.dat);

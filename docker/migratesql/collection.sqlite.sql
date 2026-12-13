@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS `monitor_publication` (`id` text,`collector_id` text,
 
 CREATE INDEX `idx_monitor_publication_collector_id` ON `monitor_publication`(`collector_id`);
 
-CREATE TABLE IF NOT EXISTS `monitor_probe` (`id` text,`group_id` integer,`collector_id` text,`created_by` integer,`ciphertext` TEXT,`key_id` text,`revision` text,`deadline` integer,`created_at` integer,`cleanup_version` text,`cleanup_at` integer,`last_received_at` integer,`state` text,`result` text,PRIMARY KEY (`id`));
+CREATE TABLE IF NOT EXISTS `monitor_probe` (`id` text,`group_id` integer,`collector_id` text,`created_by` integer,`ciphertext` TEXT,`key_id` text,`revision` text,`deadline` integer,`created_at` integer,`cleanup_version` text,`cleanup_at` integer,`last_received_at` integer,`state` text,`result` text,`kind` text,`fingerprint` text,PRIMARY KEY (`id`));
 
 CREATE INDEX `idx_monitor_probe_created_by` ON `monitor_probe`(`created_by`);
 

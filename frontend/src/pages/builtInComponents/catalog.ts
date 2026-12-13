@@ -45,7 +45,7 @@ export interface TemplatePack {
 }
 export interface Definition {
   reachability?: 'icmp';
-  adapter: 'documentation' | 'snmp_v2c' | 'mysql' | 'sqlserver' | 'oracle' | 'pgsql' | 'redfish' | 'redis' | 'http';
+  adapter: 'documentation' | 'snmp_v2c' | 'mysql' | 'sqlserver' | 'oracle' | 'pgsql' | 'redfish' | 'redis' | 'http' | 'ssh' | 'api';
   config: string;
   fields: DeviceField[];
   notification: 'events_only' | 'inherit' | 'rules';
@@ -70,6 +70,8 @@ export function activeFields(fields: DeviceField[], values: Record<string, unkno
 export const adapterNames: Record<Definition['adapter'], string> = {
   documentation: '采集说明 / 手动接入',
   snmp_v2c: 'SNMP v2c',
+  ssh: 'SSH',
+  api: 'API',
   mysql: 'MySQL',
   sqlserver: 'SQL Server',
   oracle: 'Oracle',
@@ -100,6 +102,14 @@ export function connectionFields(adapter: Definition['adapter']): DeviceField[] 
       { key: 'scope', label: '采集范围', type: 'multiselect', required: true, default: ['health'], options: ['health', 'temperature', 'fan', 'power', 'storage'] },
     ];
   if (adapter === 'http') return [{ key: 'url', label: '状态接口 URL', type: 'url', required: true }];
+  if (adapter === 'api') return [{ key: 'url', label: 'API 地址', type: 'url', required: true }];
+  if (adapter === 'ssh')
+    return [
+      port(22),
+      { key: 'username', label: 'SSH 用户名', type: 'text', required: true },
+      { key: 'password', label: 'SSH 密码', type: 'password', secret: true, required: true },
+      { key: 'host_key', label: 'SSH 主机指纹', type: 'text', required: true, help: '由管理员核对的 SHA256 指纹' },
+    ];
   if (adapter === 'redis') return [port(6379), ...account.map((f) => ({ ...f, required: false }))];
   return [
     port({ mysql: 3306, sqlserver: 1433, oracle: 1521, pgsql: 5432 }[adapter]),

@@ -1,0 +1,568 @@
+{
+  "reachability": "icmp",
+  "adapter": "ssh",
+  "config": "linux_readonly_v1",
+  "fields": [
+    {
+      "key": "port",
+      "label": "端口",
+      "type": "number",
+      "required": true,
+      "default": 22,
+      "min": 1,
+      "max": 65535
+    },
+    {
+      "key": "username",
+      "label": "SSH 用户名",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "password",
+      "label": "SSH 密码",
+      "type": "password",
+      "required": true,
+      "secret": true
+    },
+    {
+      "key": "host_key",
+      "label": "SSH 主机指纹",
+      "type": "text",
+      "required": true,
+      "help": "填写通过独立渠道确认的 SHA256 主机公钥指纹。"
+    }
+  ],
+  "notification": "events_only",
+  "compatibility": "Linux x86/ARM。需要支持 linux_ssh 输入的 Categraf。",
+  "execution": "collector",
+  "pack": {
+    "name": "SSH采集",
+    "readme": "## Linux SSH 采集\n\n采集范围来自用户提供的 `linux_ssh.pyc`。Categraf 使用固定的 Linux 只读采集程序，按配置的主机指纹建立 SSH 连接。\n\n设备需填写 SSH 用户名、密码和已核对的 SHA256 主机公钥指纹。默认端口 22，建议 30 秒周期及 12 秒超时。采集器需支持 `linux_ssh` 输入，目标主机需要 POSIX shell 和 Linux procfs。\n\n采集 CPU 与核数、负载、运行时间、内存与 Swap、文件系统、磁盘 I/O、网卡与流量、TCP 状态与监听数、进程资源总量。磁盘和网络累计计数可使用 rate 查询。进程资源按主机和进程名聚合。\n\nDocker、NVIDIA GPU 与 ECC、XFS 项目配额取决于目标主机安装的工具和 SSH 账号权限。对应项目未返回时，图表无样本。通知默认仅生成事件。\n",
+    "metrics": [
+      {
+        "name": "物理内存空闲量",
+        "expression": "linux_ssh_memory_free_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "内存 buffers",
+        "expression": "linux_ssh_memory_buffers_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "内存 cache",
+        "expression": "linux_ssh_memory_cached_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "监听端口",
+        "expression": "linux_ssh_listening_socket",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "SSH 采集成功",
+        "expression": "linux_ssh_up",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "system_info",
+        "expression": "linux_ssh_system_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "cpu_info",
+        "expression": "linux_ssh_cpu_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "CPU 使用率",
+        "expression": "linux_ssh_cpu_usage_ratio",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "运行时间",
+        "expression": "linux_ssh_uptime_seconds",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "cpu_count",
+        "expression": "linux_ssh_cpu_count",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "1 分钟负载",
+        "expression": "linux_ssh_load1",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "5 分钟负载",
+        "expression": "linux_ssh_load5",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "15 分钟负载",
+        "expression": "linux_ssh_load15",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "物理内存总量",
+        "expression": "linux_ssh_memory_total_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "可用物理内存",
+        "expression": "linux_ssh_memory_available_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "Swap 总量",
+        "expression": "linux_ssh_swap_total_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "可用 Swap",
+        "expression": "linux_ssh_swap_free_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "filesystem_size_bytes",
+        "expression": "linux_ssh_filesystem_size_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "filesystem_used_bytes",
+        "expression": "linux_ssh_filesystem_used_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "filesystem_available_bytes",
+        "expression": "linux_ssh_filesystem_available_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_reads_total",
+        "expression": "linux_ssh_disk_reads_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_writes_total",
+        "expression": "linux_ssh_disk_writes_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_read_bytes_total",
+        "expression": "linux_ssh_disk_read_bytes_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_written_bytes_total",
+        "expression": "linux_ssh_disk_written_bytes_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "network_receive_bytes_total",
+        "expression": "linux_ssh_network_receive_bytes_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "network_transmit_bytes_total",
+        "expression": "linux_ssh_network_transmit_bytes_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "network_receive_packets_total",
+        "expression": "linux_ssh_network_receive_packets_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "network_transmit_packets_total",
+        "expression": "linux_ssh_network_transmit_packets_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "network_interface_info",
+        "expression": "linux_ssh_network_interface_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "TCP 连接状态",
+        "expression": "linux_ssh_tcp_connections",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "TCP 监听数",
+        "expression": "linux_ssh_tcp_listeners",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "进程数",
+        "expression": "linux_ssh_process_count",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "进程 CPU 总占用",
+        "expression": "linux_ssh_process_cpu_percent",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "进程 RSS 总量",
+        "expression": "linux_ssh_process_rss_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "docker_containers",
+        "expression": "linux_ssh_docker_containers",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "docker_images",
+        "expression": "linux_ssh_docker_images",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "docker_engine_info",
+        "expression": "linux_ssh_docker_engine_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "docker_container_cpu_percent",
+        "expression": "linux_ssh_docker_container_cpu_percent",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "docker_container_memory_percent",
+        "expression": "linux_ssh_docker_container_memory_percent",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_utilization_percent",
+        "expression": "linux_ssh_gpu_utilization_percent",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_temperature_celsius",
+        "expression": "linux_ssh_gpu_temperature_celsius",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_memory_used_bytes",
+        "expression": "linux_ssh_gpu_memory_used_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_memory_total_bytes",
+        "expression": "linux_ssh_gpu_memory_total_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_info",
+        "expression": "linux_ssh_gpu_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_ecc_corrected_total",
+        "expression": "linux_ssh_gpu_ecc_corrected_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "gpu_ecc_uncorrected_total",
+        "expression": "linux_ssh_gpu_ecc_uncorrected_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "xfs_project_used_bytes",
+        "expression": "linux_ssh_xfs_project_used_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "xfs_project_limit_bytes",
+        "expression": "linux_ssh_xfs_project_limit_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "os_info",
+        "expression": "linux_ssh_os_info",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "system_services",
+        "expression": "linux_ssh_system_services",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_io_seconds_total",
+        "expression": "linux_ssh_disk_io_seconds_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_reads_seconds_total",
+        "expression": "linux_ssh_disk_reads_seconds_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "disk_writes_seconds_total",
+        "expression": "linux_ssh_disk_writes_seconds_total",
+        "expression_type": "promql",
+        "metric_type": "counter",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "tcp_listeners_by_port",
+        "expression": "linux_ssh_tcp_listeners_by_port",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "process_group_cpu_percent",
+        "expression": "linux_ssh_process_group_cpu_percent",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      },
+      {
+        "name": "process_group_rss_bytes",
+        "expression": "linux_ssh_process_group_rss_bytes",
+        "expression_type": "promql",
+        "metric_type": "gauge",
+        "collector": "categraf",
+        "typ": "Linux_SSH",
+        "lang": "zh_CN"
+      }
+    ],
+    "dashboards": [
+      {
+        "id": -1,
+        "name": "Linux SSH 采集总览",
+        "content": "{\"name\":\"Linux SSH 采集总览\",\"tags\":\"Linux SSH\",\"configs\":{\"version\":\"3.1.0\",\"panels\":[{\"type\":\"timeseries\",\"id\":\"e07a7d45-ebce-5935-af2a-c67450aea6fe\",\"layout\":{\"h\":8,\"w\":12,\"x\":0,\"y\":0,\"i\":\"e07a7d45-ebce-5935-af2a-c67450aea6fe\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"100 * linux_ssh_cpu_usage_ratio{cpu=\\\"all\\\"}\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"CPU 使用率\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"ac1071f6-9047-5d4d-a878-711f65b5c711\",\"layout\":{\"h\":8,\"w\":12,\"x\":12,\"y\":0,\"i\":\"ac1071f6-9047-5d4d-a878-711f65b5c711\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"100 * (1 - linux_ssh_memory_available_bytes / linux_ssh_memory_total_bytes)\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"有效内存使用率\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"4b8b42a3-35bb-5d1a-8194-520889142439\",\"layout\":{\"h\":8,\"w\":12,\"x\":0,\"y\":8,\"i\":\"4b8b42a3-35bb-5d1a-8194-520889142439\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"linux_ssh_load5\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"5 分钟负载\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"35d471d2-a740-5df0-8f14-99e325080bf8\",\"layout\":{\"h\":8,\"w\":12,\"x\":12,\"y\":8,\"i\":\"35d471d2-a740-5df0-8f14-99e325080bf8\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"linux_ssh_uptime_seconds\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"运行时间\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"35d77f17-9afd-5efd-a871-91d4b97b4943\",\"layout\":{\"h\":8,\"w\":12,\"x\":0,\"y\":16,\"i\":\"35d77f17-9afd-5efd-a871-91d4b97b4943\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"rate(linux_ssh_network_receive_bytes_total[5m])\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"网络接收速率\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"56d2c591-370d-5492-9c41-7e4330ff26ad\",\"layout\":{\"h\":8,\"w\":12,\"x\":12,\"y\":16,\"i\":\"56d2c591-370d-5492-9c41-7e4330ff26ad\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"rate(linux_ssh_disk_read_bytes_total[5m])\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"磁盘读取速率\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"53a19f2d-695f-57ff-ab5c-d613cef5f83f\",\"layout\":{\"h\":8,\"w\":12,\"x\":0,\"y\":24,\"i\":\"53a19f2d-695f-57ff-ab5c-d613cef5f83f\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"linux_ssh_tcp_connections\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"TCP 连接数\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]},{\"type\":\"timeseries\",\"id\":\"08cc7716-933e-5337-aeee-9ac13ae5a08d\",\"layout\":{\"h\":8,\"w\":12,\"x\":12,\"y\":24,\"i\":\"08cc7716-933e-5337-aeee-9ac13ae5a08d\",\"isResizable\":true},\"version\":\"3.1.0\",\"datasourceCate\":\"prometheus\",\"datasourceValue\":0,\"targets\":[{\"expr\":\"linux_ssh_process_count\",\"refId\":\"A\",\"legend\":\"\",\"step\":30}],\"transformations\":[{\"id\":\"organize\",\"options\":{}}],\"name\":\"进程数\",\"maxPerRow\":4,\"options\":{\"tooltip\":{\"mode\":\"all\",\"sort\":\"desc\"},\"legend\":{\"displayMode\":\"hidden\",\"placement\":\"bottom\",\"columns\":[\"max\",\"min\",\"avg\",\"last\"],\"behaviour\":\"showItem\",\"selectMode\":\"single\"},\"standardOptions\":{\"util\":\"percent\",\"min\":null,\"max\":null,\"decimals\":2},\"thresholds\":{\"mode\":\"absolute\",\"steps\":[{\"color\":\"rgba(255, 101, 107, 1)\",\"value\":80,\"type\":\"\"},{\"color\":\"#634CD9\",\"type\":\"base\",\"value\":null}]},\"thresholdsStyle\":{\"mode\":\"dashed\"}},\"custom\":{\"drawStyle\":\"lines\",\"lineInterpolation\":\"smooth\",\"spanNulls\":false,\"lineWidth\":2,\"fillOpacity\":0.03,\"gradientMode\":\"none\",\"stack\":\"off\",\"scaleDistribution\":{\"type\":\"linear\"},\"showPoints\":\"none\",\"pointSize\":5},\"overrides\":[{\"matcher\":{\"id\":\"byFrameRefID\"},\"properties\":{\"rightYAxisDisplay\":\"off\"}}]}]}}"
+      }
+    ],
+    "alerts": [
+      {
+        "id": -1,
+        "name": "Linux SSH 采集失败",
+        "content": "{\"name\":\"Linux SSH 采集失败\",\"cate\":\"prometheus\",\"prod\":\"metric\",\"disabled\":0,\"prom_for_duration\":300,\"prom_eval_interval\":15,\"rule_config\":{\"queries\":[{\"prom_ql\":\"linux_ssh_up == 0\",\"severity\":2,\"unit\":\"none\"}],\"version\":\"v1\"},\"notify_version\":1,\"notify_rule_ids\":[],\"notify_recovered\":1,\"notify_repeat_step\":60,\"annotations\":{\"action\":\"检查采集器的 SSH 插件、网络、设备凭据和主机指纹，再核对最新采集样本。\"},\"enable_stimes\":[\"00:00\"],\"enable_etimes\":[\"23:59\"],\"enable_days_of_weeks\":[[\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"]]}"
+      },
+      {
+        "id": -2,
+        "name": "Linux SSH 采集样本缺失",
+        "content": "{\"name\":\"Linux SSH 采集样本缺失\",\"cate\":\"prometheus\",\"prod\":\"metric\",\"disabled\":0,\"prom_for_duration\":300,\"prom_eval_interval\":15,\"rule_config\":{\"queries\":[{\"prom_ql\":\"absent_over_time(linux_ssh_up[3m])\",\"severity\":2,\"unit\":\"none\"}],\"version\":\"v1\"},\"notify_version\":1,\"notify_rule_ids\":[],\"notify_recovered\":1,\"notify_repeat_step\":60,\"annotations\":{\"action\":\"检查采集器的 SSH 插件、网络、设备凭据和主机指纹，再核对最新采集样本。\"},\"enable_stimes\":[\"00:00\"],\"enable_etimes\":[\"23:59\"],\"enable_days_of_weeks\":[[\"0\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"]]}"
+      }
+    ]
+  }
+}

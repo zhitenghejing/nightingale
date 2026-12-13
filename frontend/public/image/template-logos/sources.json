@@ -1,7 +1,7 @@
 {
   "retrievedAt": "2026-11-02",
   "size": "64x64",
-  "presentation": "Vendor artwork fitted proportionally into circular tiles. Brand marks remain the property of their respective owners.",
+  "presentation": "Artwork fitted proportionally into circular tiles. Brand marks remain the property of their respective owners.",
   "logos": {
     "dell": {
       "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/dell.svg",
@@ -30,6 +30,12 @@
       "description": "Kylinsoft mark from the official Galaxy Kylin server V10 white paper cover.",
       "sourceSha256": "9e173e9b4af9664a6c7494545e92327426591769d52637ea3966a9f1ccb63781",
       "asset": "kylin.svg"
+    },
+    "categraf": {
+      "source": "User-provided PNG",
+      "sourceSha256": "37e6fd8f62f436e9cb06a922ddfa8315f7d1fd609eecf22938b359518b70eebb",
+      "description": "Original 636×573 PNG, shipped as provided.",
+      "asset": "categraf.png"
     }
   }
 }

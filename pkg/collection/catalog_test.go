@@ -133,6 +133,31 @@ func TestCatalogIncompleteDraftNeverReplacesRelease(t *testing.T) {
 	require.Equal(t, e.PublishedVersionID, saved.PublishedVersionID)
 	require.Error(t, s.SaveCatalogDraft(scope, e.ComponentID, CatalogDraftInput{Definition: definition, RecordVersion: saved.RecordVersion}, true))
 }
+
+func TestSSHAndAPICatalogDraftsKeepThePublishedRelease(t *testing.T) {
+	for _, adapter := range []string{"ssh", "api"} {
+		t.Run(adapter, func(t *testing.T) {
+			s, scope, _, _, _ := testStore(t)
+			entry := catalogFixture(t, s)
+			draft := entry.Draft
+			draft.Adapter = adapter
+			input := CatalogDraftInput{Definition: draft, RecordVersion: entry.RecordVersion}
+			require.NoError(t, s.SaveCatalogDraft(scope, entry.ComponentID, input, false))
+			saved, err := s.CatalogEntry(entry.ComponentID)
+			require.NoError(t, err)
+			require.Equal(t, adapter, saved.Draft.Adapter)
+			input.RecordVersion = saved.RecordVersion
+			wantError := "no verified execution compiler"
+			if adapter == "ssh" {
+				wantError = "invalid Linux SSH device field"
+			}
+			require.ErrorContains(t, s.SaveCatalogDraft(scope, entry.ComponentID, input, true), wantError)
+			current, err := s.CatalogEntry(entry.ComponentID)
+			require.NoError(t, err)
+			require.Equal(t, entry.PublishedVersionID, current.PublishedVersionID)
+		})
+	}
+}
 func TestCatalogValidationAndCategoryLifecycle(t *testing.T) {
 	s, scope, _, _, _ := testStore(t)
 	e := catalogFixture(t, s)

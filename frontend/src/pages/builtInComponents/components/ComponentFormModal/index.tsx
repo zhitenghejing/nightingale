@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import ModalHOC, { ModalWrapProps } from '@/components/ModalHOC';
 import { postComponents, putComponent, Component } from '../../services';
 import LogoPicker from '../LogoPicker';
+import TemplateLogoImage from '../../TemplateLogoImage';
 import { CatalogEntry, Category, saveMetadata } from '../../catalog';
 import CategorySelect from '../../CategorySelect';
 import { errorText } from '@/pages/collection/errors';
@@ -149,7 +150,7 @@ function index(props: Props & ModalWrapProps) {
         >
           导入本地图标
         </Button>
-        {logo && <img src={logo} className='mb-4' style={{ height: 42, maxWidth: '60%' }} />}
+        {logo && <TemplateLogoImage src={logo} className='mb-4' style={{ height: 42, maxWidth: '60%' }} />}
       </Form>
     </Modal>
   );

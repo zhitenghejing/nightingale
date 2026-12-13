@@ -144,7 +144,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
               <Form.Item label='兼容性与权限要求'>
                 <Input.TextArea rows={5} value={draft.compatibility} onChange={(e) => patch({ compatibility: e.target.value })} />
               </Form.Item>
-              {!['snmp_v2c', 'mysql'].includes(draft.adapter) && (
+              {!['snmp_v2c', 'mysql', 'ssh'].includes(draft.adapter) && (
                 <Alert type='warning' message='可编辑和保存完整草稿。此采集方式尚未通过执行编译器验证，不能发布为自动接入模板。' />
               )}
             </Form>

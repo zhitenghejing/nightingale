@@ -37,7 +37,7 @@ Unmanaged Linux samples keep their existing ingestion behavior.
 
 After validating collector, device, mode, address (for ping) and current revision,
 the Center adds the reserved `device_name` label from `MonitorDevice.Name` to all
-accepted managed SNMP, MySQL and ICMP samples. It replaces any incoming value;
+accepted managed SNMP, MySQL, Linux SSH and ICMP samples. It replaces any incoming value;
 custom device labels and SNMP tag fields cannot set this name. This common ingest
 step also applies to old template bindings without republishing collector tasks.
 A metadata-only rename affects subsequent samples without a collector reload;
@@ -46,20 +46,58 @@ historical samples retain their original label set. Query history using stable
 (`ident`); native Agent CPU/memory ingestion remains unchanged.
 
 Use the fixed Categraf source commit `3af14ebe568108c22ea7ee78d1c64becd03f1076`
-(v0.5.18) with the supplied [Provider logging patch](../../third_party/categraf/v0.5.18-provider-redaction.patch).
+(v0.5.18) with the supplied
+[Provider logging patch](../../third_party/categraf/v0.5.18-provider-redaction.patch)
+and [Linux SSH input](../../third_party/categraf/v0.5.18-linux-ssh.patch).
 The stock binary logs SNMP communities during reload even with `print_configs=false`.
 Build without changing an existing collector checkout:
 
 ```bash
-python3 scripts/build-collection-categraf.py --source /path/to/categraf-git --output /private/path/categraf
+python3 scripts/build-collection-categraf.py --source /path/to/categraf-git --output /private/path/categraf --test
 N9E_TEST_CATEGRAF_BINARY=/private/path/categraf N9E_TEST_CATEGRAF_REDACTED=1 \
-  go test ./pkg/collection -run TestCategrafHTTPProvider -v -count=1
+  go test ./pkg/collection -run 'TestCategrafHTTPProvider|TestCategrafLinuxSSH' -v -count=1
 ```
 
 Keep Categraf `print_configs=false` and debug mode off. Preserve local providers and
 existing writers when adding the HTTP provider described in the
 [design](../design/snmp-device-management/README.md#71-categraf-启动配置).
-The patch and build script do not replace or restart a deployed collector.
+For a dedicated preview collector, follow the [private bridge and runtime configuration](../worktree-preview.md).
+
+## Linux SNMP 系统仪表盘
+
+Linux SNMP 模板的网络、进程和监听端口面板通过
+`GET /devices/:id/metrics?linux_snmp_panel=network|process|ports` 读取当前设备版本的数据。
+网络使用 IF-MIB，按接口优先使用 64 位计数器，延迟与丢包使用托管 ICMP。
+进程 CPU 来自 HOST-RESOURCES-MIB 的累计百分之一秒计数，内存从 KiB 换算为字节。
+进程面板同时读取模板的物理内存总量，用 RSS 除以总量计算内存占用率。总量缺失时仍显示 RSS。
+监听端口解析标准 TCP-MIB 与 UDP-MIB 的索引，现代端口表提供 PID 时与进程表关联；
+旧版 IPv4 表用作补充，连向指定远端的 UDP 套接字不计入监听列表。
+新增表为可选采集项，旧设备通过模板版本升级获得配置，无需重新录入团体字。
+
+## Linux SSH 采集
+
+模板中心的「主机系统 → Linux → x86/ARM → SSH采集」下发固定的
+`linux_readonly_v1` 采集定义。需要运行包含 `linux_ssh` 输入的采集器。
+设备表单使用 IP、端口、SSH 用户名、加密密码及经核对的 SHA256 主机公钥指纹。
+设备表单的「获取指纹」通过所选采集器读取 SSH 握手公钥的 SHA256 指纹，
+在认证前结束连接。点击「接受」才填入字段，保存设备后使用该指纹校验。
+`POST /probes/ssh-host-key` 接收地址、端口、业务组、采集器和 SSH 模板版本。
+结果由 `GET /probes/:id` 提供，指纹不会写入 Prometheus。需要含主机指纹发现功能的采集器版本。
+
+设备绑定、试连及撤回使用同一托管发布机制。试连只执行 `true`；采集时使用固定只读命令，
+配置不接收上传脚本或自定义命令。Prometheus 样本统一使用 `linux_ssh_` 前缀。
+
+核心指标基于 Linux procfs。Docker、NVIDIA GPU 和 XFS 配额取决于目标机工具和账号权限。
+发布模板后，使用测试设备的只读 SSH 账号执行「连接测试」，然后确认设备指标
+`linux_ssh_up`、`linux_ssh_cpu_usage_ratio` 和 `linux_ssh_memory_total_bytes`。
+已有同名草稿由模板管理员决定何时更新及发布。
+
+设备详情的「Linux 系统仪表盘」通过 `GET /devices/:id/metrics?linux_ssh_panel=<面板>`
+查询当前设备、采集器和修订版本下的 SSH 指标。面板编码为 `asset`、`cpu`、`memory`、
+`network`、`disk`、`io`、`process`、`ports`。网络延迟和丢包使用该设备的托管 ICMP 指标。
+进程面板按进程名展示采集器汇总的 CPU 使用率及 RSS，并使用主机物理内存总量计算内存占用率。
+SSH 监听地址和进程名来自目标机上的 `ss`，权限不足时进程名为空。
+目标缺少 `ss` 时保留 TCP 端口号；设备未启用 Swap 时，仪表盘会显示该状态。
 
 ## Web API
 

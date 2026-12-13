@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppstoreOutlined } from '@ant-design/icons';
+import TemplateLogoImage from './TemplateLogoImage';
 
 export default function TemplateLogo({ src, small = false }: { src?: string; small?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -16,7 +17,11 @@ export default function TemplateLogo({ src, small = false }: { src?: string; sma
         color: '#788199',
       }}
     >
-      {src && !failed ? <img src={src} alt='' onError={() => setFailed(true)} style={{ height: '100%', maxWidth: '100%', objectFit: 'contain' }} /> : <AppstoreOutlined />}
+      {src && !failed ? (
+        <TemplateLogoImage src={src} onError={() => setFailed(true)} style={{ height: '100%', maxWidth: '100%', objectFit: 'contain' }} />
+      ) : (
+        <AppstoreOutlined />
+      )}
     </span>
   );
 }

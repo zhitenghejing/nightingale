@@ -23,11 +23,7 @@ func (s *Store) CreateProbe(scope Scope, f DeviceInput) (models.MonitorProbe, er
 		return out, bad(err.Error())
 	}
 	err := s.write(func(tx *gorm.DB) error {
-		// Serialize per-user/group quotas across replicas using the existing group row.
-		if err := tx.Model(&models.BusiGroup{}).Where("id = ?", f.GroupID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.User{}).Where("id = ?", scope.ActorID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+		if err := lockProbeScope(tx, scope, f.GroupID); err != nil {
 			return err
 		}
 		c, err := s.collector(tx, f.CollectorID)
@@ -56,19 +52,8 @@ func (s *Store) CreateProbe(scope Scope, f DeviceInput) (models.MonitorProbe, er
 		if err = s.validateDevice(tx, scope, f, c); err != nil {
 			return err
 		}
-		checks := []struct {
-			where string
-			args  []interface{}
-			limit int64
-		}{{"created_by = ? AND state <> ?", []interface{}{scope.ActorID, "cleaned"}, 2}, {"collector_id = ? AND state <> ?", []interface{}{f.CollectorID, "cleaned"}, 10}, {"group_id = ? AND state <> ?", []interface{}{f.GroupID, "cleaned"}, 10}, {"created_by = ? AND created_at > ?", []interface{}{scope.ActorID, time.Now().Add(-time.Minute).Unix()}, 5}}
-		for _, check := range checks {
-			var n int64
-			if err = tx.Model(&models.MonitorProbe{}).Where(check.where, check.args...).Count(&n).Error; err != nil {
-				return err
-			}
-			if n >= check.limit {
-				return &Error{429, "probe quota reached; wait for cleanup"}
-			}
+		if err := checkProbeQuota(tx, scope, f.GroupID, f.CollectorID); err != nil {
+			return err
 		}
 		cred, err := s.credential(tx, f.CredentialID, scope, f.GroupID)
 		if err != nil {
@@ -86,44 +71,84 @@ func (s *Store) CreateProbe(scope Scope, f DeviceInput) (models.MonitorProbe, er
 		community, _ := params["community"].(string)
 		var content ConfigContent
 		plugin := "snmp"
-		if f.Protocol == "mysql" {
+		switch f.Protocol {
+		case "ssh":
+			doc, loadErr := loadTemplate(tx, f.TemplateVersionID)
+			if loadErr != nil {
+				return loadErr
+			}
+			plugin = sshPlugin
+			content, err = compileSSH(f, out.ID, out.Revision, params, documentConfig(doc), true)
+		case "mysql":
 			doc, loadErr := loadTemplate(tx, f.TemplateVersionID)
 			if loadErr != nil {
 				return loadErr
 			}
 			plugin = "mysql"
 			content, err = compileMySQL(f, out.ID, out.Revision, params, documentConfig(doc), "probe")
-		} else {
+		default:
 			content, err = compile(f, out.ID, out.Revision, community, "probe")
 		}
 		if err != nil {
 			return err
 		}
-		envelope := struct {
-			ConfigContent
-			Plugin string `json:"plugin,omitempty"`
-		}{content, plugin}
-		sealed, key, err := s.Keys.Seal(canonical(envelope), "probe:"+out.ID)
-		if err != nil {
-			return err
-		}
-		out.Ciphertext = models.MonitorText(sealed)
-		out.KeyID = key
+
 		if originalCredential != f.CredentialID && previous.CredentialID != f.CredentialID {
 			if err := tx.Delete(&models.MonitorCredential{}, "id = ?", f.CredentialID).Error; err != nil {
 				return err
 			}
 		}
-		if err = tx.Create(&out).Error; err != nil {
-			return err
-		}
-		if err = s.publish(tx, &c, scope, "probe_created"); err != nil {
-			return err
-		}
-		return s.audit(tx, scope, f.GroupID, out.ID, "probe_created", c.DesiredVersion, nil)
+		return s.publishProbe(tx, scope, &c, &out, plugin, content)
 	})
 	return out, err
 }
+
+// Serialize per-user and per-group probe quotas across replicas.
+func lockProbeScope(tx *gorm.DB, scope Scope, groupID int64) error {
+	if err := tx.Model(&models.BusiGroup{}).Where("id = ?", groupID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+		return err
+	}
+	return tx.Model(&models.User{}).Where("id = ?", scope.ActorID).UpdateColumn("id", gorm.Expr("id")).Error
+}
+
+func checkProbeQuota(tx *gorm.DB, scope Scope, groupID int64, collectorID string) error {
+	checks := []struct {
+		where string
+		args  []interface{}
+		limit int64
+	}{{"created_by = ? AND state <> ?", []interface{}{scope.ActorID, "cleaned"}, 2}, {"collector_id = ? AND state <> ?", []interface{}{collectorID, "cleaned"}, 10}, {"group_id = ? AND state <> ?", []interface{}{groupID, "cleaned"}, 10}, {"created_by = ? AND created_at > ?", []interface{}{scope.ActorID, time.Now().Add(-time.Minute).Unix()}, 5}}
+	for _, check := range checks {
+		var n int64
+		if err := tx.Model(&models.MonitorProbe{}).Where(check.where, check.args...).Count(&n).Error; err != nil {
+			return err
+		}
+		if n >= check.limit {
+			return &Error{429, "probe quota reached; wait for cleanup"}
+		}
+	}
+	return nil
+}
+
+func (s *Store) publishProbe(tx *gorm.DB, scope Scope, c *models.MonitorCollector, out *models.MonitorProbe, plugin string, content ConfigContent) error {
+	envelope := struct {
+		ConfigContent
+		Plugin string `json:"plugin,omitempty"`
+	}{content, plugin}
+	sealed, key, err := s.Keys.Seal(canonical(envelope), "probe:"+out.ID)
+	if err != nil {
+		return err
+	}
+	out.Ciphertext = models.MonitorText(sealed)
+	out.KeyID = key
+	if err = tx.Create(out).Error; err != nil {
+		return err
+	}
+	if err = s.publish(tx, c, scope, "probe_created"); err != nil {
+		return err
+	}
+	return s.audit(tx, scope, out.GroupID, out.ID, "probe_created", c.DesiredVersion, nil)
+}
+
 func (s *Store) Probe(scope Scope, id string) (models.MonitorProbe, error) {
 	var p models.MonitorProbe
 	if err := s.DB.First(&p, "id = ?", id).Error; err != nil {

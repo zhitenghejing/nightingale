@@ -51,7 +51,7 @@ func validateDefinition(d CatalogDefinition, publishing bool) error {
 		return bad("device templates require ICMP reachability")
 	}
 	switch d.Adapter {
-	case "documentation", "snmp_v2c", "mysql", "sqlserver", "oracle", "pgsql", "redfish", "redis", "http":
+	case "documentation", "snmp_v2c", "mysql", "sqlserver", "oracle", "pgsql", "redfish", "redis", "http", "ssh", "api":
 	default:
 		return bad("unknown collection adapter")
 	}
@@ -146,6 +146,13 @@ func validateDefinition(d CatalogDefinition, publishing bool) error {
 			return bad("SNMP form requires a community or credential field")
 		}
 		_, err := parseTemplate(d.Config)
+		return err
+	}
+	if d.Adapter == "ssh" && publishing {
+		if err := validateSSHForm(d.Fields); err != nil {
+			return err
+		}
+		_, err := sshContract(d.Config)
 		return err
 	}
 	if d.Adapter == "mysql" && publishing {
@@ -365,16 +372,19 @@ func documentFromDraft(d CatalogDefinition, id uint64) (templateDocument, error)
 	if err := validatePack(d.Pack); err != nil {
 		return templateDocument{}, err
 	}
-	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" {
+	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" && d.Adapter != "ssh" {
 		return templateDocument{}, bad("this adapter has no verified execution compiler; the complete package can be saved as a draft")
 	}
 	doc := templateDocument{Profile: d.Pack}
 	doc.Profile.ComponentID = id
 	var err error
-	if d.Adapter == "snmp_v2c" {
+	switch d.Adapter {
+	case "snmp_v2c":
 		doc.TemplateConfig, err = parseTemplate(d.Config)
-	} else {
+	case "mysql":
 		doc.TemplateConfig, err = mysqlContract(d.Config)
+	case "ssh":
+		doc.TemplateConfig, err = sshContract(d.Config)
 	}
 	return doc, err
 }
@@ -391,10 +401,13 @@ func documentConfig(doc templateDocument) string {
 func customizeConfig(doc *templateDocument, text string) error {
 	var config TemplateConfig
 	var err error
-	if doc.Catalog != nil && doc.Catalog.Definition.Adapter == "mysql" {
+	switch {
+	case doc.Catalog != nil && doc.Catalog.Definition.Adapter == "mysql":
 		config, err = mysqlContract(text)
 		doc.ExecutionConfig = text
-	} else {
+	case doc.Catalog != nil && doc.Catalog.Definition.Adapter == "ssh":
+		config, err = sshContract(text)
+	default:
 		config, err = parseTemplate(text)
 	}
 	if err == nil {

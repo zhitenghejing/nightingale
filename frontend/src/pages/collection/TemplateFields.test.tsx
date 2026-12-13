@@ -1,7 +1,9 @@
 /** @jest-environment jsdom */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Form } from 'antd';
+import { Form, Input } from 'antd';
+import { collectionRequest } from '@/services/collection';
+import { RequestMethod } from '@/store/common';
 import TemplateFields from './TemplateFields';
 import { activeFields, connectionFields } from '@/pages/builtInComponents/catalog';
 jest.mock('@/services/collection', () => ({ collectionRequest: jest.fn() }));
@@ -35,4 +37,32 @@ test('conditional hardware fields appear only for their selected TLS mode', asyn
   fireEvent.click(screen.getByRole('button', { name: '默认校验' }));
   await waitFor(() => expect(screen.queryByLabelText('CA 文件路径')).toBeNull());
   expect(activeFields(connectionFields('redfish'), { tls: 'verify', ca_file: 'stale-path' }).some((f) => f.key === 'ca_file')).toBe(false);
+});
+
+test('SSH fingerprint discovery fills the field only after acceptance', async () => {
+  const fingerprint = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  jest.mocked(collectionRequest).mockResolvedValueOnce({ id: 'probe', result: 'passed', fingerprint });
+  function SSHFixture() {
+    const [form] = Form.useForm();
+    return (
+      <Form form={form} initialValues={{ address: '192.0.2.22', port: 22, group_id: 1, collector_id: 'ssh', template_version_id: 'v1' }}>
+        {['address', 'group_id', 'collector_id', 'template_version_id'].map((name) => (
+          <Form.Item key={name} name={name} hidden>
+            <Input />
+          </Form.Item>
+        ))}
+        <TemplateFields form={form} adapter='ssh' fields={connectionFields('ssh')} credentials={[]} group={1} />
+      </Form>
+    );
+  }
+  render(<SSHFixture />);
+  const input = screen.getByLabelText('SSH 主机指纹') as HTMLInputElement;
+  fireEvent.click(screen.getByRole('button', { name: '获取指纹' }));
+  expect(collectionRequest).toHaveBeenCalledWith('probes/ssh-host-key', RequestMethod.Post, {
+    address: '192.0.2.22', port: 22, group_id: 1, collector_id: 'ssh', template_version_id: 'v1',
+  });
+  await screen.findByText(fingerprint);
+  expect(input.value).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: /^接\s*受$/ }));
+  expect(input.value).toBe(fingerprint);
 });

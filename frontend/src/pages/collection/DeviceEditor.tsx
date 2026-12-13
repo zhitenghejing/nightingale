@@ -85,7 +85,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
   const fieldSchema = chosen || selectedVersion ? selectedDefinition?.fields || (device && selectedVersion === device.template_version_id ? legacyFields : []) : [];
   const retainedSnapshot = !!device && selectedVersion === device.template_version_id;
   const activeEntry = fullEntry?.component_id === chosen?.component_id ? fullEntry || chosen : chosen;
-  const canBind = retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql'].includes(activeEntry.published.definition.adapter)));
+  const canBind = retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql', 'ssh'].includes(activeEntry.published.definition.adapter)));
   const fetchOptions = () =>
     Promise.all([getCollectorOptions(), getCredentials(), getCatalog()])
       .then(([cs, cr, catalogData]) => {
@@ -205,7 +205,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
         <Space>
           <Button onClick={onClose}>{t('cancel')}</Button>
           {step > 0 && <Button onClick={() => setStep(step - 1)}>上一步</Button>}
-          {step === 0 && canBind && ['snmp_v2c', 'mysql'].includes(selectedDefinition?.adapter || '') && (
+          {step === 0 && canBind && ['snmp_v2c', 'mysql', 'ssh'].includes(selectedDefinition?.adapter || '') && (
             <Button disabled={!!probe && probe.state !== 'cleaned'} loading={busy} onClick={test}>
               {t('test')}
             </Button>
@@ -289,7 +289,13 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                 catalog={catalog}
                 form={form}
                 device={device}
-                onSelection={() => {
+                onSelection={(entry) => {
+                  const adapter = entry && entryDefinition(entry).adapter;
+                  if (adapter === 'ssh') {
+                    form.setFieldsValue({ timeout_seconds: 12, retries: 0 });
+                  } else if (form.getFieldValue('timeout_seconds') === 12 && form.getFieldValue('retries') === 0) {
+                    form.setFieldsValue({ timeout_seconds: device?.timeout_seconds || 3, retries: device?.retries ?? 1 });
+                  }
                   setCustomize(false);
                   setResourceOverrides({});
                   setNotifyEdited(false);
@@ -361,6 +367,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
               <TemplateFields
                 form={form}
                 fields={fieldSchema}
+                adapter={selectedDefinition?.adapter}
                 credentials={credentials}
                 group={group}
                 disabled={!!chosen && !canBind}
@@ -447,10 +454,10 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                   <Select style={{ width: 150 }} options={[15, 30, 60, 120].map((v) => ({ label: v, value: v }))} />
                 </Form.Item>
                 <Form.Item name='timeout_seconds' label={t('timeout')}>
-                  <InputNumber min={1} max={selectedDefinition?.adapter === 'mysql' ? 60 : 10} />
+                  <InputNumber min={selectedDefinition?.adapter === 'ssh' ? 2 : 1} max={['mysql', 'ssh'].includes(selectedDefinition?.adapter || '') ? 60 : 10} />
                 </Form.Item>
                 <Form.Item name='retries' label={t('retries')}>
-                  <InputNumber min={0} max={3} />
+                  <InputNumber min={0} max={selectedDefinition?.adapter === 'ssh' ? 0 : 3} />
                 </Form.Item>
               </Space>
               <Form.Item

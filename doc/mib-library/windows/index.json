@@ -1,0 +1,593 @@
+{
+  "collection": "Windows SNMP MIB reference",
+  "verifiedOn": "2026-12-02",
+  "modules": [
+    {
+      "name": "MSFT-MIB",
+      "rfc": null,
+      "size": 563,
+      "sha256": "6779beeffad24790657af4aea6b28b91ce41042305808865fc46d0311be9ea4a",
+      "imports": [
+        "RFC1155-SMI"
+      ],
+      "revised": null,
+      "status": "microsoft-origin-not-authenticated",
+      "references": [
+        "https://www.iana.org/assignments/enterprise-numbers/?q=311"
+      ],
+      "path": "originals/microsoft/MSFT-MIB"
+    },
+    {
+      "name": "DHCP-MIB",
+      "rfc": null,
+      "size": 4444,
+      "sha256": "f1ec74aaa4d76c5466c7c2f0849f549eacaa5ce457bae1ad73d926c36bb31a35",
+      "imports": [
+        "RFC1155-SMI",
+        "RFC1213-MIB",
+        "MSFT-MIB"
+      ],
+      "revised": null,
+      "status": "microsoft-origin-not-authenticated",
+      "references": [
+        "https://learn.microsoft.com/en-us/windows/win32/snmp/the-snmp-management-information-base-mib-"
+      ],
+      "path": "originals/microsoft/DHCP-MIB"
+    },
+    {
+      "name": "DISMAN-EVENT-MIB",
+      "rfc": 2981,
+      "size": 71156,
+      "sha256": "3c66dd8ea1c0f70136b8410cc2ca6f496d39f32351845c01c5144ec2c5a0355d",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "SNMPv2-MIB",
+        "SNMP-TARGET-MIB",
+        "SNMP-FRAMEWORK-MIB"
+      ],
+      "revised": "200111140000Z",
+      "tokens_exact": false,
+      "nontext_tokens_match": false,
+      "actual_object_count": 112,
+      "rfc_object_count": 109,
+      "missing_objects": [],
+      "added_objects": [
+        "mteEventEntryStorageType",
+        "mteObjectsEntryStorageType",
+        "mteTriggerEntryStorageType"
+      ],
+      "changed_oid": [],
+      "status": "juniper-edited-variant",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2981.html",
+        "https://mailarchive.ietf.org/arch/msg/disman/NVSK5CU_5cy86Zz0uRSxQBeTVTc/"
+      ],
+      "path": "originals/vendor-variants/DISMAN-EVENT-MIB"
+    },
+    {
+      "name": "DS1-MIB",
+      "rfc": 4805,
+      "size": 102691,
+      "sha256": "05f449a7673b23d9a4ed087063ff3e07e5a57ac48c1442d1578450527ea3dd58",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "IF-MIB",
+        "PerfHist-TC-MIB"
+      ],
+      "revised": "200703050000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 120,
+      "rfc_object_count": 120,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4805.html"
+      ],
+      "path": "originals/standards/DS1-MIB"
+    },
+    {
+      "name": "DS3-MIB",
+      "rfc": 3896,
+      "size": 62562,
+      "sha256": "17bb77000676ae0632d27f667b986bce4879846d62d7ca11ca713cb8cd17052f",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "IF-MIB",
+        "PerfHist-TC-MIB"
+      ],
+      "revised": "200409080000Z",
+      "tokens_exact": false,
+      "nontext_tokens_match": true,
+      "actual_object_count": 105,
+      "rfc_object_count": 105,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc-definitions-with-text-differences",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3896.html"
+      ],
+      "path": "originals/standards/DS3-MIB"
+    },
+    {
+      "name": "ENTITY-MIB",
+      "rfc": 6933,
+      "size": 65951,
+      "sha256": "e56b77653a23171405dbae2431ed3f411dbe311e6ce1222cfd4cffd29dfe2e0c",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "SNMP-FRAMEWORK-MIB",
+        "UUID-TC-MIB",
+        "IANA-ENTITY-MIB"
+      ],
+      "revised": "201304050000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 54,
+      "rfc_object_count": 54,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc6933.html"
+      ],
+      "path": "originals/standards/ENTITY-MIB"
+    },
+    {
+      "name": "EtherLike-MIB",
+      "rfc": 3635,
+      "size": 84492,
+      "sha256": "5873ed55dd3fa77fd26d4d22997290fe3a76769afe79489e4a44b63df5cfdfc3",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-CONF",
+        "SNMPv2-TC",
+        "IF-MIB"
+      ],
+      "revised": "200309190000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 57,
+      "rfc_object_count": 57,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3635.html"
+      ],
+      "path": "originals/standards/EtherLike-MIB"
+    },
+    {
+      "name": "HOST-RESOURCES-MIB",
+      "rfc": 2790,
+      "size": 52544,
+      "sha256": "0406b893dcfacc370a1ae04ccfe6ffdecb15f93e3377a1a5ded2bbde5d944165",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "IF-MIB"
+      ],
+      "revised": "200003060000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 98,
+      "rfc_object_count": 98,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2790.html"
+      ],
+      "path": "originals/standards/HOST-RESOURCES-MIB"
+    },
+    {
+      "name": "IF-MIB",
+      "rfc": 2863,
+      "size": 71691,
+      "sha256": "a41d2d0414bd6e1b3249257d0d035ea11554624c525b830f6910195b72b0c297",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "SNMPv2-MIB",
+        "IANAifType-MIB"
+      ],
+      "revised": "200006140000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 74,
+      "rfc_object_count": 74,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2863.html"
+      ],
+      "path": "originals/standards/IF-MIB"
+    },
+    {
+      "name": "INET-ADDRESS-MIB",
+      "rfc": 4001,
+      "size": 16782,
+      "sha256": "2cec7722aa39eb8facf105b26e93d0bce4ca9f097638c094b0a4f247c86843dc",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC"
+      ],
+      "revised": "200502040000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 1,
+      "rfc_object_count": 1,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4001.html"
+      ],
+      "path": "originals/standards/INET-ADDRESS-MIB"
+    },
+    {
+      "name": "IP-MIB",
+      "rfc": 4293,
+      "size": 185667,
+      "sha256": "6a6ec284b2de6f21a4d090927dba474a131c777d1c0b5a80a57fe21a7dd4a3d3",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF",
+        "INET-ADDRESS-MIB",
+        "IF-MIB"
+      ],
+      "revised": "200602020000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 267,
+      "rfc_object_count": 267,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4293.html"
+      ],
+      "path": "originals/standards/IP-MIB"
+    },
+    {
+      "name": "NOTIFICATION-LOG-MIB",
+      "rfc": 3014,
+      "size": 24694,
+      "sha256": "21d9fdfeb2c9a44954dfdcbe1aeb4749aea9a7ae971d32f5f666ba5495a1fa44",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMP-FRAMEWORK-MIB",
+        "SNMPv2-CONF"
+      ],
+      "revised": "200011270000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 48,
+      "rfc_object_count": 48,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3014.html"
+      ],
+      "path": "originals/standards/NOTIFICATION-LOG-MIB"
+    },
+    {
+      "name": "RFC1155-SMI",
+      "rfc": 1155,
+      "size": 3067,
+      "sha256": "070e8c1cbcb015132d900cfd4f4c946bc14a873c9433483caf2f4ecfa007f72d",
+      "imports": [],
+      "revised": null,
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 5,
+      "rfc_object_count": 5,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc1155.html"
+      ],
+      "path": "originals/standards/RFC1155-SMI"
+    },
+    {
+      "name": "RFC1213-MIB",
+      "rfc": 1213,
+      "size": 79667,
+      "sha256": "b21ec8c8f5a3169a07a54ad1f023e2fa56e6c38f43459a6e6029131f315a0f5f",
+      "imports": [
+        "RFC1155-SMI",
+        "RFC-1212"
+      ],
+      "revised": null,
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 199,
+      "rfc_object_count": 199,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc1213.html"
+      ],
+      "path": "originals/standards/RFC1213-MIB"
+    },
+    {
+      "name": "SNMP-FRAMEWORK-MIB",
+      "rfc": 3411,
+      "size": 22342,
+      "sha256": "0b61ecae73be7eb8e7983f16ab8387f19574b671b9d53967e4058fb73ef7bcbb",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF"
+      ],
+      "revised": "200210140000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 13,
+      "rfc_object_count": 13,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3411.html"
+      ],
+      "path": "originals/standards/SNMP-FRAMEWORK-MIB"
+    },
+    {
+      "name": "SNMP-NOTIFICATION-MIB",
+      "rfc": 3413,
+      "size": 20014,
+      "sha256": "d077b79cf60c1496a29c76b16ca95c0077e301bb3409a06c6b91d237bb294e59",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMP-FRAMEWORK-MIB",
+        "SNMP-TARGET-MIB",
+        "SNMPv2-CONF"
+      ],
+      "revised": "200210140000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 24,
+      "rfc_object_count": 24,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3413.html"
+      ],
+      "path": "originals/standards/SNMP-NOTIFICATION-MIB"
+    },
+    {
+      "name": "SNMP-TARGET-MIB",
+      "rfc": 3413,
+      "size": 22769,
+      "sha256": "58551454d6f89f7d63a240505fee761550e7dc21ff4d3a77f6544066e58c5ff5",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMP-FRAMEWORK-MIB",
+        "SNMPv2-CONF"
+      ],
+      "revised": "200210140000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 28,
+      "rfc_object_count": 28,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3413.html"
+      ],
+      "path": "originals/standards/SNMP-TARGET-MIB"
+    },
+    {
+      "name": "SNMPv2-CONF",
+      "rfc": 2580,
+      "size": 8263,
+      "sha256": "b3e90ba682e10c76f6de90e65a0013143f0ec531b0ed546b2b8aa5ad5c0001eb",
+      "imports": [
+        "SNMPv2-SMI"
+      ],
+      "revised": null,
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 0,
+      "rfc_object_count": 0,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2580.html"
+      ],
+      "path": "originals/standards/SNMPv2-CONF"
+    },
+    {
+      "name": "SNMPv2-MIB",
+      "rfc": 3418,
+      "size": 29305,
+      "sha256": "b4f8ef130f580b86d2b6bc890564e46100785f589431df76954e878a7b166e11",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC",
+        "SNMPv2-CONF"
+      ],
+      "revised": "200210160000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 57,
+      "rfc_object_count": 57,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3418.html"
+      ],
+      "path": "originals/standards/SNMPv2-MIB"
+    },
+    {
+      "name": "SNMPv2-SMI",
+      "rfc": 2578,
+      "size": 8924,
+      "sha256": "ece2355fc8b6140af702f86d77bd3f7398d80375fc6278c3e30ff3a31b53e0b7",
+      "imports": [],
+      "revised": null,
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 16,
+      "rfc_object_count": 16,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2578.html"
+      ],
+      "path": "originals/standards/SNMPv2-SMI"
+    },
+    {
+      "name": "SNMPv2-TC",
+      "rfc": 2579,
+      "size": 38034,
+      "sha256": "c1379575e6a0ad25b2d7da68294153c1fd79750827376f2aa6323d072d73f0b8",
+      "imports": [
+        "SNMPv2-SMI"
+      ],
+      "revised": null,
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 0,
+      "rfc_object_count": 0,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc2579.html"
+      ],
+      "path": "originals/standards/SNMPv2-TC"
+    },
+    {
+      "name": "SNMPv2-TM",
+      "rfc": 3417,
+      "size": 5775,
+      "sha256": "43a11edec89a2879e72dd1476a8f209793c8b0ad335e8bacbb9cdd8228557be4",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-TC"
+      ],
+      "revised": "200210160000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 8,
+      "rfc_object_count": 8,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc3417.html"
+      ],
+      "path": "originals/standards/SNMPv2-TM"
+    },
+    {
+      "name": "TCP-MIB",
+      "rfc": 4022,
+      "size": 28564,
+      "sha256": "513be8f929389f20c6e203598e4b2a4e9b85a45fe6d4b816445bc143eeb2f6c6",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-CONF",
+        "INET-ADDRESS-MIB"
+      ],
+      "revised": "200502180000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 44,
+      "rfc_object_count": 44,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4022.html"
+      ],
+      "path": "originals/standards/TCP-MIB"
+    },
+    {
+      "name": "UDP-MIB",
+      "rfc": 4113,
+      "size": 20882,
+      "sha256": "cb2ca5e2dfef1b0b8828918e3424af6f9120c654cf10ab882e288f04cc6db374",
+      "imports": [
+        "SNMPv2-SMI",
+        "SNMPv2-CONF",
+        "INET-ADDRESS-MIB"
+      ],
+      "revised": "200505200000Z",
+      "tokens_exact": true,
+      "nontext_tokens_match": true,
+      "actual_object_count": 25,
+      "rfc_object_count": 25,
+      "missing_objects": [],
+      "added_objects": [],
+      "changed_oid": [],
+      "status": "matches-rfc",
+      "references": [
+        "https://www.rfc-editor.org/rfc/rfc4113.html"
+      ],
+      "path": "originals/standards/UDP-MIB"
+    }
+  ],
+  "dependenciesAbsentInOriginalUpload": {
+    "RFC-1212": "https://www.rfc-editor.org/rfc/rfc1212.html",
+    "PerfHist-TC-MIB": "https://www.rfc-editor.org/rfc/rfc3593.html",
+    "UUID-TC-MIB": "https://www.rfc-editor.org/rfc/rfc6933.html",
+    "IANAifType-MIB": "https://www.iana.org/assignments/ianaiftype-mib/ianaiftype-mib",
+    "IANA-ENTITY-MIB": "https://www.iana.org/assignments/ianaentity-mib/ianaentity-mib"
+  },
+  "oidLookups": {
+    "HOST-RESOURCES-MIB::hrProcessorLoad": ".1.3.6.1.2.1.25.3.3.1.2",
+    "HOST-RESOURCES-MIB::hrStorageUsed": ".1.3.6.1.2.1.25.2.3.1.6",
+    "IF-MIB::ifOperStatus": ".1.3.6.1.2.1.2.2.1.8",
+    "IF-MIB::ifHCInOctets": ".1.3.6.1.2.1.31.1.1.1.6",
+    "SNMPv2-MIB::sysUpTime.0": ".1.3.6.1.2.1.1.3.0",
+    "MSFT-MIB::microsoft": ".1.3.6.1.4.1.311",
+    "DHCP-MIB::parDhcpTotalNoOfDiscovers.0": ".1.3.6.1.4.1.311.1.3.1.2.0",
+    "DISMAN-EVENT-MIB::mteEventEntryStorageType": ".1.3.6.1.2.1.88.1.4.2.1.6"
+  }
+}

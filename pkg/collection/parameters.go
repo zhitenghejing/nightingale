@@ -14,6 +14,9 @@ import (
 // discard hidden inputs, and seal secrets before any device or audit is stored.
 func (s *Store) prepareParameters(tx *gorm.DB, scope Scope, f *DeviceInput, old models.MonitorDevice) error {
 	if f.Parameters == nil {
+		if f.Protocol == "ssh" {
+			return bad("Linux SSH requires the published device form")
+		}
 		return nil
 	} // historical SNMP clients
 	doc, err := loadTemplate(tx, f.TemplateVersionID)
@@ -77,6 +80,14 @@ func (s *Store) prepareParameters(tx *gorm.DB, scope Scope, f *DeviceInput, old 
 	values, err := validateParameters(d.Fields, input)
 	if err != nil {
 		return err
+	}
+	if f.Protocol == "ssh" {
+		username, _ := values["username"].(string)
+		password, _ := values["password"].(string)
+		hostKey, _ := values["host_key"].(string)
+		if instance := (sshInstance{Username: username, Password: password, HostKey: hostKey}); !instance.validCredentials() {
+			return bad("Linux SSH requires a username, encrypted password and SHA256 host fingerprint")
+		}
 	}
 	if timeout, ok := values["timeout"].(float64); ok {
 		if timeout < 1 || timeout > 10 || timeout != float64(int(timeout)) {

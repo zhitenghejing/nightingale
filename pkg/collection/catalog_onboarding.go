@@ -187,7 +187,7 @@ func catalogOnboarding(entry CatalogEntry, categories []models.MonitorCategory) 
 	if len(d.Fields) == 0 {
 		out.Issues = append(out.Issues, "需在模板中心配置设备表单")
 	}
-	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" {
+	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" && d.Adapter != "ssh" {
 		out.Issues = append(out.Issues, "此采集方式尚未接通自动下发；请参考原采集说明")
 	} else if strings.TrimSpace(d.Config) == "" {
 		out.Issues = append(out.Issues, "缺少可执行采集定义")
