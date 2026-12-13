@@ -9,8 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -93,6 +95,132 @@ func TestSyncRetainsSiteRoleChanges(t *testing.T) {
 	if err := s.db.Model(&models.RoleOperation{}).Where("role_name = ? AND operation = ?", managedRole, opNote).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("sync restored a site administrator's removed permission: count=%d error=%v", count, err)
 	}
+}
+
+func TestCustomerWebUsesExistingLocalBusinessGroup(t *testing.T) {
+	s, snapshot, actor := fixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	user := models.User{Username: "site-customer", Roles: managedRole}
+	group := models.UserGroup{Name: "site-customers"}
+	for _, record := range []any{&user, &group} {
+		if err := s.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, record := range []any{&models.UserGroupMember{GroupId: group.Id, UserId: user.Id},
+		&models.BusiGroupMember{BusiGroupId: 1, UserGroupId: group.Id, PermFlag: "ro"}} {
+		if err := s.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	person := Person{ID: "site-customer", Issuer: actor.Issuer, Subject: "customer-subject", Kind: "employee", Active: true, LocalUsername: user.Username}
+	grant := Grant{ID: "customer-web", PersonID: person.ID, Channel: "web", Version: 1, StartsAt: now.Add(-time.Minute),
+		EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true}
+	snapshot.Version++
+	snapshot.People = append(snapshot.People, person)
+	snapshot.Grants = append(snapshot.Grants, grant)
+	ack, err := s.apply(ctx, snapshot, now)
+	if err != nil || !strings.Contains(strings.Join(ack.ReadyGrantIDs, ","), grant.ID) {
+		t.Fatalf("customer grant not ready: %+v, %v", ack, err)
+	}
+	actor.PersonID, actor.Subject, actor.GrantID = person.ID, person.Subject, grant.ID
+	access, err := s.authorize(ctx, s.db, actor, now, false)
+	if err != nil || access.user.Id != user.Id {
+		t.Fatalf("customer web grant: %v", err)
+	}
+	read, err := access.groups(ctx, s.db, opTargets, false)
+	if err != nil || len(read) != 1 || read[0] != 1 {
+		t.Fatalf("customer read scope: %v, %v", read, err)
+	}
+	write, err := access.groups(ctx, s.db, opNote, true)
+	if err != nil || len(write) != 0 {
+		t.Fatalf("customer unexpectedly obtained write scope: %v, %v", write, err)
+	}
+	actor.Version++
+	if _, err := s.authorize(ctx, s.db, actor, now, false); !errors.Is(err, errForbidden) {
+		t.Fatalf("stale grant accepted: %v", err)
+	}
+}
+
+func TestCustomerMobileSyncCreatesLocalAccount(t *testing.T) {
+	service, snapshot, _ := fixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	person := Person{ID: "mobile-customer", Issuer: service.cfg.Issuer, Subject: "mobile-customer-subject",
+		Name: "Mobile customer", Kind: "employee", Active: true}
+	grant := Grant{ID: "customer-mobile", PersonID: person.ID, Channel: "mobile", Version: 1,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true}
+	snapshot.Version++
+	snapshot.People = append(snapshot.People, person)
+	snapshot.Grants = append(snapshot.Grants, grant)
+
+	ack, err := service.apply(ctx, snapshot, now)
+	if err != nil || slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("mobile grant must wait for native permission: %+v, %v", ack, err)
+	}
+	var link models.SiteAccessUser
+	if err := service.db.First(&link, "person_id = ?", person.ID).Error; err != nil {
+		t.Fatalf("mobile sync did not create a local account mapping: %v", err)
+	}
+	if !link.Generated || link.Issuer != person.Issuer || link.Subject != person.Subject || link.GroupID != 0 {
+		t.Fatalf("unexpected mobile account mapping: %+v", link)
+	}
+	var user models.User
+	if err := service.db.First(&user, link.LocalID).Error; err != nil || user.Roles != "" {
+		t.Fatalf("new mobile account must start without roles: %v", err)
+	}
+	if user.Belong != "oidc" {
+		t.Fatalf("wrong identity source for Keycloak customer: %q", user.Belong)
+	}
+	if err := service.db.Model(&user).Updates(map[string]any{"belong": managedOwner, "roles": "Guest"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ack, err = service.apply(ctx, snapshot, now.Add(time.Second))
+	if err != nil || slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("repeated sync changed mobile permissions: %+v, %v", ack, err)
+	}
+	var repeated models.SiteAccessUser
+	if err := service.db.First(&repeated, "person_id = ?", person.ID).Error; err != nil || repeated.LocalID != link.LocalID {
+		t.Fatalf("repeated sync did not reuse the account: %+v, %v", repeated, err)
+	}
+	if err := service.db.First(&user, link.LocalID).Error; err != nil || user.Belong != "oidc" || user.Roles != "Guest" {
+		t.Fatalf("source correction failed or modified local roles: %v", err)
+	}
+	service.cfg.CustomerMobileRole = "customer-reader"
+	service.cfg.CustomerMobileTeam = "mobile-readers"
+	team := models.UserGroup{Name: service.cfg.CustomerMobileTeam}
+	if err := service.db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []any{
+		&models.RoleOperation{RoleName: service.cfg.CustomerMobileRole, Operation: opTargets},
+		&models.BusiGroupMember{UserGroupId: team.Id, BusiGroupId: 1, PermFlag: "ro"},
+		&models.BusiGroupMember{UserGroupId: team.Id, BusiGroupId: 2, PermFlag: "ro"},
+	} {
+		if err := service.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ack, err = service.apply(ctx, snapshot, now)
+	if err != nil || !slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("mobile grant not acknowledged: %+v, %v", ack, err)
+	}
+	actor := Actor{PersonID: person.ID, Issuer: person.Issuer, Subject: person.Subject, GrantID: grant.ID,
+		Version: grant.Version, SiteID: snapshot.SiteID, TenantID: snapshot.TenantID, Channel: grant.Channel}
+	router := gin.New()
+	service.Register(router, nil)
+	path := prefix + "/machine/mobile/targets"
+	result := serve(t, router, newRequest(t, service, actor, "GET", path, "", ""), http.StatusOK)
+	if !bytes.Contains(result, []byte("device1")) || bytes.Contains(result, []byte("device2")) {
+		t.Fatalf("unexpected granted devices: %s", result)
+	}
+	snapshot.Grants[len(snapshot.Grants)-1].Active = false
+	snapshot.Version++
+	if _, err := service.apply(ctx, snapshot, now); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, router, newRequest(t, service, actor, "GET", path, "", ""), http.StatusForbidden)
 }
 
 func newRequest(t *testing.T, s *Service, a Actor, method, path, body, session string) *http.Request {

@@ -49,6 +49,17 @@ type access struct {
 	actor      Actor
 	grant      Grant
 	user       *models.User
+	mobileRole string
+	mobileTeam string
+}
+
+func (s *Service) grantAccess(user *models.User, link models.SiteAccessUser, grant Grant) access {
+	auth := access{grant: grant, user: user}
+	if grant.Channel == "mobile" && link.Generated && link.GroupID == 0 && link.Issuer == s.cfg.Issuer {
+		auth.mobileRole = s.cfg.CustomerMobileRole
+		auth.mobileTeam = s.cfg.CustomerMobileTeam
+	}
+	return auth
 }
 
 func (s *Service) Register(r *gin.Engine, assets http.FileSystem) {
@@ -153,8 +164,7 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 	var person *Person
 	for i := range snapshot.People {
 		item := &snapshot.People[i]
-		if item.ID == actor.PersonID && item.Issuer == actor.Issuer && item.Subject == actor.Subject && item.Active &&
-			(actor.Channel != "web" || item.Kind == "engineer") {
+		if item.ID == actor.PersonID && item.Issuer == actor.Issuer && item.Subject == actor.Subject && item.Active {
 			person = item
 			break
 		}
@@ -192,7 +202,9 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 		(person.Kind == "engineer" && !link.Generated) {
 		return access{}, errForbidden
 	}
-	return access{actor: actor, grant: *grant, user: user, tenantName: snapshot.TenantName}, nil
+	auth := s.grantAccess(user, link, *grant)
+	auth.actor, auth.tenantName = actor, snapshot.TenantName
+	return auth, nil
 }
 
 func (s *Service) login(c *gin.Context) {

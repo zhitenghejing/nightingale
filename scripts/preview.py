@@ -154,7 +154,11 @@ def entry_urls(binding, lan=False, public=False):
 
 def check_listeners(binding):
     hosts = ["127.0.0.1"]
-    if lan_url(binding):
+    if binding.get("listenAll"):
+        if binding.get("role") != "development":
+            raise ValueError("all-interface listening requires a development instance")
+        hosts = ["0.0.0.0"]
+    elif lan_url(binding):
         hosts.append(binding["lanHost"])
     with contextlib.ExitStack() as stack:
         for host in hosts:
@@ -269,18 +273,20 @@ def inspect(binding, public=True):
     if lan_url(binding):
         result["lanUrl"] = lan_url(binding)
         result["lan"] = probe(result["lanUrl"], result["buildId"]) if result["running"] else {"ok": False}
+    if binding.get("listenAll"):
+        result["listenAll"] = True
     if public and binding.get("url"):
         result["public"] = probe(binding["url"], result["buildId"])
     return result
 
 
-def reserve(all_bindings, slot_id, stable=False, lan_host=None):
+def reserve(all_bindings, slot_id, stable=False, lan_host=None, listen_all=False):
     used = {b["slot"] for b in all_bindings.values()}
     cfg = config()
     resources = [{**cfg["stable"], "id": "stable"}] if stable else cfg["slots"]
     if lan_host is None:
         lan_host = cfg.get("lan", {}).get("host", "") if not stable else ""
-    if stable and lan_host:
+    if stable and (lan_host or listen_all):
         raise ValueError("stable does not support the development LAN entry")
     if lan_host:
         validate_lan_host(lan_host)
@@ -295,6 +301,8 @@ def reserve(all_bindings, slot_id, stable=False, lan_host=None):
                 "role": "stable" if stable else "development"}
         if lan_host:
             binding["lanHost"] = lan_host
+        if listen_all:
+            binding["listenAll"] = True
         try:
             check_listeners(binding)
         except RuntimeError as error:
@@ -371,6 +379,10 @@ def site_access_preview(binding):
         site = {key: value for key, value in site.items() if key != "LANBrandedLogin"}
     if isinstance(site, dict) and "LANAdminOrigin" in site:
         site_keys.add("LANAdminOrigin")
+    if isinstance(site, dict) and "GVALocalMobileIssuer" in site:
+        site_keys.add("GVALocalMobileIssuer")
+    if isinstance(site, dict) and "CustomerMobileRole" in site:
+        site_keys.update({"CustomerMobileRole", "CustomerMobileTeam"})
     for settings, keys in ((site, site_keys), (gateway, gateway_keys)):
         if (not isinstance(settings, dict) or set(settings) != keys
                 or not all(isinstance(value, str) and value and "\x00" not in value for value in settings.values())):
@@ -472,15 +484,19 @@ def app_config(binding, backend_port, site_settings=None):
     collection_file = directory / "collection.json"
     if collection_file.exists():
         settings = json.loads(collection_file.read_text())
-        if binding.get("role", "development") != "development" or settings != {"enable": True}:
+        catalog_only = settings == {"enable": True, "catalogOnly": True}
+        if binding.get("role", "development") != "development" or not (catalog_only or settings == {"enable": True}):
             raise ValueError("invalid private development collection configuration")
         key_file = directory / "collection-keys.json"
         if not key_file.exists():
             write_json(key_file, {"active": "preview-v1", "keys": {"preview-v1": base64.b64encode(secrets.token_bytes(32)).decode()}})
         if key_file.stat().st_mode & 0o077:
             raise ValueError("collection key file must be private")
-        collection_config = ("[Center.Collection]\nEnable = true\nProviderEnable = "
-                             + str(collector is not None).lower() + "\nKeyFile = " + json.dumps(str(key_file)) + "\n")
+        provider_enabled = collector is not None and not catalog_only
+        collection_config = ("[Center.Collection]\nEnable = true\n"
+                             f"BackgroundDisabled = {str(catalog_only).lower()}\n"
+                             f"ProviderEnable = {str(provider_enabled).lower()}\n"
+                             f"KeyFile = {json.dumps(str(key_file))}\n")
     ops_config = ""
     ops_file = directory / "ops.json"
     if ops_file.exists():
@@ -661,6 +677,8 @@ def build(binding, profile):
     manifest.update(site_gateway)
     if lan_url(binding):
         manifest["lanHost"] = binding["lanHost"]
+    if binding.get("listenAll"):
+        manifest["listenAll"] = True
     manifest.update(databaseDsn=resource["dsn"], prometheusURL=resource["prometheusURL"],
                     storage={"database": "postgres", "databaseName": resource["name"],
                              "redis": "miniredis", "metrics": "shared-prometheus"})
@@ -695,6 +713,7 @@ def main():
     lan_options = parser.add_mutually_exclusive_group()
     lan_options.add_argument("--lan-host", type=validate_lan_host, help="up/refresh: bind this private IPv4 address too")
     lan_options.add_argument("--no-lan", action="store_true", help="up/refresh: disable LAN access")
+    lan_options.add_argument("--listen-all", action="store_true", help="up/refresh: bind the development port on all IPv4 interfaces")
     url_options = parser.add_mutually_exclusive_group()
     url_options.add_argument("--lan", action="store_true", help="url: require a LAN entry")
     url_options.add_argument("--public", action="store_true", help="url: select the existing public entry")
@@ -705,8 +724,8 @@ def main():
     args = parser.parse_args()
     if args.site_vpn_socket and (args.stable or args.command not in ("up", "refresh") or not args.site_vpn_socket.is_absolute()):
         parser.error("--site-vpn-socket requires a development up/refresh and an absolute path")
-    if (args.lan_host or args.no_lan) and (args.stable or args.command not in ("up", "refresh")):
-        parser.error("--lan-host/--no-lan apply only to development up/refresh")
+    if (args.lan_host or args.no_lan or args.listen_all) and (args.stable or args.command not in ("up", "refresh")):
+        parser.error("--lan-host/--no-lan/--listen-all apply only to development up/refresh")
     if (args.lan or args.public) and args.command != "url":
         parser.error("--lan/--public apply only to url")
     if args.stable:
@@ -767,7 +786,9 @@ def main():
             print(args.command + " complete")
             return
         if binding and alive(binding) and args.command == "up":
-            if (args.lan_host and args.lan_host != binding.get("lanHost")) or (args.no_lan and binding.get("lanHost")):
+            if ((args.lan_host and (args.lan_host != binding.get("lanHost") or binding.get("listenAll")))
+                    or (args.no_lan and (binding.get("lanHost") or binding.get("listenAll")))
+                    or (args.listen_all and not binding.get("listenAll"))):
                 raise RuntimeError("use refresh to change the LAN entry")
             if args.site_vpn_socket and str(args.site_vpn_socket) != binding.get("siteVPNSocket"):
                 raise RuntimeError("use refresh to change the VPN connector")
@@ -781,12 +802,17 @@ def main():
                 archive_legacy(instance(binding))
             else:
                 binding = reserve(all_bindings, args.slot, stable=args.stable,
-                                  lan_host="" if args.no_lan else args.lan_host)
+                                  lan_host="" if args.no_lan else args.lan_host,
+                                  listen_all=args.listen_all)
                 all_bindings[binding_key] = binding
             if args.lan_host:
                 binding["lanHost"] = args.lan_host
             elif args.no_lan:
                 binding.pop("lanHost", None)
+            if args.listen_all:
+                binding["listenAll"] = True
+            elif args.lan_host or args.no_lan:
+                binding.pop("listenAll", None)
             if args.site_vpn_socket:
                 binding["siteVPNSocket"] = str(args.site_vpn_socket)
             # Persist binding before build: failures remain inspectable/cleanable.

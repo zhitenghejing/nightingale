@@ -38,6 +38,7 @@ type manifest struct {
 	Port               int             `json:"port"`
 	BackendPort        int             `json:"backendPort"`
 	LANHost            string          `json:"lanHost"`
+	ListenAll          bool            `json:"listenAll"`
 	Binary             string          `json:"binary"`
 	RunDir             string          `json:"runDir"`
 	CredentialsFile    string          `json:"credentialsFile"`
@@ -307,6 +308,12 @@ func listenPreview(m manifest) ([]net.Listener, error) {
 			return nil, fmt.Errorf("LAN entry requires a private IPv4 address and a development instance")
 		}
 		addresses = append(addresses, net.JoinHostPort(m.LANHost, fmt.Sprint(m.Port)))
+	}
+	if m.ListenAll {
+		if m.Role != "development" {
+			return nil, fmt.Errorf("all-interface listening requires a development instance")
+		}
+		addresses = []string{fmt.Sprintf("0.0.0.0:%d", m.Port)}
 	}
 	listeners := make([]net.Listener, 0, len(addresses))
 	for _, address := range addresses {

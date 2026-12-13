@@ -55,6 +55,33 @@ func (row targetRow) summary(channel string) targetSummary {
 }
 
 func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write bool) ([]int64, error) {
+	local, err := a.localGroups(ctx, db, operation, write)
+	if len(local) > 0 || (err != nil && !errors.Is(err, errForbidden)) {
+		return local, err
+	}
+	if write || a.mobileRole == "" || a.mobileTeam == "" || (operation != opAlerts && operation != opTargets) {
+		return local, err
+	}
+	mctx := nctx.NewContext(ctx, db, true)
+	allowed, lookupErr := models.RoleHasOperation(mctx, []string{a.mobileRole}, operation)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	if !allowed {
+		return local, err
+	}
+	var groups []int64
+	lookupErr = db.WithContext(ctx).Model(&models.BusiGroupMember{}).
+		Joins("JOIN user_group ON user_group.id = busi_group_member.user_group_id").
+		Where("user_group.name = ? AND perm_flag = ? AND busi_group_id IN ?", a.mobileTeam, "ro", a.grant.GroupIDs).
+		Pluck("busi_group_id", &groups).Error
+	if lookupErr == nil && len(groups) == 0 {
+		return local, err
+	}
+	return groups, lookupErr
+}
+
+func (a access) localGroups(ctx context.Context, db *gorm.DB, operation string, write bool) ([]int64, error) {
 	mctx := nctx.NewContext(ctx, db, true)
 	allowed, err := a.user.CheckPerm(mctx, operation)
 	if err != nil {

@@ -59,6 +59,12 @@ refresh 重建，destroy 关闭监听并删除绑定，不生成需要额外清�
 新增入口不会接管其他实例的手工转发；端口被占用或地址不在本机时明确失败，
 不会降级成只开放回环的半启动状态。主机 IP 变化后需显式 refresh 改址；建议使用 DHCP 地址保留。
 
+需要通过多个主机网络接口访问的开发实例，可显式执行
+`python3 -B scripts/preview.py refresh --listen-all`。网关在同一个开发槽位端口监听
+`0.0.0.0`，status 显示 `listenAll: true`。后续刷新保留该绑定，使用 `--lan-host`
+或 `--no-lan` 可切回单地址或仅回环监听。VPN 容器内的隧道 IP 仍由连接器提供转发，
+在连接器设置 `N9E_SITE_VPN_PORT` 和 `N9E_SITE_VPN_NIGHTINGALE` 指向该开发网关。
+
 status 的 `url` 保留公网语义，额外返回 `lanUrl` 和 `lan.ok/buildId`。
 up/refresh 要求所有启用入口的探测通过且构建身份一致；`--local-only` 仍只跳过公网，
 不会跳过 LAN，也不会启用 LAN。LAN 探测和浏览器 E2E 不使用宿主机代理；
@@ -234,6 +240,10 @@ QA 前端语料固定来自同仓 `frontend/src/`，不再通过 FE_REF/FE_LOCAL
 共享指标查询与写入拒绝、槽位所有权、源码/前端漂移、刷新、停止、销毁和槽位重用，
 最后删除测试实例、共享测试容器和数据卷；不会修改日常预览绑定。此检查包含多次构建，不在每次
 make verify 中机械重复。
+
+开发预览只需展示模板分类目录时，在实例目录创建权限为 `0600` 的 `collection.json`，
+内容为 `{"enable":true,"catalogOnly":true}`。刷新后启用模板管理接口，关闭后台采集任务和
+Provider。此设置随实例保留，模板编辑仍按账号权限控制。
 
 SNMP 功能开发可在同一私有实例目录创建权限为 `0600` 的 `collection.json`，
 内容为 `{"enable":true}`。刷新会启用采集管理并生成实例独有的

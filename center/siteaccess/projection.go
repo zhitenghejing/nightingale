@@ -105,6 +105,12 @@ func validOrigin(origin string) bool {
 		u.Path == "" && u.RawQuery == "" && u.Fragment == ""
 }
 
+func isGVALocalMobileIssuer(raw string) bool {
+	issuer, err := url.Parse(raw)
+	return err == nil && issuer.Scheme == "https" && issuer.Hostname() != "" && issuer.User == nil &&
+		issuer.EscapedPath() == "/api/site-wechat/local" && issuer.RawQuery == "" && !issuer.ForceQuery && issuer.Fragment == ""
+}
+
 func readKey(path string) ([]byte, error) {
 	if path == "" {
 		return nil, nil
@@ -130,7 +136,8 @@ func New(cfg Config, db *gorm.DB, cache storage.Redis) (*Service, error) {
 	}
 	issuer, err := url.Parse(cfg.Issuer)
 	if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil ||
-		issuer.RawQuery != "" || issuer.Fragment != "" {
+		issuer.RawQuery != "" || issuer.Fragment != "" || isGVALocalMobileIssuer(cfg.Issuer) ||
+		cfg.GVALocalMobileIssuer != "" && !isGVALocalMobileIssuer(cfg.GVALocalMobileIssuer) {
 		return nil, errors.New("site access requires a configured HTTPS issuer")
 	}
 	cert, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
@@ -277,12 +284,17 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 		}
 		identities := make(map[string]int)
 		legacyNames := make(map[string]int)
-		people := make(map[string]bool)
+		people := make(map[string]Person)
 		for _, person := range snapshot.People {
-			if people[person.ID] {
+			localMobile := s.cfg.GVALocalMobileIssuer != "" && person.Issuer == s.cfg.GVALocalMobileIssuer && person.Kind == "employee"
+			if person.ID == "" || person.Subject == "" || person.Issuer != s.cfg.Issuer && !localMobile ||
+				person.Kind != "engineer" && person.Kind != "employee" {
+				return errors.New("invalid person in site snapshot")
+			}
+			if _, exists := people[person.ID]; exists {
 				return errors.New("duplicate person in site snapshot")
 			}
-			people[person.ID] = true
+			people[person.ID] = person
 			if person.Active {
 				identities[person.Issuer+"\x00"+person.Subject]++
 				if person.Kind == "employee" && person.LocalUsername != "" {
@@ -295,9 +307,13 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			if !grant.Active || !now.Before(grant.EndsAt) {
 				continue
 			}
-			if !people[grant.PersonID] || grant.ID == "" || grant.Version == 0 ||
+			person, exists := people[grant.PersonID]
+			if !exists || grant.ID == "" || grant.Version == 0 ||
 				(grant.Channel != "web" && grant.Channel != "mobile" && grant.Channel != "notify") {
 				return errors.New("invalid active grant in site snapshot")
+			}
+			if person.Issuer == s.cfg.GVALocalMobileIssuer && grant.Channel != "mobile" {
+				continue
 			}
 			if activeGrants[grant.PersonID] == nil {
 				activeGrants[grant.PersonID] = make(map[string]Grant)
@@ -318,10 +334,6 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			ack.FailedPersonIDs = append(ack.FailedPersonIDs, personID)
 		}
 		for index, person := range snapshot.People {
-			if person.ID == "" || person.Issuer != s.cfg.Issuer || person.Subject == "" ||
-				(person.Kind != "engineer" && person.Kind != "employee") {
-				return errors.New("invalid person in site snapshot")
-			}
 			if !person.Active {
 				continue
 			}
@@ -344,9 +356,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				continue
 			}
 			var link models.SiteAccessUser
-			if person.Kind == "employee" && person.LocalUsername == "" {
-				// A new customer is not materialized by polling. Once the
-				// confirmed LAN login created it, poll can acknowledge its grants.
+			if person.Kind == "employee" && person.LocalUsername == "" && grants["web"].ID == "" && grants["mobile"].ID == "" {
 				err := tx.First(&link, "person_id = ?", person.ID).Error
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					continue
@@ -397,11 +407,18 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				rejectMapping(index, person.ID)
 				continue
 			}
+			if link.Generated && link.Issuer == s.cfg.Issuer && user.Belong == managedOwner {
+				if err := tx.Model(&models.User{}).Where("id = ? AND belong = ?", user.Id, managedOwner).
+					Updates(map[string]any{"belong": "oidc", "update_at": now.Unix()}).Error; err != nil {
+					return err
+				}
+			}
 			if user.IsDisabled() {
 				continue
 			}
 			for _, grant := range grants {
-				ready, err := grantReady(ctx, tx, user, grant, groups)
+				auth := s.grantAccess(user, link, grant)
+				ready, err := auth.ready(ctx, tx, groups)
 				if err != nil {
 					return err
 				}
@@ -437,12 +454,12 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 	return ack, err
 }
 
-func grantReady(ctx context.Context, tx *gorm.DB, user *models.User, grant Grant, known map[int64]struct{}) (bool, error) {
-	auth := access{grant: grant, user: user}
+func (auth access) ready(ctx context.Context, tx *gorm.DB, known map[int64]struct{}) (bool, error) {
+	grant := auth.grant
 	if grant.Channel == "web" {
 		// The grant fixes which business groups may be maintained. Native local
 		// roles independently determine the menus and operations for this user.
-		local, err := models.MyBusiGroupIds(nctx.NewContext(ctx, tx, true), user.Id)
+		local, err := models.MyBusiGroupIds(nctx.NewContext(ctx, tx, true), auth.user.Id)
 		if err != nil {
 			return false, err
 		}
@@ -560,6 +577,9 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time) (models.
 			return link, errIdentityMapping
 		}
 		user.FullSsoFields(managedOwner, "v17_"+local, person.Name, "", "", []string{})
+		if person.Issuer == s.cfg.Issuer {
+			user.Belong = "oidc"
+		}
 		if person.Kind == "engineer" {
 			user.Roles = managedRole
 		}
@@ -730,6 +750,9 @@ func managedLocalLink(db *gorm.DB, id int64, emergencyUsers []string) (*models.S
 	}
 	if err != nil {
 		return nil, err
+	}
+	if isGVALocalMobileIssuer(link.Issuer) {
+		return nil, nil
 	}
 	// A conflicting historical mapping must never disable native recovery.
 	if link.GroupID == 0 {
