@@ -179,6 +179,9 @@ type SiteAccessConfig struct {
 	MobileKeyFile         string
 	NotifyKeyFile         string
 	Issuer                string
+	GVALocalMobileIssuer  string
+	CustomerMobileRole    string
+	CustomerMobileTeam    string
 	ClientID              string
 	OIDCSecretFile        string
 	AlertPush             bool

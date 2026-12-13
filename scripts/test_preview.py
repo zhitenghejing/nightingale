@@ -166,6 +166,14 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(key.stat().st_mode & 0o077, 0)
         preview.app_config(binding, 30312)
         self.assertEqual(key.read_bytes(), original)
+        self.assertFalse(first["Center"]["Collection"]["BackgroundDisabled"])
+        (directory / "collection.json").write_text(json.dumps({"enable": True, "catalogOnly": True}))
+        for port in (30310, 30312):
+            collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
+            self.assertTrue(collection["Enable"])
+            self.assertTrue(collection["BackgroundDisabled"])
+            self.assertFalse(collection["ProviderEnable"])
+            self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)
         binding["role"] = "stable"
         with self.assertRaisesRegex(ValueError, "private development collection"):
             preview.app_config(binding, 30312)
@@ -349,8 +357,11 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual(binding["lanHost"], cfg["lan"]["host"])
             self.assertNotIn("lanHost", preview.reserve({}, 0, lan_host=""))
             self.assertNotIn("lanHost", preview.reserve({}, None, stable=True))
+            self.assertTrue(preview.reserve({}, 0, listen_all=True)["listenAll"])
             with self.assertRaisesRegex(ValueError, "stable"):
                 preview.reserve({}, None, stable=True, lan_host=cfg["lan"]["host"])
+            with self.assertRaisesRegex(ValueError, "stable"):
+                preview.reserve({}, None, stable=True, listen_all=True)
 
     def test_lan_port_conflict_and_unavailable_address_block_startup(self):
         # Model the second interface with another loopback address, so this test
@@ -368,6 +379,8 @@ class PreviewTest(unittest.TestCase):
                         preview.reserve({}, 0, lan_host="127.0.0.2")
             # Failed LAN validation/bind must release the earlier loopback socket.
             preview.check_listeners({"port": port})
+            with self.assertRaisesRegex(RuntimeError, f"0.0.0.0:{port}"):
+                preview.check_listeners({"port": port, "role": "development", "listenAll": True})
         with patch.object(preview.socket, "socket") as factory:
             factory.return_value.__enter__.return_value.bind.side_effect = OSError("Cannot assign requested address")
             with self.assertRaisesRegex(RuntimeError, "Cannot assign requested address"):

@@ -57,6 +57,30 @@ func TestLANManifestRejectsWildcardPublicAndStable(t *testing.T) {
 	if _, err := listenPreview(manifest{Role: "stable", LANHost: "192.168.0.1"}); err == nil {
 		t.Fatal("stable instance acquired a development LAN entry")
 	}
+	if _, err := listenPreview(manifest{Role: "stable", ListenAll: true}); err == nil {
+		t.Fatal("stable instance acquired an all-interface listener")
+	}
+}
+
+func TestDevelopmentManifestCanListenOnAllIPv4Interfaces(t *testing.T) {
+	listeners, err := listenPreview(manifest{Role: "development", ListenAll: true, LANHost: "192.168.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, listener := range listeners {
+		t.Cleanup(func() { _ = listener.Close() })
+	}
+	if len(listeners) != 1 {
+		t.Fatalf("expected one wildcard listener, got %d", len(listeners))
+	}
+	port := listeners[0].Addr().(*net.TCPAddr).Port
+	for _, host := range []string{"127.0.0.1", "127.0.0.2"} {
+		connection, err := net.DialTimeout("tcp4", net.JoinHostPort(host, fmt.Sprint(port)), time.Second)
+		if err != nil {
+			t.Fatalf("connect through %s: %v", host, err)
+		}
+		_ = connection.Close()
+	}
 }
 
 func TestLANBindFailureReleasesLoopbackAndDoesNotStartChild(t *testing.T) {
