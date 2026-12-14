@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Linux worktree previews. Python 3.11+ stdlib; no global package installs."""
 import argparse
-import base64
 import contextlib
 import fcntl
 import hashlib
@@ -480,23 +479,25 @@ def app_config(binding, backend_port, site_settings=None):
         if not preview_services.prometheus_write_flags(STATE / "shared"):
             raise ValueError("collector requires the host-owned shared Prometheus remote-write opt-in")
         collector_writer = "[[Pushgw.Writers]]\nUrl = " + json.dumps(resource["prometheusURL"].rstrip("/") + "/api/v1/write")
-    collection_config = ""
     collection_file = directory / "collection.json"
+    catalog_only = True
+    disabled = False
     if collection_file.exists():
         settings = json.loads(collection_file.read_text())
-        catalog_only = settings == {"enable": True, "catalogOnly": True}
+        disabled = settings == {"enable": False}
+        catalog_only = disabled or settings == {"enable": True, "catalogOnly": True}
         if binding.get("role", "development") != "development" or not (catalog_only or settings == {"enable": True}):
             raise ValueError("invalid private development collection configuration")
-        key_file = directory / "collection-keys.json"
-        if not key_file.exists():
-            write_json(key_file, {"active": "preview-v1", "keys": {"preview-v1": base64.b64encode(secrets.token_bytes(32)).decode()}})
-        if key_file.stat().st_mode & 0o077:
-            raise ValueError("collection key file must be private")
-        provider_enabled = collector is not None and not catalog_only
-        collection_config = ("[Center.Collection]\nEnable = true\n"
-                             f"BackgroundDisabled = {str(catalog_only).lower()}\n"
-                             f"ProviderEnable = {str(provider_enabled).lower()}\n"
-                             f"KeyFile = {json.dumps(str(key_file))}\n")
+    # Center creates the key only after checking the instance database.
+    key_file = directory / "collection-keys.json"
+    if key_file.exists() and key_file.stat().st_mode & 0o077:
+        raise ValueError("collection key file must be private")
+    provider_enabled = collector is not None and not catalog_only
+    collection_config = (f"[Center.Collection]\nEnable = {str(not disabled).lower()}\n"
+                         f"ManagementDisabled = {str(disabled).lower()}\n"
+                         f"BackgroundDisabled = {str(catalog_only).lower()}\n"
+                         f"ProviderEnable = {str(provider_enabled).lower()}\n"
+                         f"KeyFile = {json.dumps(str(key_file))}\n")
     ops_config = ""
     ops_file = directory / "ops.json"
     if ops_file.exists():

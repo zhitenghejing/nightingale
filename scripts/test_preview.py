@@ -157,12 +157,21 @@ class PreviewTest(unittest.TestCase):
         directory = preview.instance(binding)
         directory.mkdir(parents=True)
         (directory / "postgres.json").write_text(json.dumps({"dsn": "isolated-preview"}))
+        default = tomllib.loads(preview.app_config(binding, 30310))["Center"]["Collection"]
+        self.assertTrue(default["Enable"])
+        self.assertTrue(default["BackgroundDisabled"])
+        self.assertFalse(default["ManagementDisabled"])
+        self.assertFalse(default["ProviderEnable"])
+        key = Path(default["KeyFile"])
+        self.assertEqual(key, directory / "collection-keys.json")
+        self.assertFalse(key.exists())
+        preview.write_json(key, {"active": "existing-preview-key"})
+        original = key.read_bytes()
         (directory / "collection.json").write_text(json.dumps({"enable": True}))
         first = tomllib.loads(preview.app_config(binding, 30310))
         self.assertTrue(first["Center"]["Collection"]["Enable"])
         self.assertFalse(first["Center"]["Collection"]["ProviderEnable"])
-        key = Path(first["Center"]["Collection"]["KeyFile"])
-        original = key.read_bytes()
+        self.assertEqual(Path(first["Center"]["Collection"]["KeyFile"]), key)
         self.assertEqual(key.stat().st_mode & 0o077, 0)
         preview.app_config(binding, 30312)
         self.assertEqual(key.read_bytes(), original)
@@ -171,6 +180,14 @@ class PreviewTest(unittest.TestCase):
         for port in (30310, 30312):
             collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
             self.assertTrue(collection["Enable"])
+            self.assertTrue(collection["BackgroundDisabled"])
+            self.assertFalse(collection["ProviderEnable"])
+            self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)
+        (directory / "collection.json").write_text(json.dumps({"enable": False}))
+        for port in (30310, 30312):
+            collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
+            self.assertFalse(collection["Enable"])
+            self.assertTrue(collection["ManagementDisabled"])
             self.assertTrue(collection["BackgroundDisabled"])
             self.assertFalse(collection["ProviderEnable"])
             self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)

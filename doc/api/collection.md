@@ -6,18 +6,28 @@ Provider snapshots. The UI stays under Infrastructure → Targets.
 
 ## Deployment
 
-`Center.Collection.Enable` defaults to false. Set `KeyFile` to a private (`0600`)
-JSON AES-256 keyring before enabling it:
+Center enables collection management by default. At first startup after the
+upgrade, a legacy `[Center.Collection]` section with `Enable = false` also gets
+management access. This does not enable Provider. The existing login and
+`/collection/write` and `/collection/read` permissions still apply.
 
-```json
-{"active":"key-v1","keys":{"key-v1":"BASE64_ENCODED_32_RANDOM_BYTES"}}
-```
+To explicitly disable management, set `ManagementDisabled = true` under
+`[Center.Collection]` and restart Center. This takes precedence even on the first
+upgrade. To re-enable, set `Enable = true` and `ManagementDisabled = false`.
+Center records the transition in `monitor_audit` without rewriting configuration
+files. The legacy default remains effective until Center sees an enabled
+configuration or an explicit opt-out. After that, `Enable = false` is respected
+on subsequent restarts and upgrades. Preserve the migration records when
+moving the database and keep replica configurations consistent.
 
-Generate random key material locally, retain it with the controlled database backup,
-and never commit it. To rotate encryption, retain the previous key entries and select
-a new active key. Existing encrypted publications still need their original key.
-Credentials, snapshots and temporary probe TOML are AES-GCM sealed with object-bound
-associated data. Missing keys and authentication failures never produce empty snapshots.
+The packaged configuration uses `etc.local/collection-keys.json`. If `KeyFile`
+is omitted, Center uses `secrets/collection-keys.json` under the configuration
+directory. On first startup with no encrypted collection data, Center creates
+a private AES-256 keyring (0600). Persist this location across deployments and
+back it up with the database. For multiple Centers, provision the same keyring
+on every replica before startup. If encrypted credentials, publications or
+probes already exist, restore the original file. Center refuses to regenerate
+a missing keyring in that case. When rotating keys, retain the old entries.
 
 Also set `Center.Collection.ProviderEnable=true` and `HTTP.APIForAgent.Enable=true`
 to expose the exact `GET /v1/n9e/collection/configs` route. `APIForService` can remain
@@ -224,8 +234,9 @@ N9E_TEST_MYSQL_DSN=... N9E_TEST_POSTGRES_DSN=... \
 make verify
 ```
 
-For a worktree preview, create private `collection.json` containing `{"enable":true}`
-in its instance directory. Refresh retains `collection-keys.json`; destroy removes
+Worktree previews enable management without starting collection workers by default.
+To run workers, create private `collection.json` containing `{"enable":true}` in
+the instance directory. Refresh retains `collection-keys.json`. Destroy removes
 that instance's private key with its data. A private `collector.json` and the existing
 host-owned shared-Prometheus write opt-in are also required for real collection.
 Stable previews reject this development override. Never replace stable credentials
