@@ -24,6 +24,7 @@ import (
 
 type SsoClient struct {
 	OIDC                 *oidcx.SsoClient
+	siteAccess           cconf.SiteAccessConfig
 	LDAP                 *ldapx.SsoClient
 	CAS                  *cas.SsoClient
 	OAuth2               *oauth2x.SsoClient
@@ -145,11 +146,11 @@ Email = 'email'
 `
 
 func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache) *SsoClient {
-	ssoClient := new(SsoClient)
+	ssoClient := &SsoClient{OIDC: &oidcx.SsoClient{}, siteAccess: center.SiteAccess}
 	m := make(map[string]string)
 	m["LDAP"] = LDAP
 	m["CAS"] = CAS
-	m["OIDC"] = OIDC
+	m["OIDC"] = oidcTemplate(center.SiteAccess)
 	m["OAuth2"] = OAuth2
 
 	for name, config := range m {
@@ -195,17 +196,8 @@ func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache
 			}
 			ssoClient.LDAP = ldapx.New(config)
 		case "OIDC":
-			var config oidcx.Config
-			err := toml.Unmarshal([]byte(cfg.Content), &config)
-			if err != nil {
-				log.Fatalln("init oidc failed:", err)
-			}
-			logger.Info("init oidc..")
-			oidcClient, err := oidcx.New(config)
-			if err != nil {
+			if err := ssoClient.ReloadOIDC(cfg.Content); err != nil {
 				logger.Error("init oidc failed:", err)
-			} else {
-				ssoClient.OIDC = oidcClient
 			}
 		case "CAS":
 			var config cas.Config
@@ -252,6 +244,9 @@ func (s *SsoClient) reload(ctx *ctx.Context) error {
 
 	lastCacheUpdateTime := s.configCache.GetLastUpdateTime()
 	if lastUpdateTime == s.LastUpdateTime && lastCacheUpdateTime == s.configLastUpdateTime {
+		if s.OIDC != nil && s.OIDC.DiscoveryPending() {
+			return s.OIDC.RetryDiscovery()
+		}
 		return nil
 	}
 
@@ -274,16 +269,7 @@ func (s *SsoClient) reload(ctx *ctx.Context) error {
 			}
 			s.LDAP.Reload(config)
 		case "OIDC":
-			var config oidcx.Config
-			err := toml.Unmarshal([]byte(cfg.Content), &config)
-			if err != nil {
-				logger.Warning("reload oidc failed:", err)
-				continue
-			}
-
-			logger.Info("reload oidc..")
-			err = s.OIDC.Reload(config)
-			if err != nil {
+			if err := s.ReloadOIDC(cfg.Content); err != nil {
 				logger.Error("reload oidc failed:", err)
 				continue
 			}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
 
@@ -26,6 +27,11 @@ func (rt *Router) taskTplGets(c *gin.Context) {
 	list, err := models.TaskTplGets(rt.Ctx, []int64{groupId}, query, authLevels, limit, ginx.Offset(c, limit))
 	ginx.Dangerous(err)
 	models.FillUpdateByNicknames(rt.Ctx, list)
+	if !rt.canOperate(c, "/job-tpls/put") && !rt.canOperate(c, "/job-tasks/add") {
+		for i := range list {
+			list[i].Script, list[i].Args = "", ""
+		}
+	}
 
 	ginx.NewRender(c).Data(gin.H{
 		"total": total,
@@ -38,7 +44,13 @@ func (rt *Router) taskTplGetsByGids(c *gin.Context) {
 	limit := ginx.QueryInt(c, "limit", 20)
 
 	gids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "gids", ""), ",")
-	if len(gids) > 0 {
+	if managedWeb(c) {
+		gids = rt.managedWebGroups(c, "/job-tpls", gids)
+		if len(gids) == 0 {
+			ginx.NewRender(c).Data([]int{}, nil)
+			return
+		}
+	} else if len(gids) > 0 {
 		for _, gid := range gids {
 			rt.bgroCheck(c, gid)
 		}
@@ -64,6 +76,11 @@ func (rt *Router) taskTplGetsByGids(c *gin.Context) {
 	list, err := models.TaskTplGets(rt.Ctx, gids, query, authLevels, limit, ginx.Offset(c, limit))
 	ginx.Dangerous(err)
 	models.FillUpdateByNicknames(rt.Ctx, list)
+	if !rt.canOperate(c, "/job-tpls/put") && !rt.canOperate(c, "/job-tasks/add") {
+		for i := range list {
+			list[i].Script, list[i].Args = "", ""
+		}
+	}
 
 	ginx.NewRender(c).Data(gin.H{
 		"total": total,
@@ -80,7 +97,13 @@ func (rt *Router) taskTplGet(c *gin.Context) {
 	if tpl == nil {
 		ginx.Bomb(404, "no such task template")
 	}
+	if tpl.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
 
+	if !rt.canOperate(c, "/job-tpls/put") && !rt.canOperate(c, "/job-tasks/add") {
+		tpl.Script, tpl.Args = "", ""
+	}
 	hosts, err := tpl.Hosts(rt.Ctx)
 
 	ginx.NewRender(c).Data(gin.H{
@@ -154,6 +177,9 @@ func (rt *Router) taskTplAdd(c *gin.Context) {
 	now := time.Now().Unix()
 
 	rt.checkTargetsExistByIndent(f.Hosts)
+	if managedWeb(c) {
+		rt.checkTargetPerm(c, f.Hosts)
+	}
 
 	sort.Strings(f.Tags)
 
@@ -188,6 +214,17 @@ func (rt *Router) taskTplPut(c *gin.Context) {
 		ginx.NewRender(c).Message("no such task template")
 		return
 	}
+	if tpl.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
+
+	if managedWeb(c) {
+		ids, err := models.GetAlertRuleIdsByTaskId(rt.Ctx, tid)
+		ginx.Dangerous(err)
+		if len(ids) > 0 {
+			ginx.Bomb(http.StatusForbidden, "changing an active alert task template requires a local administrator")
+		}
+	}
 
 	user := c.MustGet("user").(*models.User)
 
@@ -196,6 +233,9 @@ func (rt *Router) taskTplPut(c *gin.Context) {
 	f.Verify()
 
 	rt.checkTargetsExistByIndent(f.Hosts)
+	if managedWeb(c) {
+		rt.checkTargetPerm(c, f.Hosts)
+	}
 
 	sort.Strings(f.Tags)
 
@@ -224,6 +264,9 @@ func (rt *Router) taskTplDel(c *gin.Context) {
 	if tpl == nil {
 		ginx.NewRender(c).Message(nil)
 		return
+	}
+	if tpl.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 
 	ids, err := models.GetAlertRuleIdsByTaskId(rt.Ctx, tid)
@@ -277,18 +320,20 @@ func (rt *Router) taskTplBindTags(c *gin.Context) {
 
 	username := c.MustGet("username").(string)
 
-	for i := 0; i < len(f.Ids); i++ {
-		tpl, err := models.TaskTplGet(rt.Ctx, "id = ?", f.Ids[i])
-		ginx.Dangerous(err)
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.TaskTpl{}, f.Ids, func(ctx *nctx.Context) error {
+		for i := 0; i < len(f.Ids); i++ {
+			tpl, err := models.TaskTplGet(ctx, "id = ?", f.Ids[i])
+			ginx.Dangerous(err)
 
-		if tpl == nil {
-			continue
+			if tpl == nil {
+				continue
+			}
+
+			ginx.Dangerous(tpl.AddTags(ctx, f.Tags, username))
 		}
 
-		ginx.Dangerous(tpl.AddTags(rt.Ctx, f.Tags, username))
-	}
-
-	ginx.NewRender(c).Message(nil)
+		return nil
+	}))
 }
 
 func (rt *Router) taskTplUnbindTags(c *gin.Context) {
@@ -298,16 +343,18 @@ func (rt *Router) taskTplUnbindTags(c *gin.Context) {
 
 	username := c.MustGet("username").(string)
 
-	for i := 0; i < len(f.Ids); i++ {
-		tpl, err := models.TaskTplGet(rt.Ctx, "id = ?", f.Ids[i])
-		ginx.Dangerous(err)
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.TaskTpl{}, f.Ids, func(ctx *nctx.Context) error {
+		for i := 0; i < len(f.Ids); i++ {
+			tpl, err := models.TaskTplGet(ctx, "id = ?", f.Ids[i])
+			ginx.Dangerous(err)
 
-		if tpl == nil {
-			continue
+			if tpl == nil {
+				continue
+			}
+
+			ginx.Dangerous(tpl.DelTags(ctx, f.Tags, username))
 		}
 
-		ginx.Dangerous(tpl.DelTags(rt.Ctx, f.Tags, username))
-	}
-
-	ginx.NewRender(c).Message(nil)
+		return nil
+	}))
 }

@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext } from 'react';
 import _ from 'lodash';
 import classNames from 'classnames';
@@ -49,6 +50,7 @@ interface IProps {
 }
 
 export default function Graph(props: IProps) {
+  const can = useCanOperate();
   const { t } = useTranslation('objectExplorer');
   const { datasourceList, darkMode } = useContext(CommonStateContext);
   const { datasourceValue, metric, match, range, onClose, stepParams } = props;
@@ -206,59 +208,61 @@ export default function Graph(props: IProps) {
             />
           </a>
           <a className='a-icon'>
-            <ShareAltOutlined
-              onClick={() => {
-                const { start, end } = timeRangeUnix(range);
-                const step = getRealStep({
-                  minStep: stepParams.minStep,
-                  maxDataPoints: stepParams.maxDataPoints,
-                  fromUnix: start,
-                  toUnix: end,
-                });
-                const dataProps = {
-                  type: 'timeseries',
-                  version: '3.0.0',
-                  name: metric,
-                  step,
-                  range,
-                  ...lineGraphProps,
-                  targets: _.map(
-                    getExprs({
-                      metric,
-                      match: getMatchStr(match),
-                      aggrFunc,
-                      aggrGroups,
-                      calcFunc,
-                      comparison,
-                    }),
-                    (expr) => {
-                      const currentExpr = interpolateString({
-                        query: expr,
-                        range,
-                        minStep: stepParams.minStep,
-                        maxDataPoints: stepParams.maxDataPoints,
-                      });
-                      return {
-                        expr: currentExpr,
-                      };
+            {can('/dashboards/share') && (
+              <ShareAltOutlined
+                onClick={() => {
+                  const { start, end } = timeRangeUnix(range);
+                  const step = getRealStep({
+                    minStep: stepParams.minStep,
+                    maxDataPoints: stepParams.maxDataPoints,
+                    fromUnix: start,
+                    toUnix: end,
+                  });
+                  const dataProps = {
+                    type: 'timeseries',
+                    version: '3.0.0',
+                    name: metric,
+                    step,
+                    range,
+                    ...lineGraphProps,
+                    targets: _.map(
+                      getExprs({
+                        metric,
+                        match: getMatchStr(match),
+                        aggrFunc,
+                        aggrGroups,
+                        calcFunc,
+                        comparison,
+                      }),
+                      (expr) => {
+                        const currentExpr = interpolateString({
+                          query: expr,
+                          range,
+                          minStep: stepParams.minStep,
+                          maxDataPoints: stepParams.maxDataPoints,
+                        });
+                        return {
+                          expr: currentExpr,
+                        };
+                      },
+                    ),
+                    datasourceCate: 'prometheus',
+                    datasourceName: _.find(datasourceList, { id: datasourceValue })?.name,
+                    datasourceValue,
+                  };
+                  setTmpChartData([
+                    {
+                      configs: JSON.stringify({
+                        dataProps,
+                      }),
                     },
-                  ),
-                  datasourceCate: 'prometheus',
-                  datasourceName: _.find(datasourceList, { id: datasourceValue })?.name,
-                  datasourceValue,
-                };
-                setTmpChartData([
-                  {
-                    configs: JSON.stringify({
-                      dataProps,
-                    }),
-                  },
-                ]).then((res) => {
-                  const ids = res.dat;
-                  window.open(basePrefix + '/chart/' + ids);
-                });
-              }}
-            />
+                  ]).then((res) => {
+                    const ids = res.dat;
+                    window.open(basePrefix + '/chart/' + ids);
+                  });
+                }}
+              />
+            )}
           </a>
           <a className='a-icon'>
             <CloseCircleOutlined onClick={onClose} />

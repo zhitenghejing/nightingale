@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState, useContext } from 'react';
 import _ from 'lodash';
 import classNames from 'classnames';
@@ -35,6 +36,7 @@ interface IProps {
 }
 
 export default function List(props: IProps) {
+  const can = useCanOperate();
   const { t } = useTranslation('objectExplorer');
   const [list, setList] = useState<any[]>([]);
   const [active, setActive] = useState<number>();
@@ -76,20 +78,22 @@ export default function List(props: IProps) {
         <div className='n9e-metric-views-list-header'>
           <div className='metric-page-title'>{t('list.title')}</div>
           <a>
-            <PlusSquareOutlined
-              onClick={() => {
-                Form({
-                  datasourceValue: props.datasourceValue,
-                  admin: profile.admin,
-                  action: 'add',
-                  range: props.range,
-                  onOk: (record) => {
-                    localStorage.setItem('metric-view-id', record.id);
-                    setRefreshFlag(_.uniqueId('refreshFlag_'));
-                  },
-                });
-              }}
-            />
+            {can('/metric-views/put') && (
+              <PlusSquareOutlined
+                onClick={() => {
+                  Form({
+                    datasourceValue: props.datasourceValue,
+                    admin: profile.admin,
+                    action: 'add',
+                    range: props.range,
+                    onOk: (record) => {
+                      localStorage.setItem('metric-view-id', record.id);
+                      setRefreshFlag(_.uniqueId('refreshFlag_'));
+                    },
+                  });
+                }}
+              />
+            )}
           </a>
         </div>
         <Input
@@ -144,63 +148,65 @@ export default function List(props: IProps) {
                       {item.cate === 1 || profile.admin ? (
                         <span>
                           {item.cate === 0 && <span className='n9e-metric-views-list-content-item-cate'>{t('list.public')}</span>}
-                          <div className='n9e-metric-views-list-content-item-opes'>
-                            <EditOutlined
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                let configs = {} as any;
-                                try {
-                                  configs = JSON.parse(item.configs);
-                                  configs.dynamicLabels = _.map(configs.dynamicLabels, 'label');
-                                  configs.dimensionLabels = _.map(configs.dimensionLabels, 'label');
-                                } catch (e) {
-                                  console.error(e);
-                                }
-                                const initialValues = {
-                                  id: item.id,
-                                  name: item.name,
-                                  cate: item.cate === 0,
-                                  ...configs,
-                                };
-                                Form({
-                                  datasourceValue: props.datasourceValue,
-                                  admin: profile.admin,
-                                  action: 'edit',
-                                  range: props.range,
-                                  initialValues,
-                                  onOk: () => {
-                                    localStorage.setItem('metric-view-id', item.id);
-                                    setRefreshFlag(_.uniqueId('refreshFlag_'));
-                                  },
-                                });
-                              }}
-                            />
-                            <DeleteOutlined
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                Modal.confirm({
-                                  title: t('common:confirm.delete'),
-                                  onOk: () => {
-                                    deleteMetricView({
-                                      ids: [item.id],
-                                    }).then(() => {
-                                      message.success(t('common:success.delete'));
+                          {can('/metric-views/put') && (
+                            <div className='n9e-metric-views-list-content-item-opes'>
+                              <EditOutlined
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  let configs = {} as any;
+                                  try {
+                                    configs = JSON.parse(item.configs);
+                                    configs.dynamicLabels = _.map(configs.dynamicLabels, 'label');
+                                    configs.dimensionLabels = _.map(configs.dimensionLabels, 'label');
+                                  } catch (e) {
+                                    console.error(e);
+                                  }
+                                  const initialValues = {
+                                    id: item.id,
+                                    name: item.name,
+                                    cate: item.cate === 0,
+                                    ...configs,
+                                  };
+                                  Form({
+                                    datasourceValue: props.datasourceValue,
+                                    admin: profile.admin,
+                                    action: 'edit',
+                                    range: props.range,
+                                    initialValues,
+                                    onOk: () => {
+                                      localStorage.setItem('metric-view-id', item.id);
                                       setRefreshFlag(_.uniqueId('refreshFlag_'));
-                                    });
-                                  },
-                                });
-                              }}
-                            />
-                            <Tooltip title={t('title.export')} placement='right'>
-                              <ExportOutlined
-                                onClick={() => {
-                                  Export({
-                                    data: item.configs,
+                                    },
                                   });
                                 }}
                               />
-                            </Tooltip>
-                          </div>
+                              <DeleteOutlined
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  Modal.confirm({
+                                    title: t('common:confirm.delete'),
+                                    onOk: () => {
+                                      deleteMetricView({
+                                        ids: [item.id],
+                                      }).then(() => {
+                                        message.success(t('common:success.delete'));
+                                        setRefreshFlag(_.uniqueId('refreshFlag_'));
+                                      });
+                                    },
+                                  });
+                                }}
+                              />
+                              <Tooltip title={t('title.export')} placement='right'>
+                                <ExportOutlined
+                                  onClick={() => {
+                                    Export({
+                                      data: item.configs,
+                                    });
+                                  }}
+                                />
+                              </Tooltip>
+                            </div>
+                          )}
                         </span>
                       ) : (
                         <span style={{ color: '#ccc' }}>{t('list.public')}</span>

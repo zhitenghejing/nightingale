@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect } from 'react';
 import { Space, Modal, Input, List, Button } from 'antd';
 import { NotificationOutlined, SearchOutlined } from '@ant-design/icons';
@@ -25,6 +26,7 @@ const DEFAULT_DOCUMENT_WIDTH = 600;
 const MIN_DOCUMENT_WIDTH = 100;
 
 export default function ListCpt() {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const urlQuery = queryString.parse(useLocation().search);
   const [search, setSearch] = useState('');
@@ -83,13 +85,15 @@ export default function ListCpt() {
           <div className={`${CN}-sidebar`}>
             <div className={`${CN}-sidebar-header`}>
               {t('title')}
-              <a
-                onClick={() => {
-                  setFormModalState({ mode: 'add', visible: true });
-                }}
-              >
-                {t('common:btn.add')}
-              </a>
+              {can('/notification-templates/add') && (
+                <a
+                  onClick={() => {
+                    setFormModalState({ mode: 'add', visible: true });
+                  }}
+                >
+                  {t('common:btn.add')}
+                </a>
+              )}
             </div>
             <div className='mt-2 mb-2'>
               <Input
@@ -157,14 +161,16 @@ export default function ListCpt() {
                 title={t('empty_guide.title')}
                 description={t('empty_guide.desc')}
                 actions={
-                  <Button
-                    type='primary'
-                    onClick={() => {
-                      setFormModalState({ mode: 'add', visible: true });
-                    }}
-                  >
-                    {t('common:btn.add')}
-                  </Button>
+                  can('/notification-templates/add') ? (
+                    <Button
+                      type='primary'
+                      onClick={() => {
+                        setFormModalState({ mode: 'add', visible: true });
+                      }}
+                    >
+                      {t('common:btn.add')}
+                    </Button>
+                  ) : null
                 }
               />
             )}

@@ -6,7 +6,7 @@ import _ from 'lodash';
 
 import EventsTable from '@/pages/eventPipeline/pages/Form/TestModal/EventsTable';
 import MockEventPanel, { MockEventState } from '@/pages/eventPipeline/pages/Form/TestModal/MockEventPanel';
-import { getUserInfoList, getTeamInfoList } from '@/services/manage';
+import { getNotificationRecipients, getTeamInfoList } from '@/services/manage';
 import { buildStarterContent, getExpectedTplKeys, StarterTexts } from '@/pages/notificationTemplates/utils/tplKeys';
 
 import { NS } from '../../../constants';
@@ -92,7 +92,7 @@ export default function TestModal(props: Props) {
 
   useEffect(() => {
     if (!visible || !contactKey) return;
-    getUserInfoList({ limit: 5000 })
+    getNotificationRecipients()
       .then((res) => {
         setUserOptions(_.map(res?.dat?.list, (item: any) => ({ label: item.username, value: item.id })));
       })

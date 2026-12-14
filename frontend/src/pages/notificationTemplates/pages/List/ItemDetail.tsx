@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState, forwardRef, useImperativeHandle } from 'react';
 import { Space, message, Modal, Form } from 'antd';
 import { EditOutlined, CopyOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default forwardRef(function ItemDetail(props: Props, ref) {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { id, onChange, onDelete } = props;
   const [data, setData] = useState<Item>();
@@ -74,36 +76,42 @@ export default forwardRef(function ItemDetail(props: Props, ref) {
           }}
         >
           <span>{data?.name}</span>
-          <EditOutlined
-            onClick={() => {
-              if (data) {
-                setFormModalState({ mode: 'edit', data, visible: true });
-              }
-            }}
-          />
-          <CopyOutlined
-            onClick={() => {
-              if (data) {
-                setFormModalState({ mode: 'clone', data, visible: true });
-              }
-            }}
-          />
-          <DeleteOutlined
-            onClick={() => {
-              Modal.confirm({
-                title: t('common:confirm.delete'),
-                onOk: () => {
-                  if (data?.id) {
-                    deleteItem([data.id]).then(() => {
-                      message.success(t('common:success.delete'));
-                      onDelete();
-                    });
-                  }
-                },
-                onCancel: () => {},
-              });
-            }}
-          />
+          {can('/notification-templates/put') && (
+            <EditOutlined
+              onClick={() => {
+                if (data) {
+                  setFormModalState({ mode: 'edit', data, visible: true });
+                }
+              }}
+            />
+          )}
+          {can('/notification-templates/add') && (
+            <CopyOutlined
+              onClick={() => {
+                if (data) {
+                  setFormModalState({ mode: 'clone', data, visible: true });
+                }
+              }}
+            />
+          )}
+          {can('/notification-templates/del') && (
+            <DeleteOutlined
+              onClick={() => {
+                Modal.confirm({
+                  title: t('common:confirm.delete'),
+                  onOk: () => {
+                    if (data?.id) {
+                      deleteItem([data.id]).then(() => {
+                        message.success(t('common:success.delete'));
+                        onDelete();
+                      });
+                    }
+                  },
+                  onCancel: () => {},
+                });
+              }}
+            />
+          )}
         </Space>
         <div>
           <Space>

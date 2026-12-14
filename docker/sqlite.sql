@@ -34,7 +34,8 @@ CREATE TABLE `user_group` (
 CREATE INDEX `idx_user_group_create_by` ON `user_group` (`create_by` asc);
 CREATE INDEX `idx_user_group_update_at` ON `user_group` (`update_at` asc);
 
-insert into user_group(id, name, create_at, create_by, update_at, update_by) values(1, 'demo-root-group', strftime('%s', 'now'), 'root', strftime('%s', 'now'), 'root');
+insert into user_group(id, name, create_at, create_by, update_at, update_by) values(1, '默认团队', strftime('%s', 'now'), 'root', strftime('%s', 'now'), 'root');
+insert into user_group(id, name, create_at, create_by, update_at, update_by) values(2, '员工团队', strftime('%s', 'now'), 'n9e:employee-team', strftime('%s', 'now'), 'root');
 
 CREATE TABLE `user_group_member` (
     `id` integer primary key autoincrement,
@@ -78,8 +79,192 @@ CREATE TABLE `role_operation`(
 CREATE INDEX `idx_role_operation_role_name` ON `role_operation` (`role_name` asc);
 CREATE INDEX `idx_role_operation_operation` ON `role_operation` (`operation` asc);
 
+insert into `role`(name, note) values('ZT-maintainer', 'Site maintenance');
+insert into `role_operation`(role_name, operation) values
+    ('ZT-maintainer', '/alert-aggr-views/put'),
+    ('ZT-maintainer', '/alert-cur-events'),
+    ('ZT-maintainer', '/alert-cur-events/del'),
+    ('ZT-maintainer', '/alert-his-events'),
+    ('ZT-maintainer', '/alert-his-events/del'),
+    ('ZT-maintainer', '/alert-his-events/export'),
+    ('ZT-maintainer', '/alert-mutes'),
+    ('ZT-maintainer', '/alert-mutes/add'),
+    ('ZT-maintainer', '/alert-mutes/del'),
+    ('ZT-maintainer', '/alert-mutes/put'),
+    ('ZT-maintainer', '/alert-mutes/test'),
+    ('ZT-maintainer', '/alert-rules'),
+    ('ZT-maintainer', '/alert-rules/add'),
+    ('ZT-maintainer', '/alert-rules/del'),
+    ('ZT-maintainer', '/alert-rules/export'),
+    ('ZT-maintainer', '/alert-rules/import'),
+    ('ZT-maintainer', '/alert-rules/put'),
+    ('ZT-maintainer', '/alert-rules/test'),
+    ('ZT-maintainer', '/alert-subscribes'),
+    ('ZT-maintainer', '/alert-subscribes/add'),
+    ('ZT-maintainer', '/alert-subscribes/del'),
+    ('ZT-maintainer', '/alert-subscribes/put'),
+    ('ZT-maintainer', '/alert-subscribes/test'),
+    ('ZT-maintainer', '/archives'),
+    ('ZT-maintainer', '/archives/add'),
+    ('ZT-maintainer', '/archives/del'),
+    ('ZT-maintainer', '/archives/download'),
+    ('ZT-maintainer', '/archives/export'),
+    ('ZT-maintainer', '/archives/finalize'),
+    ('ZT-maintainer', '/archives/print'),
+    ('ZT-maintainer', '/archives/put'),
+    ('ZT-maintainer', '/archives/restore'),
+    ('ZT-maintainer', '/archives/upload'),
+    ('ZT-maintainer', '/builtin-metrics/add'),
+    ('ZT-maintainer', '/builtin-metrics/del'),
+    ('ZT-maintainer', '/builtin-metrics/export'),
+    ('ZT-maintainer', '/builtin-metrics/put'),
+    ('ZT-maintainer', '/collection/delete'),
+    ('ZT-maintainer', '/collection/probe'),
+    ('ZT-maintainer', '/collection/read'),
+    ('ZT-maintainer', '/collection/site'),
+    ('ZT-maintainer', '/collection/write'),
+    ('ZT-maintainer', '/components'),
+    ('ZT-maintainer', '/components/add'),
+    ('ZT-maintainer', '/components/del'),
+    ('ZT-maintainer', '/components/export'),
+    ('ZT-maintainer', '/components/publish'),
+    ('ZT-maintainer', '/components/put'),
+    ('ZT-maintainer', '/dashboards'),
+    ('ZT-maintainer', '/dashboards/add'),
+    ('ZT-maintainer', '/dashboards/del'),
+    ('ZT-maintainer', '/dashboards/export'),
+    ('ZT-maintainer', '/dashboards/put'),
+    ('ZT-maintainer', '/dashboards/share'),
+    ('ZT-maintainer', '/datasources'),
+    ('ZT-maintainer', '/datasources/del'),
+    ('ZT-maintainer', '/datasources/manage'),
+    ('ZT-maintainer', '/datasources/purge'),
+    ('ZT-maintainer', '/embedded-product/add'),
+    ('ZT-maintainer', '/embedded-product/delete'),
+    ('ZT-maintainer', '/embedded-product/put'),
+    ('ZT-maintainer', '/embedded-products'),
+    ('ZT-maintainer', '/event-pipelines'),
+    ('ZT-maintainer', '/event-pipelines-executions'),
+    ('ZT-maintainer', '/event-pipelines/add'),
+    ('ZT-maintainer', '/event-pipelines/del'),
+    ('ZT-maintainer', '/event-pipelines/execute'),
+    ('ZT-maintainer', '/event-pipelines/export'),
+    ('ZT-maintainer', '/event-pipelines/put'),
+    ('ZT-maintainer', '/help/notification-tpls'),
+    ('ZT-maintainer', '/job-tasks'),
+    ('ZT-maintainer', '/job-tasks/add'),
+    ('ZT-maintainer', '/job-tasks/put'),
+    ('ZT-maintainer', '/job-tpls'),
+    ('ZT-maintainer', '/job-tpls/add'),
+    ('ZT-maintainer', '/job-tpls/del'),
+    ('ZT-maintainer', '/job-tpls/put'),
+    ('ZT-maintainer', '/log/explorer'),
+    ('ZT-maintainer', '/log/index-patterns'),
+    ('ZT-maintainer', '/log/index-patterns/add'),
+    ('ZT-maintainer', '/log/index-patterns/del'),
+    ('ZT-maintainer', '/log/index-patterns/put'),
+    ('ZT-maintainer', '/metric-views/put'),
+    ('ZT-maintainer', '/metric/explorer'),
+    ('ZT-maintainer', '/metrics-built-in'),
+    ('ZT-maintainer', '/nightingale-ai'),
+    ('ZT-maintainer', '/notification-channels'),
+    ('ZT-maintainer', '/notification-channels/add'),
+    ('ZT-maintainer', '/notification-channels/del'),
+    ('ZT-maintainer', '/notification-channels/export'),
+    ('ZT-maintainer', '/notification-channels/put'),
+    ('ZT-maintainer', '/notification-channels/test'),
+    ('ZT-maintainer', '/notification-rules'),
+    ('ZT-maintainer', '/notification-rules/add'),
+    ('ZT-maintainer', '/notification-rules/del'),
+    ('ZT-maintainer', '/notification-rules/put'),
+    ('ZT-maintainer', '/notification-rules/test'),
+    ('ZT-maintainer', '/notification-templates'),
+    ('ZT-maintainer', '/notification-templates/add'),
+    ('ZT-maintainer', '/notification-templates/del'),
+    ('ZT-maintainer', '/notification-templates/put'),
+    ('ZT-maintainer', '/object/explorer'),
+    ('ZT-maintainer', '/ops/cases'),
+    ('ZT-maintainer', '/ops/cases/add'),
+    ('ZT-maintainer', '/ops/cases/approve'),
+    ('ZT-maintainer', '/ops/cases/execute'),
+    ('ZT-maintainer', '/ops/cases/policy'),
+    ('ZT-maintainer', '/ops/cases/put'),
+    ('ZT-maintainer', '/ops/knowledge'),
+    ('ZT-maintainer', '/ops/knowledge/add'),
+    ('ZT-maintainer', '/ops/knowledge/export'),
+    ('ZT-maintainer', '/ops/knowledge/import'),
+    ('ZT-maintainer', '/ops/knowledge/publish'),
+    ('ZT-maintainer', '/ops/knowledge/put'),
+    ('ZT-maintainer', '/ops/knowledge/retry'),
+    ('ZT-maintainer', '/ops/knowledge/withdraw'),
+    ('ZT-maintainer', '/public-dashboards'),
+    ('ZT-maintainer', '/recording-rules'),
+    ('ZT-maintainer', '/recording-rules/add'),
+    ('ZT-maintainer', '/recording-rules/del'),
+    ('ZT-maintainer', '/recording-rules/export'),
+    ('ZT-maintainer', '/recording-rules/put'),
+    ('ZT-maintainer', '/remote-access/connections/write'),
+    ('ZT-maintainer', '/remote-access/credentials/write'),
+    ('ZT-maintainer', '/remote-access/execute'),
+    ('ZT-maintainer', '/remote-access/terminal'),
+    ('ZT-maintainer', '/saved-views/put'),
+    ('ZT-maintainer', '/site-data/query'),
+    ('ZT-maintainer', '/targets'),
+    ('ZT-maintainer', '/targets/bind'),
+    ('ZT-maintainer', '/targets/cmdb'),
+    ('ZT-maintainer', '/targets/cmdb/add'),
+    ('ZT-maintainer', '/targets/cmdb/del'),
+    ('ZT-maintainer', '/targets/cmdb/export'),
+    ('ZT-maintainer', '/targets/cmdb/import'),
+    ('ZT-maintainer', '/targets/cmdb/purge'),
+    ('ZT-maintainer', '/targets/cmdb/put'),
+    ('ZT-maintainer', '/targets/cmdb/restore'),
+    ('ZT-maintainer', '/targets/del'),
+    ('ZT-maintainer', '/targets/put'),
+    ('ZT-maintainer', '/targets/racks'),
+    ('ZT-maintainer', '/targets/topology'),
+    ('ZT-maintainer', '/targets/topology/del'),
+    ('ZT-maintainer', '/targets/topology/download'),
+    ('ZT-maintainer', '/targets/topology/manage');
+insert into `role`(name, note) values('员工只读', '员工默认业务查看权限');
+insert into `role_operation`(role_name, operation) values
+    ('员工只读', '/alert-cur-events'),
+    ('员工只读', '/alert-his-events'),
+    ('员工只读', '/alert-mutes'),
+    ('员工只读', '/alert-rules'),
+    ('员工只读', '/alert-subscribes'),
+    ('员工只读', '/archives'),
+    ('员工只读', '/collection/read'),
+    ('员工只读', '/components'),
+    ('员工只读', '/dashboards'),
+    ('员工只读', '/datasources'),
+    ('员工只读', '/embedded-products'),
+    ('员工只读', '/event-pipelines'),
+    ('员工只读', '/event-pipelines-executions'),
+    ('员工只读', '/job-tasks'),
+    ('员工只读', '/job-tpls'),
+    ('员工只读', '/log/explorer'),
+    ('员工只读', '/log/index-patterns'),
+    ('员工只读', '/metric/explorer'),
+    ('员工只读', '/metrics-built-in'),
+    ('员工只读', '/nightingale-ai'),
+    ('员工只读', '/notification-channels'),
+    ('员工只读', '/notification-rules'),
+    ('员工只读', '/notification-templates'),
+    ('员工只读', '/object/explorer'),
+    ('员工只读', '/ops/cases'),
+    ('员工只读', '/ops/knowledge'),
+    ('员工只读', '/public-dashboards'),
+    ('员工只读', '/recording-rules'),
+    ('员工只读', '/site-data/query'),
+    ('员工只读', '/targets'),
+    ('员工只读', '/targets/cmdb'),
+    ('员工只读', '/targets/racks'),
+    ('员工只读', '/targets/topology');
+
 -- Admin is special, who has no concrete operation but can do anything.
 insert into `role_operation`(role_name, operation) values('Guest', '/metric/explorer');
+insert into `role_operation`(role_name, operation) values('Guest', '/site-data/query');
 insert into `role_operation`(role_name, operation) values('Guest', '/object/explorer');
 insert into `role_operation`(role_name, operation) values('Guest', '/log/explorer');
 insert into `role_operation`(role_name, operation) values('Guest', '/trace/explorer');
@@ -87,6 +272,7 @@ insert into `role_operation`(role_name, operation) values('Guest', '/help/versio
 insert into `role_operation`(role_name, operation) values('Guest', '/help/contact');
 
 insert into `role_operation`(role_name, operation) values('Standard', '/metric/explorer');
+insert into `role_operation`(role_name, operation) values('Standard', '/site-data/query');
 insert into `role_operation`(role_name, operation) values('Standard', '/object/explorer');
 insert into `role_operation`(role_name, operation) values('Standard', '/log/explorer');
 insert into `role_operation`(role_name, operation) values('Standard', '/trace/explorer');
@@ -158,7 +344,7 @@ CREATE TABLE `busi_group` (
     `update_by` varchar(64) not null default ''
 );
 
-insert into busi_group(id, name, create_at, create_by, update_at, update_by) values(1, 'Default Busi Group', strftime('%s', 'now'), 'root', strftime('%s', 'now'), 'root');
+insert into busi_group(id, name, create_at, create_by, update_at, update_by) values(1, '默认业务组', strftime('%s', 'now'), 'root', strftime('%s', 'now'), 'root');
 
 CREATE TABLE `busi_group_member` (
     `id` integer primary key autoincrement,
@@ -170,6 +356,7 @@ CREATE INDEX `idx_busi_group_member_busi_group_id` ON `busi_group_member` (`busi
 CREATE INDEX `idx_busi_group_member_user_group_id` ON `busi_group_member` (`user_group_id` asc);
 
 insert into busi_group_member(busi_group_id, user_group_id, perm_flag) values(1, 1, 'rw');
+insert into busi_group_member(busi_group_id, user_group_id, perm_flag) values(1, 2, 'ro');
 
 -- for dashboard new version
 CREATE TABLE `board` (
@@ -2394,13 +2581,19 @@ CREATE TABLE IF NOT EXISTS site_access_projection (
 );
 CREATE TABLE IF NOT EXISTS site_access_user (
   person_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL,
-  local_id INTEGER NOT NULL, group_id INTEGER NOT NULL DEFAULT 0, generated NUMERIC NOT NULL DEFAULT false
+  local_id INTEGER NOT NULL, group_id INTEGER NOT NULL DEFAULT 0, generated NUMERIC NOT NULL DEFAULT false,
+  local_web INTEGER NOT NULL DEFAULT 0, web_preset_pending INTEGER NOT NULL DEFAULT 0,
+  default_team_id BIGINT NOT NULL DEFAULT 0,
+  default_team_suspended INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_site_access_user_local ON site_access_user(local_id);
 CREATE TABLE IF NOT EXISTS site_access_audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, person_id TEXT NOT NULL, site_id TEXT NOT NULL,
   target_id INTEGER NOT NULL, request_id TEXT NOT NULL, "before" TEXT NOT NULL,
-  "after" TEXT NOT NULL, created_at INTEGER NOT NULL
+  "after" TEXT NOT NULL, created_at INTEGER NOT NULL,
+  local_user_id BIGINT NOT NULL DEFAULT 0, grant_id VARCHAR(64) NOT NULL DEFAULT '',
+  grant_version BIGINT NOT NULL DEFAULT 0, operation VARCHAR(191) NOT NULL DEFAULT '',
+  method VARCHAR(8) NOT NULL DEFAULT '', resource VARCHAR(255) NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS site_access_event (
   "key" VARCHAR(64) PRIMARY KEY, alert_id INTEGER NOT NULL, rule_id INTEGER NOT NULL,

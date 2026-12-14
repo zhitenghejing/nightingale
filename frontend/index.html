@@ -55,6 +55,17 @@
       .preloader a {
         color: #d6c7ff;
       }
+      .preloader[data-login-theme='light'] {
+        background: #fcfcfd;
+        color: #10131d;
+      }
+      .preloader[data-login-theme='light'] a {
+        color: #6844b7;
+      }
+      .preloader[data-login-theme='dark'] {
+        background: #0c0d12;
+        color: #f8f9fc;
+      }
       .preloader a:focus-visible {
         outline: 2px solid currentColor;
         outline-offset: 3px;
@@ -63,6 +74,7 @@
       .preloader [data-copy] {
         display: none;
       }
+      .preloader[data-state='verifying'] [data-phase='loading'],
       .preloader[data-state='loading'] [data-phase='loading'],
       .preloader[data-state='slow'] [data-phase='slow'],
       .preloader[data-state='failed'] [data-phase='failed'] {

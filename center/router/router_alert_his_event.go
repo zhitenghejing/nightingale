@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -166,6 +167,10 @@ func (rt *Router) alertHisEventsDelete(c *gin.Context) {
 	}
 
 	user := c.MustGet("user").(*models.User)
+	identity, managed := siteaccess.ManagedIdentity(c.Request.Context())
+	if managed && identity.LocalWeb && len(identity.WriteGroups) == 0 {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
 
 	// timestamp 不允许超过当前时间，否则清理期间新触发的事件会绕过下面的活跃告警快照
 	timestamp := f.Timestamp
@@ -190,7 +195,29 @@ func (rt *Router) alertHisEventsDelete(c *gin.Context) {
 		limit := 100
 		var minId int64
 		for {
-			fetched, deleted, maxId, err := models.AlertHisEventBatchDelete(rt.Ctx, timestamp, f.Severities, minId, limit, activeIds)
+			var fetched int
+			var deleted, maxId int64
+			var err error
+			if managed && identity.LocalWeb {
+				current, refreshErr := identity.Refresh(rt.Ctx.Ctx)
+				if refreshErr != nil {
+					return
+				}
+				actor, loadErr := models.UserGetById(rt.Ctx, current.UserID)
+				if loadErr != nil || actor == nil {
+					return
+				}
+				allowed, checkErr := actor.CheckPerm(rt.Ctx, "/alert-his-events/del")
+				if checkErr != nil || !allowed {
+					return
+				}
+				groups := slices.DeleteFunc(slices.Clone(current.WriteGroups), func(id int64) bool {
+					return !slices.Contains(identity.WriteGroups, id)
+				})
+				fetched, deleted, maxId, err = models.AlertHisEventBatchDeleteInGroups(rt.Ctx, timestamp, f.Severities, minId, limit, activeIds, groups)
+			} else {
+				fetched, deleted, maxId, err = models.AlertHisEventBatchDelete(rt.Ctx, timestamp, f.Severities, minId, limit, activeIds)
+			}
 			if err != nil {
 				logger.Errorf("Failed to delete alert history events: operator=%s, timestamp=%d, severities=%v, error=%v",
 					user.Username, timestamp, f.Severities, err)
@@ -228,8 +255,12 @@ func (rt *Router) alertHisEventGet(c *gin.Context) {
 		ginx.Bomb(404, "No such alert event")
 	}
 
-	hasPermission := HasPermission(rt.Ctx, c, "event", fmt.Sprintf("%d", eid), rt.Center.AnonymousAccess.AlertDetail)
-	if !hasPermission {
+	if managedWeb(c) {
+		rt.auth()(c)
+		rt.user()(c)
+		rt.perm("/alert-his-events")(c)
+		rt.bgroCheck(c, event.GroupId)
+	} else if !HasPermission(rt.Ctx, c, "event", fmt.Sprintf("%d", eid), rt.Center.AnonymousAccess.AlertDetail) {
 		rt.auth()(c)
 		rt.user()(c)
 		rt.bgroCheck(c, event.GroupId)
@@ -258,6 +289,18 @@ func GetBusinessGroupIds(c *gin.Context, ctx *ctx.Context, onlySelfGroupView boo
 		}
 
 		return bgids, nil
+	}
+
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
+		if bgid > 0 {
+			checkManagedWebGroup(c, bgid)
+			return []int64{bgid}, nil
+		}
+		if len(identity.Groups) == 0 {
+			// A nonempty impossible scope avoids the models' unrestricted-query default.
+			return []int64{-1}, nil
+		}
+		return identity.Groups, nil
 	}
 
 	user := c.MustGet("user").(*models.User)

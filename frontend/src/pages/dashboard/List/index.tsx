@@ -17,6 +17,7 @@
 /**
  * 仪表盘列表页面
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext } from 'react';
 import { Link, useHistory } from 'react-router-dom';
 import { Button, Modal, Space, message, Tooltip } from 'antd';
@@ -67,8 +68,10 @@ const getDefaultPublicSelectGids = (localKey: string) => {
 };
 
 export default function index() {
+  const can = useCanOperate();
   const { t } = useTranslation('dashboard');
-  const { businessGroup, perms } = useContext(CommonStateContext);
+  const { businessGroup, perms, profile } = useContext(CommonStateContext);
+  const canConfigurePublication = profile?.person_type !== 'employee' && profile?.person_type !== 'engineer' && can('/dashboards/put') && can('/dashboards/share');
   const history = useHistory();
   const location = useLocation();
   const queryParams = queryString.parse(location.search);
@@ -133,7 +136,7 @@ export default function index() {
   }, []);
 
   // 仅在选中具体叶子业务组（有 id，且非「全部」-1 /「未归组」-2）时，才允许在组内新建 / 导入大盘
-  const canManageInGroup = !!(businessGroup.isLeaf && businessGroup.id && gids && gids !== '-1' && gids !== '-2');
+  const canManageInGroup = can('/dashboards/add') && !!(businessGroup.isLeaf && businessGroup.id && gids && gids !== '-1' && gids !== '-2');
 
   return (
     <PageLayout title={t('title')} icon={<FundViewOutlined />} doc='https://flashcat.cloud/docs/content/flashcat-monitor/nightingale-v9/quickstart/dashboard/'>
@@ -242,7 +245,9 @@ export default function index() {
                   render: (val: number, record: DashboardType) => {
                     let content: React.ReactNode = null;
                     if (val === 1 && record.public_cate !== undefined) {
-                      if (record.public_cate === 0) {
+                      if (record.public_cate === 0 && profile?.managed_site) {
+                        content = t('public.unpublic');
+                      } else if (record.public_cate === 0) {
                         content = (
                           <Tooltip
                             overlayClassName='ant-tooltip-with-link'
@@ -293,24 +298,26 @@ export default function index() {
                     return (
                       <Space>
                         {content}
-                        {gids !== '-1' && (
-                          <EditOutlined
-                            onClick={() => {
-                              PublicForm({
-                                busiGroups,
-                                boardId: record.id,
-                                initialValues: {
-                                  public: val,
-                                  public_cate: record.public_cate,
-                                  bgids: record.bgids,
-                                },
-                                onOk: () => {
-                                  setRefreshKey(_.uniqueId('refreshKey_'));
-                                },
-                              });
-                            }}
-                          />
-                        )}
+                        {gids !== '-1' &&
+                          (canConfigurePublication ? (
+                            <EditOutlined
+                              onClick={() => {
+                                PublicForm({
+                                  busiGroups,
+                                  boardId: record.id,
+                                  managedSite: profile?.managed_site,
+                                  initialValues: {
+                                    public: val,
+                                    public_cate: record.public_cate,
+                                    bgids: record.bgids,
+                                  },
+                                  onOk: () => {
+                                    setRefreshKey(_.uniqueId('refreshKey_'));
+                                  },
+                                });
+                              }}
+                            />
+                          ) : null)}
                       </Space>
                     );
                   },
@@ -325,6 +332,7 @@ export default function index() {
               inline: _.compact([
                 gids !== '-1'
                   ? {
+                      visible: can('/dashboards/put'),
                       key: 'edit',
                       icon: 'edit',
                       text: t('common:btn.edit'),
@@ -342,6 +350,7 @@ export default function index() {
                   : undefined,
                 gids && gids !== '-1'
                   ? {
+                      visible: can('/dashboards/add'),
                       key: 'clone',
                       icon: 'copy',
                       text: t('common:btn.clone'),
@@ -359,6 +368,7 @@ export default function index() {
                     }
                   : undefined,
                 {
+                  visible: can('/dashboards/export'),
                   key: 'export',
                   icon: 'open',
                   text: t('common:btn.export'),
@@ -371,6 +381,7 @@ export default function index() {
                 },
                 gids !== '-1'
                   ? {
+                      visible: can('/dashboards/del'),
                       key: 'delete',
                       icon: 'delete',
                       text: t('common:btn.delete'),
@@ -438,9 +449,9 @@ export default function index() {
                         >
                           {t('empty_guide.from_template')}
                         </a>
-                      ) : (
+                      ) : can('/dashboards/add') && can('/components') ? (
                         <Link to='/components'>{t('empty_guide.from_template')}</Link>
-                      )}
+                      ) : null}
                     </>
                   }
                 />

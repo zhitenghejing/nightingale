@@ -13,6 +13,7 @@ const locales: Record<string, { user: Record<string, string> }> = resources.user
 describe('defaultColumnsConfigs', () => {
   it('lists the account source column so it can be rendered and toggled', () => {
     expect(columnNames).toContain('belong');
+    expect(columnNames).toContain('person_type');
   });
 
   it('has no duplicate column names', () => {

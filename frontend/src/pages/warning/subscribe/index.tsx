@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext } from 'react';
 import { Button } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
@@ -22,6 +23,7 @@ import { DOC_URL } from './constants';
 const N9E_GIDS_LOCALKEY = 'n9e_subscribes_gids';
 
 export default function List() {
+  const can = useCanOperate();
   const { t } = useTranslation('alertSubscribes');
   const history = useHistory();
   const { businessGroup } = useContext(CommonStateContext);
@@ -64,21 +66,23 @@ export default function List() {
         >
           <ListNG
             hideBusinessGroupColumn={businessGroup.isLeaf && gids !== '-2'}
-            canCreate={businessGroup.isLeaf && gids !== '-2'}
+            canCreate={can('/alert-subscribes/add') && businessGroup.isLeaf && gids !== '-2'}
             gids={gids}
             groupSwitchCount={groupSwitchCount}
             headerExtra={
               businessGroup.isLeaf && gids !== '-2' ? (
                 <div>
-                  <Button
-                    type='primary'
-                    className='add'
-                    onClick={() => {
-                      history.push('/alert-subscribes/add');
-                    }}
-                  >
-                    {t('common:btn.add')}
-                  </Button>
+                  {can('/alert-subscribes/add') && (
+                    <Button
+                      type='primary'
+                      className='add'
+                      onClick={() => {
+                        history.push('/alert-subscribes/add');
+                      }}
+                    >
+                      {t('common:btn.add')}
+                    </Button>
+                  )}
                 </div>
               ) : null
             }

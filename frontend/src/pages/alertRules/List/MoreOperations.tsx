@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState } from 'react';
 import _ from 'lodash';
 import moment from 'moment';
@@ -67,6 +68,7 @@ const ignoreFields = [
 ];
 
 export default function MoreOperations(props: MoreOperationsProps) {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
   const { bgid, isLeaf, selectRowKeys, selectedRows, getAlertRules, clearSelection } = props;
   const [isModalVisible, setisModalVisible] = useState<boolean>(false);
@@ -77,47 +79,111 @@ export default function MoreOperations(props: MoreOperationsProps) {
       <Dropdown
         overlay={
           <ul className='ant-dropdown-menu'>
-            <li
-              className='ant-dropdown-menu-item'
-              onClick={() => {
-                if (selectedRows.length) {
-                  const exportData = selectedRows.map((item) => {
-                    return _.omit(item, ignoreFields);
-                  });
-                  Export({
-                    data: JSON.stringify(exportData, null, 2),
-                  });
-                } else {
-                  message.warning(t('batch.not_select'));
-                }
-              }}
-            >
-              <span>{t('batch.export.title')}</span>
-            </li>
-            {isLeaf && (
+            {can('/alert-rules/export') && (
               <li
                 className='ant-dropdown-menu-item'
                 onClick={() => {
-                  if (selectRowKeys.length) {
-                    Modal.confirm({
-                      title: t('batch.delete_confirm'),
-                      onOk: () => {
-                        deleteStrategy(selectRowKeys as number[], bgid!).then(() => {
-                          message.success(t('batch.delete_success'));
-                          clearSelection?.();
-                          getAlertRules();
-                        });
-                      },
+                  if (selectedRows.length) {
+                    const exportData = selectedRows.map((item) => {
+                      return _.omit(item, ignoreFields);
+                    });
+                    Export({
+                      data: JSON.stringify(exportData, null, 2),
                     });
                   } else {
                     message.warning(t('batch.not_select'));
                   }
                 }}
               >
-                <span>{t('batch.delete')}</span>
+                <span>{t('batch.export.title')}</span>
               </li>
             )}
-            {isLeaf && (
+            {isLeaf &&
+              (can('/alert-rules/del') ? (
+                <li
+                  className='ant-dropdown-menu-item'
+                  onClick={() => {
+                    if (selectRowKeys.length) {
+                      Modal.confirm({
+                        title: t('batch.delete_confirm'),
+                        onOk: () => {
+                          deleteStrategy(selectRowKeys as number[], bgid!).then(() => {
+                            message.success(t('batch.delete_success'));
+                            clearSelection?.();
+                            getAlertRules();
+                          });
+                        },
+                      });
+                    } else {
+                      message.warning(t('batch.not_select'));
+                    }
+                  }}
+                >
+                  <span>{t('batch.delete')}</span>
+                </li>
+              ) : null)}
+            {isLeaf &&
+              (can('/alert-rules/put') ? (
+                <li
+                  className='ant-dropdown-menu-item'
+                  onClick={() => {
+                    if (selectRowKeys.length == 0) {
+                      message.warning(t('batch.not_select'));
+                      return;
+                    }
+                    setisModalVisible(true);
+                  }}
+                >
+                  <span>{t('batch.update.title')}</span>
+                </li>
+              ) : null)}
+            {isLeaf &&
+              (can('/alert-rules/add') ? (
+                <li
+                  className='ant-dropdown-menu-item'
+                  onClick={() => {
+                    if (selectRowKeys.length == 0) {
+                      message.warning(t('batch.not_select'));
+                      return;
+                    }
+                    CloneToBgids({
+                      ids: selectRowKeys,
+                      busiGroups,
+                      onOk: () => {
+                        clearSelection?.();
+                        getAlertRules();
+                      },
+                    });
+                  }}
+                >
+                  <span>{t('batch.clone_to_bgids.title')}</span>
+                </li>
+              ) : null)}
+            {isPlus &&
+              isLeaf &&
+              (can('/alert-rules/add') ? (
+                <li
+                  className='ant-dropdown-menu-item'
+                  onClick={() => {
+                    if (selectRowKeys.length == 0) {
+                      message.warning(t('batch.not_select'));
+                      return;
+                    }
+                    CloneToHosts({
+                      gid: bgid!,
+                      ids: selectRowKeys,
+                      busiGroups,
+                      onOk: () => {
+                        clearSelection?.();
+                        getAlertRules();
+                      },
+                    });
+                  }}
+                >
+                  <span>{t('batch.cloneToHosts.title')}</span>
+                </li>
+              ) : null)}
+            {can('/alert-rules/export') && (
               <li
                 className='ant-dropdown-menu-item'
                 onClick={() => {
@@ -125,73 +191,18 @@ export default function MoreOperations(props: MoreOperationsProps) {
                     message.warning(t('batch.not_select'));
                     return;
                   }
-                  setisModalVisible(true);
-                }}
-              >
-                <span>{t('batch.update.title')}</span>
-              </li>
-            )}
-            {isLeaf && (
-              <li
-                className='ant-dropdown-menu-item'
-                onClick={() => {
-                  if (selectRowKeys.length == 0) {
-                    message.warning(t('batch.not_select'));
-                    return;
-                  }
-                  CloneToBgids({
-                    ids: selectRowKeys,
-                    busiGroups,
-                    onOk: () => {
-                      clearSelection?.();
-                      getAlertRules();
-                    },
+                  json2csv(selectedRows, (err, csv) => {
+                    if (err) {
+                      message.error(t('export_failed'));
+                    } else {
+                      downloadFile(csv, `alert_rules_${moment().format('YYYY-MM-DD_HH-mm-ss')}.csv`);
+                    }
                   });
                 }}
               >
-                <span>{t('batch.clone_to_bgids.title')}</span>
+                <span>{t('batch.export_to_csv')}</span>
               </li>
             )}
-            {isPlus && isLeaf && (
-              <li
-                className='ant-dropdown-menu-item'
-                onClick={() => {
-                  if (selectRowKeys.length == 0) {
-                    message.warning(t('batch.not_select'));
-                    return;
-                  }
-                  CloneToHosts({
-                    gid: bgid!,
-                    ids: selectRowKeys,
-                    busiGroups,
-                    onOk: () => {
-                      clearSelection?.();
-                      getAlertRules();
-                    },
-                  });
-                }}
-              >
-                <span>{t('batch.cloneToHosts.title')}</span>
-              </li>
-            )}
-            <li
-              className='ant-dropdown-menu-item'
-              onClick={() => {
-                if (selectRowKeys.length == 0) {
-                  message.warning(t('batch.not_select'));
-                  return;
-                }
-                json2csv(selectedRows, (err, csv) => {
-                  if (err) {
-                    message.error(t('export_failed'));
-                  } else {
-                    downloadFile(csv, `alert_rules_${moment().format('YYYY-MM-DD_HH-mm-ss')}.csv`);
-                  }
-                });
-              }}
-            >
-              <span>{t('batch.export_to_csv')}</span>
-            </li>
           </ul>
         }
         trigger={['click']}

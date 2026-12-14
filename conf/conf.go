@@ -67,6 +67,11 @@ func InitCenterConfig(configDir, cryptoKey string) (*ConfigType, error) {
 
 func initConfig(configDir, cryptoKey string, isCenter bool) (*ConfigType, error) {
 	var config = new(ConfigType)
+	// Apply defaults before decoding so an explicit false survives an upgrade.
+	if isCenter {
+		config.Center.SiteAccess.Enable = true
+		config.Center.SiteAccess.LANBrandedLogin = true
+	}
 
 	if err := cfg.LoadConfigByDir(configDir, config); err != nil {
 		return nil, fmt.Errorf("failed to load configs of directory: %s error: %s", configDir, err)

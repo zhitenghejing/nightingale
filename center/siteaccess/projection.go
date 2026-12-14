@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/models"
@@ -26,6 +28,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/ccfos/nightingale/v6/storage"
 	"github.com/toolkits/pkg/logger"
+	"github.com/toolkits/pkg/str"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -39,6 +42,7 @@ const (
 	opAlerts          = "/alert-cur-events"
 	opTargets         = "/targets"
 	opNote            = "/targets/put"
+	localWebScope     = "site-local"
 )
 
 var (
@@ -54,6 +58,7 @@ type Person struct {
 	Issuer         string `json:"issuer"`
 	Subject        string `json:"subject"`
 	Name           string `json:"name"`
+	Username       string `json:"username,omitempty"`
 	Kind           string `json:"kind"`
 	Active         bool   `json:"active"`
 	LocalUsername  string `json:"localUsername,omitempty"`
@@ -68,7 +73,14 @@ type Grant struct {
 	StartsAt time.Time `json:"startsAt"`
 	EndsAt   time.Time `json:"endsAt"`
 	GroupIDs []int64   `json:"groupIds"`
+	WebScope string    `json:"webScope,omitempty"`
 	Active   bool      `json:"active"`
+}
+
+func (g Grant) localWeb() bool { return g.Channel == "web" && g.WebScope == localWebScope }
+
+func (g Grant) validScope() bool {
+	return (g.WebScope == "" && len(g.GroupIDs) > 0) || (g.localWeb() && len(g.GroupIDs) == 0)
 }
 
 type Snapshot struct {
@@ -87,6 +99,7 @@ type acknowledgment struct {
 	ReadyGrantIDs             []string `json:"readyGrantIds"`
 	FailedPersonIDs           []string `json:"failedPersonIds"`
 	EmployeeSessionRevocation bool     `json:"employeeSessionRevocation"`
+	LocalWebScope             bool     `json:"localWebScope"`
 }
 
 type Service struct {
@@ -175,15 +188,19 @@ func New(cfg Config, db *gorm.DB, cache storage.Redis) (*Service, error) {
 		return http.ErrUseLastResponse
 	}}
 	identity, err := oidcx.New(oidcx.Config{
-		Enable:       true,
-		SsoAddr:      cfg.Issuer,
-		ClientId:     cfg.ClientID,
-		ClientSecret: strings.TrimSpace(string(secret)),
-		RedirectURL:  cfg.RemoteOrigin + prefix + "/callback",
-		Scopes:       []string{"openid"},
+		Enable:         true,
+		SsoAddr:        cfg.Issuer,
+		BackchannelURL: cfg.OIDCBackchannelURL,
+		ClientId:       cfg.ClientID,
+		ClientSecret:   strings.TrimSpace(string(secret)),
+		RedirectURL:    cfg.RemoteOrigin + prefix + "/callback",
+		Scopes:         []string{"openid"},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("initialize site OIDC: %w", err)
+		if identity == nil || !identity.DiscoveryPending() {
+			return nil, fmt.Errorf("initialize site OIDC: %w", err)
+		}
+		logger.Warningf("remote site OIDC discovery pending, will retry during synchronization: %v", err)
 	}
 	return &Service{cfg: cfg, db: db, cache: cache, client: client, oidc: identity, keys: keys}, nil
 }
@@ -208,7 +225,18 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
+func (s *Service) webDiscoveryPending() bool {
+	return s.oidc != nil && s.oidc.DiscoveryPending()
+}
+
 func (s *Service) sync(ctx context.Context) error {
+	// Keep the mTLS roster and independent channels alive during an IdP
+	// outage. The remote Web channel remains unavailable until discovery.
+	if s.webDiscoveryPending() {
+		if err := s.oidc.RetryDiscovery(); err != nil {
+			logger.Warningf("remote site OIDC discovery pending: %v", err)
+		}
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.cfg.ControlOrigin+"/api/site-control/agent/snapshot", nil)
 	if err != nil {
 		return err
@@ -257,7 +285,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 	if snapshot.SiteID != s.cfg.SiteID || snapshot.TenantID != s.cfg.TenantID {
 		return acknowledgment{}, errors.New("site snapshot identity mismatch")
 	}
-	ack := acknowledgment{Version: snapshot.Version, Healthy: true, EmployeeSessionRevocation: true, GroupIDs: []int64{}, ReadyGrantIDs: []string{}, FailedPersonIDs: []string{}}
+	ack := acknowledgment{Version: snapshot.Version, Healthy: true, EmployeeSessionRevocation: true, LocalWebScope: true, GroupIDs: []int64{}, ReadyGrantIDs: []string{}, FailedPersonIDs: []string{}}
 	snapshot.People = slices.Clone(snapshot.People)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var prior models.SiteAccessProjection
@@ -291,6 +319,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			}
 		}
 		activeGrants := make(map[string]map[string]Grant)
+		legacy := false
 		for _, grant := range snapshot.Grants {
 			if !grant.Active || !now.Before(grant.EndsAt) {
 				continue
@@ -299,6 +328,10 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				(grant.Channel != "web" && grant.Channel != "mobile" && grant.Channel != "notify") {
 				return errors.New("invalid active grant in site snapshot")
 			}
+			if !grant.validScope() {
+				continue
+			}
+			legacy = legacy || !grant.localWeb()
 			if activeGrants[grant.PersonID] == nil {
 				activeGrants[grant.PersonID] = make(map[string]Grant)
 			}
@@ -307,7 +340,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			}
 			activeGrants[grant.PersonID][grant.Channel] = grant
 		}
-		if len(activeGrants) > 0 {
+		if legacy {
 			if err := ensureRole(tx); err != nil {
 				return err
 			}
@@ -340,6 +373,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				}
 			}
 			grants := activeGrants[person.ID]
+			localWeb := person.Kind == "engineer" && grants["web"].localWeb()
 			if person.Kind == "engineer" && len(grants) == 0 {
 				continue
 			}
@@ -356,7 +390,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				}
 			} else {
 				var err error
-				link, err = s.ensureUser(tx, person, now)
+				link, err = s.ensureUser(tx, person, now, grants)
 				if errors.Is(err, errProtectedLocal) || errors.Is(err, errIdentityMapping) {
 					rejectMapping(index, person.ID)
 					logger.Warningf("skip managed local mapping for person %q: %v", person.ID, err)
@@ -366,13 +400,21 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 					return err
 				}
 			}
-			if link.Issuer != person.Issuer || link.Subject != person.Subject || (person.Kind == "engineer") != (link.GroupID > 0) {
+			if link.Issuer != person.Issuer || link.Subject != person.Subject || (person.Kind == "engineer") != link.IsEngineer() {
 				rejectMapping(index, person.ID)
 				continue
 			}
-			if person.Kind == "engineer" {
+			if link.DefaultTeamID > 0 {
+				if err := syncDefaultTeam(tx, &link, localWeb); err != nil {
+					return err
+				}
+			}
+			if link.GroupID > 0 {
 				desired := make(map[int64]string)
 				for channel, grant := range grants {
+					if grant.localWeb() {
+						continue
+					}
 					for _, id := range grant.GroupIDs {
 						if _, exists := groups[id]; !exists {
 							continue
@@ -401,7 +443,10 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				continue
 			}
 			for _, grant := range grants {
-				ready, err := grantReady(ctx, tx, user, grant, groups)
+				if grant.Channel == "web" && (person.Kind != "engineer" || s.webDiscoveryPending()) {
+					continue
+				}
+				ready, err := grantReady(ctx, tx, user, link, grant, groups)
 				if err != nil {
 					return err
 				}
@@ -425,6 +470,19 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				return err
 			}
 		}
+		var defaultMembers []models.SiteAccessUser
+		if err := tx.Where("default_team_id > 0 AND default_team_suspended = ?", false).Find(&defaultMembers).Error; err != nil {
+			return err
+		}
+		for _, link := range defaultMembers {
+			personActive := slices.ContainsFunc(snapshot.People, func(person Person) bool { return person.ID == link.PersonID && person.Active })
+			if personActive && activeGrants[link.PersonID]["web"].localWeb() {
+				continue
+			}
+			if err := syncDefaultTeam(tx, &link, false); err != nil {
+				return err
+			}
+		}
 		slices.Sort(ack.ReadyGrantIDs)
 		slices.Sort(ack.FailedPersonIDs)
 		payload, err := json.Marshal(snapshot)
@@ -437,8 +495,11 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 	return ack, err
 }
 
-func grantReady(ctx context.Context, tx *gorm.DB, user *models.User, grant Grant, known map[int64]struct{}) (bool, error) {
-	auth := access{grant: grant, user: user}
+func grantReady(ctx context.Context, tx *gorm.DB, user *models.User, link models.SiteAccessUser, grant Grant, known map[int64]struct{}) (bool, error) {
+	auth := access{grant: grant, user: user, link: link}
+	if grant.localWeb() {
+		return link.LocalWeb, nil
+	}
 	if grant.Channel == "web" {
 		// The grant fixes which business groups may be maintained. Native local
 		// roles independently determine the menus and operations for this user.
@@ -500,11 +561,14 @@ func ensureRole(tx *gorm.DB) error {
 	return nil
 }
 
-func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time) (models.SiteAccessUser, error) {
+func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants map[string]Grant) (models.SiteAccessUser, error) {
+	web, hasWeb := grants["web"]
+	localWeb := person.Kind == "engineer" && web.localWeb()
+	needsTeam := len(grants) > 0 && (!localWeb || len(grants) > 1)
 	var link models.SiteAccessUser
 	err := tx.First(&link, "person_id = ?", person.ID).Error
 	if err == nil {
-		if link.Issuer != person.Issuer || link.Subject != person.Subject || (person.Kind == "engineer") != (link.GroupID > 0) {
+		if link.Issuer != person.Issuer || link.Subject != person.Subject || (person.Kind == "engineer") != link.IsEngineer() {
 			return link, errIdentityMapping
 		}
 		if !link.Generated {
@@ -521,6 +585,44 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time) (models.
 			if protectedLocal(&user, s.cfg.LANEmergencyUsers) {
 				return link, errProtectedLocal
 			}
+		}
+		if hasWeb && link.WebPresetPending {
+			if localWeb {
+				if err := applyFirstWebPreset(tx, &link); err != nil {
+					if errors.Is(err, errIdentityMapping) {
+						// Keep independent machine grants working while the local
+						// preset is missing. Web stays unconfirmed until repaired.
+						return link, nil
+					}
+					return link, err
+				}
+			}
+			link.WebPresetPending = false
+			if err := tx.Model(&link).Update("web_preset_pending", false).Error; err != nil {
+				return link, err
+			}
+		}
+		if localWeb && link.Generated && utf8.RuneCountInString(person.Name) <= 64 && !str.Dangerous(person.Name) {
+			if err := tx.Model(&models.User{}).Where("id = ? AND nickname <> ?", link.LocalID, person.Name).Update("nickname", person.Name).Error; err != nil {
+				return link, err
+			}
+		}
+		if localWeb && !link.LocalWeb {
+			// An explicit conversion preserves the account, roles and local teams.
+			// The old per-person projection must stop contributing native ACLs.
+			if err := tx.Where("group_id = ? AND user_id = ?", link.GroupID, link.LocalID).Delete(&models.UserGroupMember{}).Error; err != nil {
+				return link, err
+			}
+			link.LocalWeb = true
+			if err := tx.Model(&link).Update("local_web", true).Error; err != nil {
+				return link, err
+			}
+		}
+		if person.Kind == "engineer" && link.GroupID == 0 && needsTeam {
+			if err := createPrivateTeam(tx, &link, now); err != nil {
+				return link, err
+			}
+			return link, tx.Model(&link).Update("group_id", link.GroupID).Error
 		}
 		return link, nil
 	}
@@ -552,35 +654,196 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time) (models.
 			return link, errIdentityMapping
 		}
 	} else {
-		local := digest(person.ID)[:24]
-		if err := tx.Model(&models.User{}).Where("username = ?", "v17_"+local).Count(&bound).Error; err != nil {
+		// A new engineer can receive mobile or notification access first.
+		// Reserve the verified username, but wait for a Web grant to apply its ACL.
+		link.WebPresetPending = person.Kind == "engineer" && !hasWeb && person.Username != ""
+		username := "v17_" + digest(person.ID)[:24]
+		var teamID int64
+		if person.Kind == "employee" {
+			// Only the directory login name is a candidate for new accounts.
+			// LocalUsername was handled above as an explicit legacy binding.
+			if person.Username != "" {
+				username = person.Username
+			}
+			if protectedLocal(&models.User{Username: username}, s.cfg.LANEmergencyUsers) ||
+				strings.HasPrefix(strings.ToLower(username), "zt_") || strings.ContainsFunc(username, unicode.IsSpace) ||
+				utf8.RuneCountInString(username) > 64 || str.Dangerous(username) ||
+				utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
+				return link, errIdentityMapping
+			}
+			var err error
+			teamID, err = employeeTeam(tx)
+			if err != nil {
+				return link, err
+			}
+		} else if localWeb || link.WebPresetPending {
+			if person.Username == "" || strings.ContainsAny(person.Username, " \t\r\n") ||
+				utf8.RuneCountInString(person.Username) > 61 || str.Dangerous(person.Username) ||
+				utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
+				return link, errIdentityMapping
+			}
+			username = "ZT_" + person.Username
+			if localWeb {
+				var err error
+				teamID, err = defaultWebTeam(tx)
+				if err != nil {
+					return link, err
+				}
+			}
+		}
+		if err := tx.Model(&models.User{}).Where("LOWER(username) = ?", strings.ToLower(username)).Count(&bound).Error; err != nil {
 			return link, err
 		}
 		if bound > 0 {
 			return link, errIdentityMapping
 		}
-		user.FullSsoFields(managedOwner, "v17_"+local, person.Name, "", "", []string{})
-		if person.Kind == "engineer" {
+		user.FullSsoFields(models.ManagedOIDCSource, username, person.Name, "", "", []string{})
+		if localWeb {
+			user.Roles = cconf.MaintainerRole
+		} else if person.Kind == "engineer" {
 			user.Roles = managedRole
+		} else {
+			user.Roles = cconf.EmployeeRole
 		}
 		if err := tx.Create(&user).Error; err != nil {
 			return link, err
 		}
 		link.Generated = true
+		link.LocalWeb = localWeb
+		if localWeb {
+			// Only engineering grants suspend/reinstate their tracked membership.
+			link.DefaultTeamID = teamID
+		}
+		if teamID > 0 {
+			if err := tx.Create(&models.UserGroupMember{GroupId: teamID, UserId: user.Id}).Error; err != nil {
+				return link, err
+			}
+		}
 	}
 	link.PersonID, link.LocalID = person.ID, user.Id
 	link.Issuer, link.Subject = person.Issuer, person.Subject
-	if person.Kind == "engineer" {
-		group := models.UserGroup{Name: "v17_" + digest(person.ID)[:24], Note: "V1.7 managed site access", CreateAt: now.Unix(), UpdateAt: now.Unix(), CreateBy: managedOwner, UpdateBy: managedOwner}
-		if err := tx.Create(&group).Error; err != nil {
-			return link, err
-		}
-		link.GroupID = group.Id
-		if err := tx.Create(&models.UserGroupMember{GroupId: group.Id, UserId: user.Id}).Error; err != nil {
+	if person.Kind == "engineer" && needsTeam {
+		if err := createPrivateTeam(tx, &link, now); err != nil {
 			return link, err
 		}
 	}
 	return link, tx.Create(&link).Error
+}
+
+// A legacy mapping never has WebPresetPending. An administrator's edits to a
+// new account also take precedence over the first Web assignment.
+func applyFirstWebPreset(tx *gorm.DB, link *models.SiteAccessUser) error {
+	var user models.User
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", link.LocalID).Error; err != nil {
+		return err
+	}
+	if !link.Generated || user.IsDisabled() || user.Roles != managedRole {
+		return nil
+	}
+	var memberships []int64
+	if err := tx.Model(&models.UserGroupMember{}).Where("user_id = ?", link.LocalID).Pluck("group_id", &memberships).Error; err != nil {
+		return err
+	}
+	if len(memberships) != 1 || memberships[0] != link.GroupID {
+		return nil
+	}
+	teamID, err := defaultWebTeam(tx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Model(&user).Update("roles", cconf.MaintainerRole).Error; err != nil {
+		return err
+	}
+	if err := tx.Create(&models.UserGroupMember{GroupId: teamID, UserId: link.LocalID}).Error; err != nil {
+		return err
+	}
+	link.DefaultTeamID = teamID
+	return tx.Model(link).Update("default_team_id", teamID).Error
+}
+
+func createPrivateTeam(tx *gorm.DB, link *models.SiteAccessUser, now time.Time) error {
+	group := models.UserGroup{Name: "v17_" + digest(link.PersonID)[:24], Note: "V1.7 managed site access", CreateAt: now.Unix(), UpdateAt: now.Unix(), CreateBy: managedOwner, UpdateBy: managedOwner}
+	if err := tx.Create(&group).Error; err != nil {
+		return err
+	}
+	link.GroupID = group.Id
+	if link.LocalWeb {
+		return nil
+	}
+	return tx.Create(&models.UserGroupMember{GroupId: group.Id, UserId: link.LocalID}).Error
+}
+
+func employeeTeam(tx *gorm.DB) (int64, error) {
+	// A name match alone could give new employees an unrelated team's rights.
+	// Administrators may rename the installed team and adjust its ACL.
+	var ids []int64
+	err := tx.Table("user_group AS team").Joins("JOIN role AS preset ON preset.name = ?", cconf.EmployeeRole).
+		Where("team.create_by = ?", cconf.EmployeeTeamOwner).Limit(2).Pluck("team.id", &ids).Error
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) != 1 || ids[0] <= 0 {
+		return 0, errIdentityMapping
+	}
+	return ids[0], nil
+}
+
+func defaultWebTeam(tx *gorm.DB) (int64, error) {
+	// The installation creates this binding with both seed IDs set to 1.
+	// Do not resolve a shared team by an editable or translated name alone.
+	var teamID int64
+	err := tx.Table("user_group AS team").Select("team.id").
+		Joins("JOIN role AS preset ON preset.name = ?", cconf.MaintainerRole).
+		Joins("JOIN busi_group_member AS acl ON acl.user_group_id = team.id").
+		Joins("JOIN busi_group AS bg ON bg.id = acl.busi_group_id").
+		Where("team.id = ? AND bg.id = ? AND acl.perm_flag = ? AND team.create_by <> ?", 1, 1, "rw", managedOwner).
+		Scan(&teamID).Error
+	if err != nil {
+		return 0, err
+	}
+	if teamID == 0 {
+		return 0, errIdentityMapping
+	}
+	return teamID, nil
+}
+
+func syncDefaultTeam(tx *gorm.DB, link *models.SiteAccessUser, active bool) error {
+	member := models.UserGroupMember{GroupId: link.DefaultTeamID, UserId: link.LocalID}
+	var count int64
+	if err := tx.Model(&member).Where(&member).Count(&count).Error; err != nil {
+		return err
+	}
+	switch {
+	case link.DefaultTeamSuspended && active:
+		if count == 0 {
+			team, err := defaultWebTeam(tx)
+			if errors.Is(err, errIdentityMapping) {
+				// The site's administrator removed the install-time ACL.
+				return tx.Model(link).Update("default_team_id", 0).Error
+			}
+			if err != nil {
+				return err
+			}
+			if team == link.DefaultTeamID {
+				if err := tx.Create(&member).Error; err != nil {
+					return err
+				}
+			}
+		} else {
+			// A site's administrator re-added the member while it was suspended.
+			return tx.Model(link).Update("default_team_id", 0).Error
+		}
+		return tx.Model(link).Update("default_team_suspended", false).Error
+	case !link.DefaultTeamSuspended && count == 0:
+		return tx.Model(link).Update("default_team_id", 0).Error
+	case !link.DefaultTeamSuspended && !active:
+		if err := tx.Where(&member).Delete(&models.UserGroupMember{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(link).Update("default_team_suspended", true).Error
+	default:
+		return nil
+	}
 }
 
 func bindGroups(tx *gorm.DB, team int64, desired map[int64]string) error {
@@ -629,9 +892,14 @@ func (s *Service) loadProjection(db *gorm.DB, now time.Time, lock bool, validFor
 	return snapshot, err
 }
 
-// LocalEmployee checks membership for the managed LAN OIDC login and lazily
-// creates a no-roles user when no approved legacy mapping already exists.
+// LocalEmployee preserves the entry point for callers with roster-only identity.
 func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*models.User, uint64, error) {
+	return s.LoginEmployee(ctx, issuer, subject, "")
+}
+
+// LoginEmployee uses the verified OIDC name only for older rosters that lack
+// a login name. It can never select a pre-existing local identity by name.
+func (s *Service) LoginEmployee(ctx context.Context, issuer, subject, login string) (*models.User, uint64, error) {
 	var user *models.User
 	var sessionVersion uint64
 	now := time.Now()
@@ -644,7 +912,10 @@ func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*m
 			if person.Issuer != issuer || person.Subject != subject || person.Kind != "employee" || !person.Active {
 				continue
 			}
-			link, err := s.ensureUser(tx, person, now)
+			if person.Username == "" {
+				person.Username = login
+			}
+			link, err := s.ensureUser(tx, person, now, nil)
 			if err != nil {
 				return err
 			}
@@ -680,33 +951,38 @@ func randBytes() []byte {
 
 // LANAccess distinguishes online access from the optional read-only grace.
 func (s *Service) LANAccess(ctx context.Context, id int64, managedSession bool, sessionVersion uint64, safeRead bool) (allowed, readOnly bool) {
+	_, allowed, readOnly = s.lanAccess(ctx, id, managedSession, sessionVersion, safeRead)
+	return allowed, readOnly
+}
+
+func (s *Service) lanAccess(ctx context.Context, id int64, managedSession bool, sessionVersion uint64, safeRead bool) (*models.SiteAccessUser, bool, bool) {
 	db := s.db.WithContext(ctx)
 	link, err := managedLocalLink(db, id, s.cfg.LANEmergencyUsers)
 	if err != nil {
-		return false, false
+		return nil, false, false
 	}
 	if link == nil {
-		return !managedSession, false
+		return nil, !managedSession, false
 	}
-	if !managedSession || link.GroupID > 0 {
-		return false, false
+	if !managedSession || link.IsEngineer() {
+		return nil, false, false
 	}
 	now := time.Now()
 	snapshot, err := s.projection(db, now, false)
-	readOnly = err != nil
+	readOnly := err != nil
 	if readOnly && s.cfg.AllowLANReadonlyGrace && safeRead {
 		snapshot, err = s.loadProjection(db, now, false, lanReadonlyWindow)
 	}
 	if err != nil {
-		return false, false
+		return nil, false, false
 	}
 	for _, person := range snapshot.People {
 		if person.ID == link.PersonID && person.Issuer == link.Issuer &&
 			person.Subject == link.Subject && person.Kind == "employee" && person.Active && person.SessionVersion == sessionVersion {
-			return true, readOnly
+			return link, true, readOnly
 		}
 	}
-	return false, false
+	return nil, false, false
 }
 
 func protectedLocal(user *models.User, emergencyUsers []string) bool {
@@ -732,7 +1008,7 @@ func managedLocalLink(db *gorm.DB, id int64, emergencyUsers []string) (*models.S
 		return nil, err
 	}
 	// A conflicting historical mapping must never disable native recovery.
-	if link.GroupID == 0 {
+	if !link.IsEngineer() {
 		var user models.User
 		if err := db.First(&user, "id = ?", id).Error; err != nil {
 			return nil, err

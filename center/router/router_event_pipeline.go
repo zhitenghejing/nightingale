@@ -1,27 +1,131 @@
 package router
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/alert/pipeline/engine"
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/toolkits/pkg/i18n"
 	"github.com/toolkits/pkg/logger"
+	"gorm.io/gorm"
 )
+
+func managedPipelineOwnerAllowed(identity siteaccess.NativeIdentity, pipeline *models.EventPipeline, write bool) bool {
+	if pipeline.GroupId > 0 {
+		groups := identity.Groups
+		if write {
+			groups = identity.WriteGroups
+		}
+		return slices.Contains(groups, pipeline.GroupId)
+	}
+	if write {
+		return managedNotifyRuleOwnersAllowed(pipeline.TeamIds, identity.Teams)
+	}
+	for _, team := range pipeline.TeamIds {
+		if slices.Contains(identity.Teams, team) {
+			return true
+		}
+	}
+	return false
+}
+
+func managedPipelineProcessorAllowed(typ string, config interface{}) bool {
+	switch typ {
+	case "relabel", "event_update", "event_drop", "logic.if", "logic.switch":
+		return true
+	case "ai_summary":
+		// Engineers may use a locally configured model. Inline URLs could make
+		// unreviewed requests from the Nightingale server's network.
+		var configRef struct {
+			ModelID int64 `json:"llm_config_id"`
+		}
+		payload, err := json.Marshal(config)
+		return err == nil && json.Unmarshal(payload, &configRef) == nil && configRef.ModelID > 0
+	default:
+		return false
+	}
+}
+
+func checkManagedPipelineProcessors(c *gin.Context, pipeline *models.EventPipeline) {
+	if !managedWeb(c) {
+		return
+	}
+	for _, processor := range pipeline.ProcessorConfigs {
+		if !managedPipelineProcessorAllowed(processor.Typ, processor.Config) {
+			ginx.Bomb(http.StatusForbidden, "workflow processor requires local administration")
+		}
+	}
+	for _, node := range pipeline.Nodes {
+		if !managedPipelineProcessorAllowed(node.Type, node.Config) {
+			ginx.Bomb(http.StatusForbidden, "workflow processor requires local administration")
+		}
+	}
+}
+
+func (rt *Router) managedPipelineACL(c *gin.Context, pipelineID int64) *models.EventPipeline {
+	pipeline, err := models.GetEventPipeline(rt.Ctx, pipelineID)
+	if err != nil {
+		ginx.Bomb(http.StatusNotFound, "pipeline not found")
+	}
+	rt.checkEventPipelinePermission(c, pipeline)
+	return pipeline
+}
+
+func (rt *Router) scopedPipelineExecutionContext(c *gin.Context, pipelineID int64) *ctx.Context {
+	identity, managed := siteaccess.ManagedIdentity(c.Request.Context())
+	if !managed || !identity.LocalWeb {
+		return rt.Ctx
+	}
+	db := models.DB(rt.Ctx).WithContext(c.Request.Context())
+	var allowedIDs []int64
+	if pipelineID > 0 {
+		rt.managedPipelineACL(c, pipelineID)
+		allowedIDs = []int64{pipelineID}
+	} else {
+		var pipelines []*models.EventPipeline
+		err := db.Select("id", "group_id", "team_ids").Find(&pipelines).Error
+		ginx.Dangerous(err)
+		for _, pipeline := range pipelines {
+			if managedPipelineOwnerAllowed(identity, pipeline, false) {
+				allowedIDs = append(allowedIDs, pipeline.ID)
+			}
+		}
+	}
+	return ctx.NewContext(c.Request.Context(), managedPipelineExecutions(db, allowedIDs, identity.Groups), true)
+}
+
+func managedPipelineExecutions(db *gorm.DB, pipelineIDs, eventGroups []int64) *gorm.DB {
+	current := db.Model(&models.AlertCurEvent{}).Select("id").Where("group_id IN ?", eventGroups)
+	history := db.Model(&models.AlertHisEvent{}).Select("id").Where("group_id IN ?", eventGroups)
+	return db.Where("pipeline_id IN ?", pipelineIDs).
+		Where("(event_id = 0 OR event_id IN (?) OR event_id IN (?))", current, history).
+		Session(&gorm.Session{})
+}
 
 // checkEventPipelinePermission 根据 pipeline 的 group_id 决定鉴权方式
 // group_id > 0: 使用业务组鉴权; group_id = 0: 使用 teamids 鉴权
 func (rt *Router) checkEventPipelinePermission(c *gin.Context, pipeline *models.EventPipeline, permFlag ...string) {
+	write := len(permFlag) > 0 && permFlag[0] == "rw"
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		if !managedPipelineOwnerAllowed(identity, pipeline, write) {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		return
+	}
 	me := c.MustGet("user").(*models.User)
 	if pipeline.GroupId > 0 {
-		if len(permFlag) > 0 && permFlag[0] == "rw" {
+		if write {
 			rt.bgrwCheck(c, pipeline.GroupId)
 		} else {
 			rt.bgroCheck(c, pipeline.GroupId)
@@ -32,6 +136,19 @@ func (rt *Router) checkEventPipelinePermission(c *gin.Context, pipeline *models.
 }
 
 // 获取事件Pipeline列表
+// Workflow nodes can contain inline HTTP headers, input defaults and scripts.
+func (rt *Router) limitPipelineFields(c *gin.Context, pipelines ...*models.EventPipeline) {
+	if rt.canOperate(c, "/event-pipelines/put") {
+		return
+	}
+	for _, p := range pipelines {
+		p.ProcessorConfigs = nil
+		p.Nodes = nil
+		p.Inputs = nil
+		p.Connections = nil
+	}
+}
+
 func (rt *Router) eventPipelinesList(c *gin.Context) {
 	me := c.MustGet("user").(*models.User)
 	groupId := ginx.QueryInt64(c, "group_id", -1)
@@ -44,6 +161,13 @@ func (rt *Router) eventPipelinesList(c *gin.Context) {
 
 	pipelines, err := models.ListEventPipelinesByUseCase(rt.Ctx, groupId, useCase)
 	ginx.Dangerous(err)
+
+	identity, managed := siteaccess.ManagedIdentity(c.Request.Context())
+	if managed && identity.LocalWeb {
+		pipelines = slices.DeleteFunc(pipelines, func(pipeline *models.EventPipeline) bool {
+			return !managedPipelineOwnerAllowed(identity, pipeline, false)
+		})
+	}
 
 	allTids := make([]int64, 0)
 	for _, pipeline := range pipelines {
@@ -59,6 +183,7 @@ func (rt *Router) eventPipelinesList(c *gin.Context) {
 		pipeline.FillWorkflowFields()
 	}
 	models.FillUpdateByNicknames(rt.Ctx, pipelines)
+	rt.limitPipelineFields(c, pipelines...)
 
 	// 统一填充默认值
 	for _, pipeline := range pipelines {
@@ -68,6 +193,11 @@ func (rt *Router) eventPipelinesList(c *gin.Context) {
 		if pipeline.UseCase == "" {
 			pipeline.UseCase = models.UseCaseEventPipeline
 		}
+	}
+
+	if managed && identity.LocalWeb {
+		ginx.NewRender(c).Data(pipelines, nil)
+		return
 	}
 
 	// 业务组场景：使用业务组鉴权，admin 或有权限的用户可见
@@ -126,6 +256,7 @@ func (rt *Router) getEventPipeline(c *gin.Context) {
 		pipeline.UseCase = models.UseCaseEventPipeline
 	}
 
+	rt.limitPipelineFields(c, pipeline)
 	ginx.NewRender(c).Data(pipeline, nil)
 }
 
@@ -147,6 +278,7 @@ func (rt *Router) addEventPipeline(c *gin.Context) {
 	}
 
 	rt.checkEventPipelinePermission(c, &pipeline, "rw")
+	checkManagedPipelineProcessors(c, &pipeline)
 	err = models.CreateEventPipeline(rt.Ctx, &pipeline)
 	ginx.NewRender(c).Data(pipeline.ID, err)
 }
@@ -166,9 +298,10 @@ func (rt *Router) updateEventPipeline(c *gin.Context) {
 	}
 	rt.checkEventPipelinePermission(c, pipeline, "rw")
 
-	if f.GroupId != pipeline.GroupId {
+	if managedWeb(c) || f.GroupId != pipeline.GroupId {
 		rt.checkEventPipelinePermission(c, &f, "rw")
 	}
+	checkManagedPipelineProcessors(c, &f)
 
 	ginx.NewRender(c).Message(pipeline.Update(rt.Ctx, &f))
 }
@@ -256,6 +389,9 @@ func (rt *Router) resolveTryRunEvent(c *gin.Context, eventID int64, mock MockEve
 	if err != nil || hisEvent == nil {
 		ginx.Bomb(http.StatusBadRequest, "event not found")
 	}
+	if managedWeb(c) {
+		rt.bgroCheck(c, hisEvent.GroupId)
+	}
 	return hisEvent.ToCur()
 }
 
@@ -271,6 +407,11 @@ func (rt *Router) tryRunEventPipeline(c *gin.Context) {
 	ginx.BindJSON(c, &f)
 
 	event := rt.resolveTryRunEvent(c, f.EventId, f.MockEventForm)
+	if managedWeb(c) && f.PipelineConfig.ID > 0 {
+		pipeline := rt.managedPipelineACL(c, f.PipelineConfig.ID)
+		rt.checkEventPipelinePermission(c, pipeline, "rw")
+	}
+	checkManagedPipelineProcessors(c, &f.PipelineConfig)
 
 	lang := c.GetHeader("X-Language")
 	me := c.MustGet("user").(*models.User)
@@ -314,6 +455,9 @@ func (rt *Router) tryRunEventProcessor(c *gin.Context) {
 
 	event := rt.resolveTryRunEvent(c, f.EventId, f.MockEventForm)
 
+	if managedWeb(c) && !managedPipelineProcessorAllowed(f.ProcessorConfig.Typ, f.ProcessorConfig.Config) {
+		ginx.Bomb(http.StatusForbidden, "workflow processor requires local administration")
+	}
 	processor, err := models.GetProcessorByType(f.ProcessorConfig.Typ, f.ProcessorConfig.Config)
 	if err != nil {
 		ginx.Bomb(200, "get processor err: %+v", err)
@@ -345,11 +489,7 @@ func (rt *Router) tryRunEventProcessorByNotifyRule(c *gin.Context) {
 	}
 	ginx.BindJSON(c, &f)
 
-	hisEvent, err := models.AlertHisEventGetById(rt.Ctx, f.EventId)
-	if err != nil || hisEvent == nil {
-		ginx.Bomb(http.StatusBadRequest, "event not found")
-	}
-	event := hisEvent.ToCur()
+	event := rt.resolveTryRunEvent(c, f.EventId, MockEventForm{})
 
 	pids := make([]int64, 0)
 	for _, pc := range f.PipelineConfigs {
@@ -363,6 +503,12 @@ func (rt *Router) tryRunEventProcessorByNotifyRule(c *gin.Context) {
 		ginx.Bomb(http.StatusBadRequest, "processors not found")
 	}
 
+	if managedWeb(c) {
+		for _, pipeline := range pipelines {
+			rt.checkEventPipelinePermission(c, pipeline, "rw")
+			checkManagedPipelineProcessors(c, pipeline)
+		}
+	}
 	wfCtx := &models.WorkflowContext{
 		Event: event,
 		Vars:  make(map[string]interface{}),
@@ -407,7 +553,7 @@ type EventPipelineRequest struct {
 }
 
 // executePipelineTrigger 执行 Pipeline 触发的公共逻辑
-func (rt *Router) executePipelineTrigger(pipeline *models.EventPipeline, req *EventPipelineRequest, triggerBy string) (string, error) {
+func (rt *Router) executePipelineTrigger(pipeline *models.EventPipeline, req *EventPipelineRequest, triggerBy string, authorize func() bool) (string, error) {
 	// 准备事件数据
 	var event *models.AlertCurEvent
 	if req.Event != nil {
@@ -432,6 +578,9 @@ func (rt *Router) executePipelineTrigger(pipeline *models.EventPipeline, req *Ev
 
 	// 异步执行工作流
 	go func() {
+		if authorize != nil && !authorize() {
+			return
+		}
 		workflowEngine := engine.NewWorkflowEngine(rt.Ctx)
 		_, _, err := workflowEngine.Execute(pipeline, event, triggerCtx)
 		if err != nil {
@@ -455,7 +604,7 @@ func (rt *Router) triggerEventPipelineByService(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "pipeline not found: %v", err)
 	}
 
-	executionID, err := rt.executePipelineTrigger(pipeline, &f, f.Username)
+	executionID, err := rt.executePipelineTrigger(pipeline, &f, f.Username, nil)
 	if err != nil {
 		ginx.Bomb(http.StatusBadRequest, "%v", err)
 	}
@@ -464,6 +613,19 @@ func (rt *Router) triggerEventPipelineByService(c *gin.Context) {
 		"execution_id": executionID,
 		"message":      "workflow execution started",
 	}, nil)
+}
+
+func (rt *Router) managedPipelineRequestEvent(c *gin.Context, event *models.AlertCurEvent) *models.AlertCurEvent {
+	if event == nil {
+		return nil
+	}
+	if event.Id > 0 {
+		return rt.resolveTryRunEvent(c, event.Id, MockEventForm{})
+	}
+	if event.GroupId > 0 {
+		rt.bgroCheck(c, event.GroupId)
+	}
+	return event
 }
 
 // triggerEventPipelineByAPI API 触发工作流执行
@@ -481,8 +643,38 @@ func (rt *Router) triggerEventPipelineByAPI(c *gin.Context) {
 	// 检查权限
 	rt.checkEventPipelinePermission(c, pipeline)
 	me := c.MustGet("user").(*models.User)
+	var authorize func() bool
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		rt.checkEventPipelinePermission(c, pipeline, "rw")
+		checkManagedPipelineProcessors(c, pipeline)
+		f.Event = rt.managedPipelineRequestEvent(c, f.Event)
+		requestContext := context.WithoutCancel(c.Request.Context())
+		authorize = func() bool {
+			check, cancel := context.WithTimeout(requestContext, 5*time.Second)
+			defer cancel()
+			current, err := identity.Refresh(check)
+			if err != nil || !managedPipelineOwnerAllowed(current, pipeline, true) {
+				return false
+			}
+			if f.Event != nil && f.Event.GroupId > 0 && !slices.Contains(current.Groups, f.Event.GroupId) {
+				return false
+			}
+			currentCtx := ctx.NewContext(check, models.DB(rt.Ctx).WithContext(check), true)
+			currentPipeline, err := models.GetEventPipeline(currentCtx, pipeline.ID)
+			if err != nil || currentPipeline.UpdateAt != pipeline.UpdateAt ||
+				!managedPipelineOwnerAllowed(current, currentPipeline, true) {
+				return false
+			}
+			user, err := models.UserGetById(currentCtx, current.UserID)
+			if err != nil || user == nil || user.IsDisabled() || user.IsAdmin() {
+				return false
+			}
+			execute, err := user.CheckPerm(currentCtx, "/event-pipelines/execute")
+			return err == nil && execute
+		}
+	}
 
-	executionID, err := rt.executePipelineTrigger(pipeline, &f, me.Username)
+	executionID, err := rt.executePipelineTrigger(pipeline, &f, me.Username, authorize)
 	if err != nil {
 		bombErr(http.StatusBadRequest, err)
 	}
@@ -511,7 +703,7 @@ func (rt *Router) listAllEventPipelineExecutions(c *gin.Context) {
 		offset = 1
 	}
 
-	executions, total, err := models.ListAllEventPipelineExecutions(rt.Ctx, pipelineId, pipelineName, mode, status, stime, etime, limit, (offset-1)*limit)
+	executions, total, err := models.ListAllEventPipelineExecutions(rt.scopedPipelineExecutionContext(c, pipelineId), pipelineId, pipelineName, mode, status, stime, etime, limit, (offset-1)*limit)
 	ginx.Dangerous(err)
 
 	ginx.NewRender(c).Data(gin.H{
@@ -534,7 +726,7 @@ func (rt *Router) listEventPipelineExecutions(c *gin.Context) {
 		offset = 1
 	}
 
-	executions, total, err := models.ListEventPipelineExecutions(rt.Ctx, pipelineID, mode, status, limit, (offset-1)*limit)
+	executions, total, err := models.ListEventPipelineExecutions(rt.scopedPipelineExecutionContext(c, pipelineID), pipelineID, mode, status, limit, (offset-1)*limit)
 	ginx.Dangerous(err)
 
 	ginx.NewRender(c).Data(gin.H{
@@ -546,9 +738,12 @@ func (rt *Router) listEventPipelineExecutions(c *gin.Context) {
 func (rt *Router) getEventPipelineExecution(c *gin.Context) {
 	execID := ginx.UrlParamStr(c, "exec_id")
 
-	detail, err := models.GetEventPipelineExecutionDetail(rt.Ctx, execID)
+	detail, err := models.GetEventPipelineExecutionDetail(rt.scopedPipelineExecutionContext(c, 0), execID)
 	if err != nil {
 		ginx.Bomb(http.StatusNotFound, "execution not found: %v", err)
+	}
+	if managedWeb(c) && detail.ID == "" {
+		ginx.Bomb(http.StatusNotFound, "execution not found")
 	}
 
 	ginx.NewRender(c).Data(detail, nil)
@@ -557,7 +752,7 @@ func (rt *Router) getEventPipelineExecution(c *gin.Context) {
 func (rt *Router) getEventPipelineExecutionStats(c *gin.Context) {
 	pipelineID := ginx.UrlParamInt64(c, "id")
 
-	stats, err := models.GetEventPipelineExecutionStatistics(rt.Ctx, pipelineID)
+	stats, err := models.GetEventPipelineExecutionStatistics(rt.scopedPipelineExecutionContext(c, pipelineID), pipelineID)
 	ginx.Dangerous(err)
 
 	ginx.NewRender(c).Data(stats, nil)
@@ -595,6 +790,11 @@ func (rt *Router) streamEventPipeline(c *gin.Context) {
 
 	rt.checkEventPipelinePermission(c, pipeline)
 	me := c.MustGet("user").(*models.User)
+	if managedWeb(c) {
+		rt.checkEventPipelinePermission(c, pipeline, "rw")
+		checkManagedPipelineProcessors(c, pipeline)
+		f.Event = rt.managedPipelineRequestEvent(c, f.Event)
+	}
 
 	var event *models.AlertCurEvent
 	if f.Event != nil {

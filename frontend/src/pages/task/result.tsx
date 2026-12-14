@@ -29,7 +29,7 @@ const index = (props: any) => {
   const history = useHistory();
   const location = useLocation();
   const { businessGroup } = useContext(CommonStateContext);
-  const curBusiId = businessGroup.id!;
+  const curBusiId = Number(new URLSearchParams(location.search).get('gid')) || businessGroup.id!;
   const { params } = props.match;
   const taskId = params.id;
   const { t } = useTranslation('common');

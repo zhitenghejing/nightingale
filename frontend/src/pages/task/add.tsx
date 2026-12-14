@@ -59,6 +59,7 @@ const Add = (props: any) => {
         message.success(t('msg.create.success'));
         props.history.push({
           pathname: `/job-tasks/${res.dat}/result`,
+          search: `?gid=${groupId.current}`,
         });
       });
     }

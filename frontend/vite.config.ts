@@ -132,7 +132,10 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 650,
       sourcemap: false,
       rollupOptions: {
+        // The Go login chooser needs the shared theme without the React bundle.
+        input: [path.resolve(__dirname, 'index.html'), path.resolve(__dirname, 'src/pages/login/login-choice.css')],
         output: {
+          assetFileNames: (asset) => asset.name === 'login-choice.css' ? 'login-choice.css' : 'assets/[name]-[hash][extname]',
           manualChunks: {
             vendor: chunk1,
             vendor1: chunk2,

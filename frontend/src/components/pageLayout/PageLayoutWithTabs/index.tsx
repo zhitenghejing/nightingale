@@ -27,7 +27,6 @@ import { IS_ENT, IS_PLUS } from '@/utils/constant';
 import { findMenuByPath, getCurrentMenuList } from '@/components/SideMenu/utils';
 import { MenuMatchResult } from '@/components/SideMenu/types';
 import FlashAiButton from '@/components/AiChatNG/FlashAiButton';
-import { managedSiteSession } from '@/utils/managedSite';
 
 import DocLink, { getProductDocumentLink } from './DocLink';
 import PageDocLink, { shouldShowPageDocLink } from './PageDocLink';
@@ -79,7 +78,7 @@ const PageLayout: React.FC<IPageLayoutProps> = ({
   const history = useHistory();
   const location = useLocation();
   const query = querystring.parse(location.search);
-  const { siteInfo } = useContext(CommonStateContext);
+  const { siteInfo, perms, profile } = useContext(CommonStateContext);
   const embed = localStorage.getItem('embed') === '1' && window.self !== window.top;
   const [currentMenu, setCurrentMenu] = useState<MenuMatchResult | null>(null);
   const menuList = getCurrentMenuList();
@@ -158,7 +157,7 @@ const PageLayout: React.FC<IPageLayoutProps> = ({
                         <div className='product-changelog absolute bottom-[2px] left-[7px]'></div>
                       </Button>
                     )}
-                    {!managedSiteSession && <FlashAiButton />}
+                    {(IS_PLUS || profile?.admin || perms?.includes('/nightingale-ai')) && <FlashAiButton />}
                     {rightArea}
                     {!hideUpstreamActions && (IS_ENT || IS_PLUS) && <DocLink link={documentUrl} />}
                     <AdvancedWrap var='VITE_IS_PRO,VITE_IS_ENT'>

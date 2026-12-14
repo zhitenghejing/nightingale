@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useMemo, useRef } from 'react';
 import { Input, Select, Dropdown, Button, Menu, Space, Tag, Spin, Modal, message, Tooltip } from 'antd';
 import { PlusOutlined, SaveOutlined, EditOutlined, DeleteOutlined, ReloadOutlined, SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
@@ -39,6 +40,7 @@ interface Props<FilterValues> {
 const VERSION = '1.0.0';
 
 export default function index<FilterValues>(props: Props<FilterValues>) {
+  const can = useCanOperate();
   const { t } = useTranslation('viewSelect');
   const {
     value: selected,
@@ -165,19 +167,21 @@ export default function index<FilterValues>(props: Props<FilterValues>) {
                 <Spin spinning={loading}>
                   <div className='w-[400px]' ref={selectDropdownContainer}>
                     <div className='p-4'>
-                      <Button
-                        className='w-full'
-                        type='dashed'
-                        icon={<PlusOutlined />}
-                        onClick={() => {
-                          setModalState({
-                            visible: true,
-                            action: 'save_new',
-                          });
-                        }}
-                      >
-                        {t('save_new')}
-                      </Button>
+                      {can('/saved-views/put') && (
+                        <Button
+                          className='w-full'
+                          type='dashed'
+                          icon={<PlusOutlined />}
+                          onClick={() => {
+                            setModalState({
+                              visible: true,
+                              action: 'save_new',
+                            });
+                          }}
+                        >
+                          {t('save_new')}
+                        </Button>
+                      )}
                     </div>
                     <div
                       className='p-4'
@@ -253,61 +257,65 @@ export default function index<FilterValues>(props: Props<FilterValues>) {
                   <div key={item.id} className='group/option'>
                     <div className='flex items-center justify-between gap-2'>
                       <div className='flex-1 min-w-0 flex items-center gap-2 group/icon'>
-                        <span
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (item.is_favorite) {
-                              deleteViewFavorite(item.id).then(() => {
-                                message.success(t('delete_favorite'));
-                                run();
-                              });
-                            } else {
-                              postViewFavorite(item.id).then(() => {
-                                message.success(t('post_favorite'));
-                                run();
-                              });
-                            }
-                          }}
-                        >
-                          {item.is_favorite ? (
-                            <StarFilled className='text-amber-400 group-hover/icon:text-amber-500' />
-                          ) : (
-                            <StarOutlined className='group-hover/icon:text-amber-400' />
-                          )}
-                        </span>
+                        {can('/saved-views/put') && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (item.is_favorite) {
+                                deleteViewFavorite(item.id).then(() => {
+                                  message.success(t('delete_favorite'));
+                                  run();
+                                });
+                              } else {
+                                postViewFavorite(item.id).then(() => {
+                                  message.success(t('post_favorite'));
+                                  run();
+                                });
+                              }
+                            }}
+                          >
+                            {item.is_favorite ? (
+                              <StarFilled className='text-amber-400 group-hover/icon:text-amber-500' />
+                            ) : (
+                              <StarOutlined className='group-hover/icon:text-amber-400' />
+                            )}
+                          </span>
+                        )}
                         <span className='flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap'>{item.name}</span>
                       </div>
                       <Space className='flex-shrink-0'>
                         <Tag className='m-0'>{t(`public_cate_${item.public_cate}`)}</Tag>
-                        <Space className='invisible group-hover/option:visible'>
-                          <EditOutlined
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setModalState({
-                                visible: true,
-                                action: 'edit',
-                                values: item,
-                              });
-                            }}
-                          />
-                          <DeleteOutlined
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              Modal.confirm({
-                                title: t('confirm_delete'),
-                                onOk: () => {
-                                  deleteView(item.id).then(() => {
-                                    message.success(t('common:success.delete'));
-                                    run();
-                                    if (selected === item.id) {
-                                      setSelected(undefined);
-                                    }
-                                  });
-                                },
-                              });
-                            }}
-                          />
-                        </Space>
+                        {can('/saved-views/put') && (
+                          <Space className='invisible group-hover/option:visible'>
+                            <EditOutlined
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setModalState({
+                                  visible: true,
+                                  action: 'edit',
+                                  values: item,
+                                });
+                              }}
+                            />
+                            <DeleteOutlined
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                Modal.confirm({
+                                  title: t('confirm_delete'),
+                                  onOk: () => {
+                                    deleteView(item.id).then(() => {
+                                      message.success(t('common:success.delete'));
+                                      run();
+                                      if (selected === item.id) {
+                                        setSelected(undefined);
+                                      }
+                                    });
+                                  },
+                                });
+                              }}
+                            />
+                          </Space>
+                        )}
                       </Space>
                     </div>
                     {renderOptionExtra(_.omit(filterValues as any, '__version__'))}
@@ -336,122 +344,124 @@ export default function index<FilterValues>(props: Props<FilterValues>) {
             }}
           />
         </div>
-        <Dropdown
-          disabled={disabled}
-          overlay={
-            <Menu
-              items={[
-                {
-                  label: (
-                    <Space>
-                      <PlusOutlined />
-                      <span>{t('save_new')}</span>
-                    </Space>
-                  ),
-                  key: 'save_new',
-                },
-                {
-                  label: (
-                    <Space>
-                      <SaveOutlined />
-                      <span>{t('save')}</span>
-                    </Space>
-                  ),
-                  key: 'save',
-                  disabled: selected === undefined,
-                },
-                {
-                  label: (
-                    <Space>
-                      <EditOutlined />
-                      <span>{t('edit')}</span>
-                    </Space>
-                  ),
-                  key: 'edit',
-                  disabled: selected === undefined,
-                },
-                {
-                  label: (
-                    <Space>
-                      <DeleteOutlined />
-                      <span>{t('delete')}</span>
-                    </Space>
-                  ),
-                  key: 'delete',
-                  disabled: selected === undefined,
-                },
-                {
-                  label: (
-                    <Tooltip title={t('reset_tip')} placement='right'>
+        {can('/saved-views/put') && (
+          <Dropdown
+            disabled={disabled}
+            overlay={
+              <Menu
+                items={[
+                  {
+                    label: (
                       <Space>
-                        <ReloadOutlined />
-                        <span>{t('reset')}</span>
+                        <PlusOutlined />
+                        <span>{t('save_new')}</span>
                       </Space>
-                    </Tooltip>
-                  ),
-                  key: 'reset',
-                  disabled: selected === undefined,
-                },
-              ]}
-              onClick={({ key }) => {
-                if (key === 'save_new') {
-                  setModalState({
-                    visible: true,
-                    action: 'save_new',
-                  });
-                } else if (key === 'save') {
-                  const finded = _.find(views, { id: selected });
-                  if (finded) {
-                    const filterValues = getFilterValues();
-                    updateView(finded.id, {
-                      ...finded,
-                      filter: JSON.stringify(filterValues),
-                    }).then(() => {
-                      message.success(t('common:success.save'));
-                      run();
+                    ),
+                    key: 'save_new',
+                  },
+                  {
+                    label: (
+                      <Space>
+                        <SaveOutlined />
+                        <span>{t('save')}</span>
+                      </Space>
+                    ),
+                    key: 'save',
+                    disabled: selected === undefined,
+                  },
+                  {
+                    label: (
+                      <Space>
+                        <EditOutlined />
+                        <span>{t('edit')}</span>
+                      </Space>
+                    ),
+                    key: 'edit',
+                    disabled: selected === undefined,
+                  },
+                  {
+                    label: (
+                      <Space>
+                        <DeleteOutlined />
+                        <span>{t('delete')}</span>
+                      </Space>
+                    ),
+                    key: 'delete',
+                    disabled: selected === undefined,
+                  },
+                  {
+                    label: (
+                      <Tooltip title={t('reset_tip')} placement='right'>
+                        <Space>
+                          <ReloadOutlined />
+                          <span>{t('reset')}</span>
+                        </Space>
+                      </Tooltip>
+                    ),
+                    key: 'reset',
+                    disabled: selected === undefined,
+                  },
+                ]}
+                onClick={({ key }) => {
+                  if (key === 'save_new') {
+                    setModalState({
+                      visible: true,
+                      action: 'save_new',
                     });
-                  }
-                } else if (key === 'edit') {
-                  const finded = _.find(views, { id: selected });
-                  setModalState({
-                    visible: true,
-                    action: 'edit',
-                    values: finded,
-                  });
-                } else if (key === 'delete') {
-                  Modal.confirm({
-                    title: t('confirm_delete'),
-                    onOk: () => {
-                      if (selected) {
-                        deleteView(selected).then(() => {
-                          message.success(t('common:success.delete'));
-                          run();
-                          setSelected(undefined);
-                        });
-                      }
-                    },
-                  });
-                } else if (key === 'reset') {
-                  if (onSelect) {
-                    let filterValues: FilterValues = {} as FilterValues;
+                  } else if (key === 'save') {
                     const finded = _.find(views, { id: selected });
                     if (finded) {
-                      try {
-                        filterValues = JSON.parse(finded.filter);
-                      } catch (e) {
-                        console.warn('parse filter error', e);
-                      }
+                      const filterValues = getFilterValues();
+                      updateView(finded.id, {
+                        ...finded,
+                        filter: JSON.stringify(filterValues),
+                      }).then(() => {
+                        message.success(t('common:success.save'));
+                        run();
+                      });
                     }
-                    onSelect(filterValues);
+                  } else if (key === 'edit') {
+                    const finded = _.find(views, { id: selected });
+                    setModalState({
+                      visible: true,
+                      action: 'edit',
+                      values: finded,
+                    });
+                  } else if (key === 'delete') {
+                    Modal.confirm({
+                      title: t('confirm_delete'),
+                      onOk: () => {
+                        if (selected) {
+                          deleteView(selected).then(() => {
+                            message.success(t('common:success.delete'));
+                            run();
+                            setSelected(undefined);
+                          });
+                        }
+                      },
+                    });
+                  } else if (key === 'reset') {
+                    if (onSelect) {
+                      let filterValues: FilterValues = {} as FilterValues;
+                      const finded = _.find(views, { id: selected });
+                      if (finded) {
+                        try {
+                          filterValues = JSON.parse(finded.filter);
+                        } catch (e) {
+                          console.warn('parse filter error', e);
+                        }
+                      }
+                      onSelect(filterValues);
+                    }
                   }
-                }
-              }}
-            />
-          }
-          placement='topLeft'
-        >
-          <DropdownTrigger disabled={disabled} filterValues={filterValues} oldFilterValues={oldFilterValues} adjustOldFilterValues={adjustOldFilterValues} />
-        </Dropdown>
+                }}
+              />
+            }
+            placement='topLeft'
+          >
+            <DropdownTrigger disabled={disabled} filterValues={filterValues} oldFilterValues={oldFilterValues} adjustOldFilterValues={adjustOldFilterValues} />
+          </Dropdown>
+        )}
       </Input.Group>
       <FormModal page={page} modalState={modalState} setModalState={setModalState} getFilterValues={getFilterValues} run={run} setSelected={setSelected} />
     </Tooltip>

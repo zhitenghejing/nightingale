@@ -215,11 +215,24 @@ func TestExternalPushDatabaseDialects(t *testing.T) {
 						}()
 					}
 					wg.Wait()
+					// Concurrent scans can reach a reminder while its predecessor
+					// still holds the stream lease. Later ticks scan by updated_at,
+					// not sequence. Every tick must advance at least one delivery.
+					for previous := int32(1); calls.Load() < 9; {
+						sent := calls.Load()
+						if sent <= previous {
+							t.Fatalf("worker made no progress after %d reminders", sent-1)
+						}
+						previous = sent
+						step(t, db)
+					}
+					// A further tick must never resend a completed dispatch.
+					step(t, db)
 					if calls.Load() != 9 {
 						t.Fatalf("eight distinct dispatches produced %d additional requests", calls.Load()-1)
 					}
 					var delivered int64
-					if err := db.Model(&models.ExternalPushTask{}).Where("incident_id = ? AND state = ?", reminders.Event.IncidentID, Accepted).Count(&delivered).Error; err != nil || delivered != 8 {
+					if err := db.Model(&models.ExternalPushTask{}).Where("incident_id = ? AND state = ? AND attempts = 1", reminders.Event.IncidentID, Accepted).Count(&delivered).Error; err != nil || delivered != 8 {
 						t.Fatalf("delivered=%d err=%v", delivered, err)
 					}
 

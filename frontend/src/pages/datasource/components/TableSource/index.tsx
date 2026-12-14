@@ -50,9 +50,8 @@ const TableSource = (props: IPropsType) => {
   const history = useHistory();
   const { nameClick, pluginList, debouncedSearchValue, onAdd, onImportGrafana } = props;
   const [auth, setAuth] = useState<{ visible: boolean; name: string; type: AutoDatasourcetypeValue; dataSourceId: number }>();
-  const { reloadDatasourceList, profile } = useContext(CommonStateContext);
-  // 数据源增删改为 admin 操作(后端 rt.admin())，非 admin 隐藏行内管理控件。
-  const isAdmin = !!profile.roles?.includes('Admin');
+  const { reloadDatasourceList, profile, perms } = useContext(CommonStateContext);
+  const canManage = !!profile.roles?.includes('Admin') || !!perms?.includes('/datasources/manage');
   const [tableData, setTableData] = useState<any>([]);
   const [refresh, setRefresh] = useState<boolean>(false);
   // 行内编辑成功后按 id 原位更新，避免整表刷新后因 updated_at 变最新而重排。
@@ -184,7 +183,7 @@ const TableSource = (props: IPropsType) => {
         <Switch
           checked={text === 'enabled'}
           size='small'
-          disabled={!isAdmin}
+          disabled={!canManage}
           onChange={(checked) => {
             const doUpdate = () =>
               updateDataSourceStatus({
@@ -261,7 +260,7 @@ const TableSource = (props: IPropsType) => {
                   setGuideRecord(record);
                 },
               },
-              isAdmin
+              canManage
                 ? {
                     key: 'edit',
                     icon: 'edit',
@@ -271,7 +270,7 @@ const TableSource = (props: IPropsType) => {
                     },
                   }
                 : undefined,
-              isAdmin
+              (profile?.admin || perms?.includes('/datasources/del'))
                 ? {
                     key: 'delete',
                     icon: 'delete',

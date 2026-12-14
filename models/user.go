@@ -101,6 +101,8 @@ type User struct {
 	UpdateAt       int64           `json:"update_at"`
 	UpdateBy       string          `json:"update_by"`
 	Belong         string          `json:"belong"`
+	ManagedSite    bool            `json:"managed_site,omitempty" gorm:"-"`
+	PersonType     string          `json:"person_type,omitempty" gorm:"-"`
 	Admin          bool            `json:"admin" gorm:"-"` // 方便前端使用
 	UserGroupsRes  []*UserGroupRes `json:"user_groups" gorm:"-"`
 	BusiGroupsRes  []*BusiGroupRes `json:"busi_groups" gorm:"-"`

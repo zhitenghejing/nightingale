@@ -88,6 +88,16 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // ServeUser accepts an identity already verified by the center's auth/user middleware.
 // Standalone handlers continue to verify bearer tokens through ServeHTTP.
 func (a *API) ServeUser(w http.ResponseWriter, r *http.Request, u User) {
+	a.serveUser(w, r, u, nil)
+}
+
+// ServeManagedUser uses permissions already resolved for a verified managed
+// site session. Administrative endpoints still require a native administrator.
+func (a *API) ServeManagedUser(w http.ResponseWriter, r *http.Request, u User, access Access) {
+	a.serveUser(w, r, u, &access)
+}
+
+func (a *API) serveUser(w http.ResponseWriter, r *http.Request, u User, managed *Access) {
 	if u.ID < 1 || u.Disabled != 0 {
 		respond(w, r, 401, nil, errors.New("请先登录夜莺"))
 		return
@@ -102,7 +112,14 @@ func (a *API) ServeUser(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		return
 	}
-	access, err := a.Store.accessFor(r.Context(), u)
+	var access Access
+	var err error
+	if managed == nil {
+		access, err = a.Store.accessFor(r.Context(), u)
+	} else {
+		access = *managed
+		access.UserID = u.ID
+	}
 	if err != nil {
 		respond(w, r, 503, nil, errors.New("CMDB 权限暂不可用"))
 		return
@@ -122,8 +139,12 @@ func (a *API) ServeUser(w http.ResponseWriter, r *http.Request, u User) {
 		if path == "import" {
 			permission = access.Import && (r.URL.Query().Get("mode") != "placement" || access.Edit)
 		}
-		if path == "delete" || path == "purge" || r.Method == http.MethodDelete {
+		if path == "delete" || r.Method == http.MethodDelete {
 			permission = access.Delete
+		} else if path == "purge" {
+			permission = access.Purge
+		} else if path == "restore" {
+			permission = access.Restore
 		}
 	}
 	if path == "export" {

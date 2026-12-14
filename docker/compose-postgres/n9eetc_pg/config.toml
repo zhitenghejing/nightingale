@@ -121,6 +121,12 @@ EngineName = "default"
 MetricsYamlFile = "./etc/metrics.yaml"
 I18NHeaderKey = "X-Language"
 
+# Provision site identity and certificates as described in doc/api/site-access.md.
+[Center.SiteAccess]
+Enable = true
+LANBrandedLogin = true
+AllowStandaloneOIDC = false
+
 [Center.AnonymousAccess]
 PromQuerier = true
 AlertDetail = true

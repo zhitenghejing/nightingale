@@ -15,9 +15,9 @@
  *
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { Form, Input, Button, message, Space, Dropdown, Menu, Spin } from 'antd';
+import { Form, Input, Button, message, Space, Spin } from 'antd';
 import { useLocation } from 'react-router-dom';
-import { Cpu, Database, Server } from 'lucide-react';
+import { Cpu, Database, Server, UserRound, LockKeyhole } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -35,16 +35,18 @@ import {
 } from '@/services/login';
 import { RsaEncry } from '@/utils/rsa';
 import { AccessTokenKey } from '@/utils/constant';
-import { BRAND_ASSETS, PRODUCT_NAME } from '@/utils/branding';
+import { BRAND_ASSETS } from '@/utils/branding';
 import { loginEntryPath, loginReturnPath } from '@/utils/loginNavigation';
 
 // @ts-ignore
 import useSsoWay from 'plus:/parcels/SSOConfigs/useSsoWay';
 
-import { NAME_SPACE } from './constants';
+import { LOGIN_NAME, NAME_SPACE } from './constants';
 import './locale';
+import { useLoginTheme } from './LoginTheme';
+import './scene/scene.css';
+import './services.css';
 import './login.less';
-import backgroundURL from './operations-background.webp';
 
 const OPERATIONS = [
   { label: 'infrastructure', Icon: Server, active: true },
@@ -59,19 +61,6 @@ const ALTERNATE_PROVIDERS = [
   ['dingTalk', 'dingtalk'],
   ['feishu', 'feishu'],
 ] as const;
-
-const i18nMap = {
-  zh_CN: '简体',
-  zh_HK: '繁體',
-  en_US: 'En',
-  ja_JP: '日本語',
-  ru_RU: 'Русский',
-  id_ID: 'Bahasa Indonesia',
-  es_ES: 'Español',
-  pt_BR: 'Português',
-  ko_KR: '한국어',
-  fr_FR: 'Français',
-};
 
 export interface DisplayName {
   oidc: string;
@@ -94,7 +83,7 @@ const SSO_REDIRECT_GETTERS: Record<string, (redirect: string) => Promise<any>> =
 };
 
 export default function Login({ siteLogo }: { siteLogo?: string }) {
-  const { t, i18n } = useTranslation(NAME_SPACE);
+  const { t } = useTranslation(NAME_SPACE);
   const [form] = Form.useForm();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -110,9 +99,8 @@ export default function Login({ siteLogo }: { siteLogo?: string }) {
   const [localError, setLocalError] = useState<'credentials' | 'failed' | null>(null);
   const [showServiceNotice, setShowServiceNotice] = useState(false);
   const [showcaptcha, setShowcaptcha] = useState(false);
-  const [artworkReady, setArtworkReady] = useState(false);
+  const { theme, selector } = useLoginTheme();
   const [markReady, setMarkReady] = useState(false);
-  const [curLanguage, setCurLanguage] = useState(i18nMap[i18n.language] || i18nMap.zh_CN);
   const verifyimgRef = useRef<HTMLImageElement>(null);
   const captchaidRef = useRef<string>();
   const refreshCaptcha = () => {
@@ -260,135 +248,99 @@ export default function Login({ siteLogo }: { siteLogo?: string }) {
   const switchPath = switchQuery ? `${loginEntryPath}?${switchQuery}` : loginEntryPath;
 
   return (
-    <main className='ops-login'>
-      <img
-        className='ops-login-artwork'
-        src={backgroundURL}
-        alt=''
-        aria-hidden='true'
-        data-ready={artworkReady}
-        onLoad={({ currentTarget }) =>
-          void currentTarget.decode().then(
-            () => setArtworkReady(true),
-            () => {},
-          )
-        }
-      />
-      <div className='ops-login-brand'>
-        {siteLogo ? (
-          <img className='ops-login-custom-logo' src={siteLogo} alt={PRODUCT_NAME} />
-        ) : (
-          <>
-            <span className='ops-login-mark' data-ready={markReady}>
-              <img src={BRAND_ASSETS.mark} alt='' onLoad={() => setMarkReady(true)} />
-            </span>
-            <span>{PRODUCT_NAME}</span>
-          </>
-        )}
-      </div>
-
-      <div className='ops-login-language'>
-        <Dropdown
-          trigger={['click']}
-          overlay={
-            <Menu
-              onSelect={({ key }) => {
-                i18n.changeLanguage(key);
-                setCurLanguage(i18nMap[key]);
-                localStorage.setItem('language', key);
-              }}
-              selectable
-              selectedKeys={[i18n.language]}
-            >
-              {Object.entries(i18nMap).map(([key, label]) => (
-                <Menu.Item key={key}>{label}</Menu.Item>
-              ))}
-            </Menu>
-          }
-        >
-          <button type='button' aria-label={t('language')}>
-            {curLanguage}
-          </button>
-        </Dropdown>
-      </div>
-
-      <section className='ops-login-card' aria-labelledby='ops-login-heading'>
-        <div className='ops-login-intro'>
-          <h1 id='ops-login-heading'>{t(localMode ? 'local_login' : 'account_login')}</h1>
-          <p>{t(localMode ? 'local_login_hint' : 'account_login_hint')}</p>
-        </div>
-
-        {loadingConfig && !localMode && (
-          <div className='ops-login-wait' role='status'>
-            <Spin size='small' />
-            <span>{t('loading_config')}</span>
-          </div>
-        )}
-        {showOIDC && (
-          <Button type='primary' className='ops-login-submit' loading={connecting} onClick={() => openSSO('oidc', displayName.oidc)}>
-            {t(connecting ? 'connecting_identity' : 'organization_login')}
-          </Button>
-        )}
-        {showLocalForm && (
-          <Form form={form} layout='vertical' requiredMark={false} onFinish={login} onValuesChange={() => setLocalError(null)} preserve={false}>
-            <Form.Item name='username' label={t('username')} rules={[{ required: true, message: t('username_required') }]}>
-              <Input placeholder={t('username_required')} autoComplete='username' autoCapitalize='none' spellCheck={false} />
-            </Form.Item>
-            <Form.Item name='password' label={t('password')} rules={[{ required: true, message: t('password_required') }]}>
-              <Input.Password placeholder={t('password_required')} autoComplete='current-password' />
-            </Form.Item>
-
-            <Form.Item name='verifyvalue' label={t('verifyvalue')} rules={[{ required: showcaptcha, message: t('verifyvalue_required') }]} hidden={!showcaptcha}>
-              <Input placeholder={t('verifyvalue_required')} />
-            </Form.Item>
-            <button type='button' className='ops-login-captcha' onClick={refreshCaptcha} hidden={!showcaptcha}>
-              <img ref={verifyimgRef} alt={t('click_get_verify')} />
-            </button>
-            {localError && (
-              <p className='ops-login-error' role='alert'>
-                {t(localError === 'credentials' && displayName.oidc ? 'local_login_wrong_method' : 'local_login_failed')}
-              </p>
+    <main className='ops-login gva-login' data-theme={theme}>
+      <div className='gva-login-content'>
+        <header>
+          <div className='ops-login-brand'>
+            {siteLogo ? (
+              <img className='ops-login-custom-logo' src={siteLogo} alt={LOGIN_NAME} />
+            ) : (
+              <>
+                <img className='ops-login-mark' data-ready={markReady} src={BRAND_ASSETS.mark} alt='' onLoad={() => setMarkReady(true)} />
+                <span>{LOGIN_NAME}</span>
+              </>
             )}
-
-            <Button type='primary' htmlType='submit' className='ops-login-submit' loading={submitting}>
-              {t('login')}
-            </Button>
-          </Form>
-        )}
-
-        {!localMode && alternateProviders.length > 0 && (
-          <Space wrap className='ops-login-providers'>
-            <span>{t('other_types')}</span>
-            {alternateProviders.map(([key, provider]) => (
-              <Button key={key} type='link' disabled={connecting} onClick={() => openSSO(provider, displayName[key]!)}>
-                {displayName[key]}
-              </Button>
-            ))}
-          </Space>
-        )}
-        {(localMode || loadingConfig || displayName.oidc) && (
-          <div className='ops-login-switch'>
-            <a href={switchPath}>
-              {t(localMode ? 'return_to_account_login' : 'local_login')} <span aria-hidden='true'>→</span>
-            </a>
           </div>
-        )}
-      </section>
+          {selector}
+        </header>
+        <section className='gva-login-form' aria-labelledby='ops-login-heading'>
+          <div className='ops-login-intro'>
+            <h1 id='ops-login-heading'>{t(localMode ? 'local_login' : 'account_login')}</h1>
+            <p className='gva-login-subtitle'>{t(localMode ? 'local_login_hint' : 'account_login_hint')}</p>
+          </div>
 
-      <nav className='ops-login-services' aria-label={t('operations_systems')}>
-        {OPERATIONS.map(({ label, Icon, active }) => (
-          <button key={label} type='button' className='ops-login-service' aria-pressed={active} onClick={() => setShowServiceNotice(!active)}>
-            <Icon className='ops-login-service-icon' aria-hidden='true' />
-            <span className='ops-login-service-copy'>
-              <strong>{t(label)}</strong>
-              <span>{t(active ? 'current_service' : 'unavailable_service')}</span>
-            </span>
-          </button>
-        ))}
-        <div className='ops-login-notice' role='status'>
-          {showServiceNotice ? t('unavailable_service_hint') : ''}
-        </div>
-      </nav>
+          {loadingConfig && !localMode && (
+            <div className='ops-login-wait' role='status'>
+              <Spin size='small' />
+              <span>{t('loading_config')}</span>
+            </div>
+          )}
+          {showOIDC && (
+            <Button type='primary' className='ops-login-submit' loading={connecting} onClick={() => openSSO('oidc', displayName.oidc)}>
+              {t(connecting ? 'connecting_identity' : 'organization_login')}
+            </Button>
+          )}
+          {showLocalForm && (
+            <Form form={form} layout='vertical' requiredMark={false} onFinish={login} onValuesChange={() => setLocalError(null)} preserve={false}>
+              <Form.Item name='username' label={t('username')} rules={[{ required: true, message: t('username_required') }]}>
+                <Input prefix={<UserRound size={18} aria-hidden='true' />} placeholder={t('username_required')} autoComplete='username' autoCapitalize='none' spellCheck={false} />
+              </Form.Item>
+              <Form.Item name='password' label={t('password')} rules={[{ required: true, message: t('password_required') }]}>
+                <Input.Password prefix={<LockKeyhole size={18} aria-hidden='true' />} placeholder={t('password_required')} autoComplete='current-password' />
+              </Form.Item>
+
+              <Form.Item name='verifyvalue' label={t('verifyvalue')} rules={[{ required: showcaptcha, message: t('verifyvalue_required') }]} hidden={!showcaptcha}>
+                <Input placeholder={t('verifyvalue_required')} />
+              </Form.Item>
+              <button type='button' className='ops-login-captcha' onClick={refreshCaptcha} hidden={!showcaptcha}>
+                <img ref={verifyimgRef} alt={t('click_get_verify')} />
+              </button>
+              {localError && (
+                <p className='ops-login-error' role='alert'>
+                  {t(localError === 'credentials' && displayName.oidc ? 'local_login_wrong_method' : 'local_login_failed')}
+                </p>
+              )}
+
+              <Button type='primary' htmlType='submit' className='ops-login-submit' loading={submitting}>
+                {t('login')}
+              </Button>
+            </Form>
+          )}
+
+          {!localMode && alternateProviders.length > 0 && (
+            <Space wrap className='ops-login-providers'>
+              <span>{t('other_types')}</span>
+              {alternateProviders.map(([key, provider]) => (
+                <Button key={key} type='link' disabled={connecting} onClick={() => openSSO(provider, displayName[key]!)}>
+                  {displayName[key]}
+                </Button>
+              ))}
+            </Space>
+          )}
+          {(localMode || loadingConfig || displayName.oidc) && (
+            <div className='ops-login-switch nightingale-local'>
+              <a href={switchPath}>
+                {t(localMode ? 'return_to_account_login' : 'local_login')} <span aria-hidden='true'>→</span>
+              </a>
+            </div>
+          )}
+        </section>
+
+        <nav className='ops-login-services nightingale-services' aria-label={t('operations_systems')}>
+          {OPERATIONS.map(({ label, Icon, active }) => (
+            <button key={label} type='button' className='ops-login-service nightingale-service' aria-pressed={active} onClick={() => setShowServiceNotice(!active)}>
+              <Icon className='ops-login-service-icon' aria-hidden='true' />
+              <span className='ops-login-service-copy nightingale-service-copy'>
+                <strong>{t(label)}</strong>
+                <span>{t(active ? 'current_service' : 'unavailable_service')}</span>
+              </span>
+            </button>
+          ))}
+          <div className='ops-login-notice nightingale-service-notice' role='status'>
+            {showServiceNotice ? t('unavailable_service_hint') : ''}
+          </div>
+        </nav>
+      </div>
     </main>
   );
 }

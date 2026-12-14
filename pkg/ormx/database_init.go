@@ -11,6 +11,11 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	defaultBusinessGroupName = "默认业务组"
+	defaultTeamName          = "默认团队"
+)
+
 type InitUser struct {
 	ID             uint64         `gorm:"primaryKey;autoIncrement"`
 	Username       string         `gorm:"size:64;not null;unique;comment:login name, cannot rename;uniqueIndex"`
@@ -1433,16 +1438,21 @@ func (InitSqliteTaskHost) TableName() string {
 }
 
 func DataBaseInit(c DBConfig, db *gorm.DB) error {
+	var err error
 	switch strings.ToLower(c.DBType) {
 	case "mysql":
-		return mysqlDataBaseInit(db)
+		err = mysqlDataBaseInit(db)
 	case "postgres":
-		return postgresDataBaseInit(db)
+		err = postgresDataBaseInit(db)
 	case "sqlite":
-		return sqliteDataBaseInit(db)
+		err = sqliteDataBaseInit(db)
 	default:
 		return fmt.Errorf("unsupported database type: %s", c.DBType)
 	}
+	if err != nil {
+		return err
+	}
+	return SeedMaintainer(db)
 }
 
 func sqliteDataBaseInit(db *gorm.DB) error {
@@ -1512,12 +1522,14 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 
 	roleOperations := []InitRoleOperation{
 		{RoleName: "Guest", Operation: "/metric/explorer"},
+		{RoleName: "Guest", Operation: "/site-data/query"},
 		{RoleName: "Guest", Operation: "/object/explorer"},
 		{RoleName: "Guest", Operation: "/log/explorer"},
 		{RoleName: "Guest", Operation: "/trace/explorer"},
 		{RoleName: "Guest", Operation: "/help/version"},
 		{RoleName: "Guest", Operation: "/help/contact"},
 		{RoleName: "Standard", Operation: "/metric/explorer"},
+		{RoleName: "Standard", Operation: "/site-data/query"},
 		{RoleName: "Standard", Operation: "/object/explorer"},
 		{RoleName: "Standard", Operation: "/log/explorer"},
 		{RoleName: "Standard", Operation: "/trace/explorer"},
@@ -1582,7 +1594,7 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitUserGroup",
-			entry: &InitUserGroup{ID: 1, Name: "demo-root-group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitUserGroup{ID: 1, Name: defaultTeamName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitUserGroupMember",
@@ -1602,7 +1614,7 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitBusiGroup",
-			entry: &InitBusiGroup{ID: 1, Name: "Default Busi Group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitBusiGroupMember",
@@ -1704,12 +1716,14 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 
 	roleOperations := []InitRoleOperation{
 		{RoleName: "Guest", Operation: "/metric/explorer"},
+		{RoleName: "Guest", Operation: "/site-data/query"},
 		{RoleName: "Guest", Operation: "/object/explorer"},
 		{RoleName: "Guest", Operation: "/log/explorer"},
 		{RoleName: "Guest", Operation: "/trace/explorer"},
 		{RoleName: "Guest", Operation: "/help/version"},
 		{RoleName: "Guest", Operation: "/help/contact"},
 		{RoleName: "Standard", Operation: "/metric/explorer"},
+		{RoleName: "Standard", Operation: "/site-data/query"},
 		{RoleName: "Standard", Operation: "/object/explorer"},
 		{RoleName: "Standard", Operation: "/log/explorer"},
 		{RoleName: "Standard", Operation: "/trace/explorer"},
@@ -1774,7 +1788,7 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitUserGroup",
-			entry: &InitUserGroup{ID: 1, Name: "demo-root-group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitUserGroup{ID: 1, Name: defaultTeamName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitUserGroupMember",
@@ -1794,7 +1808,7 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitBusiGroup",
-			entry: &InitBusiGroup{ID: 1, Name: "Default Busi Group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitBusiGroupMember",
@@ -1897,12 +1911,14 @@ func postgresDataBaseInit(db *gorm.DB) error {
 
 	roleOperations := []InitRoleOperation{
 		{RoleName: "Guest", Operation: "/metric/explorer"},
+		{RoleName: "Guest", Operation: "/site-data/query"},
 		{RoleName: "Guest", Operation: "/object/explorer"},
 		{RoleName: "Guest", Operation: "/log/explorer"},
 		{RoleName: "Guest", Operation: "/trace/explorer"},
 		{RoleName: "Guest", Operation: "/help/version"},
 		{RoleName: "Guest", Operation: "/help/contact"},
 		{RoleName: "Standard", Operation: "/metric/explorer"},
+		{RoleName: "Standard", Operation: "/site-data/query"},
 		{RoleName: "Standard", Operation: "/object/explorer"},
 		{RoleName: "Standard", Operation: "/log/explorer"},
 		{RoleName: "Standard", Operation: "/trace/explorer"},
@@ -1967,7 +1983,7 @@ func postgresDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitUserGroup",
-			entry: &InitUserGroup{ID: 1, Name: "demo-root-group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitUserGroup{ID: 1, Name: defaultTeamName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitUserGroupMember",
@@ -1987,7 +2003,7 @@ func postgresDataBaseInit(db *gorm.DB) error {
 		},
 		{
 			name:  "InitBusiGroup",
-			entry: &InitPostgresBusiGroup{ID: 1, Name: "Default Busi Group", CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
+			entry: &InitPostgresBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
 		{
 			name:  "InitBusiGroupMember",

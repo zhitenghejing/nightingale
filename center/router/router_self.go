@@ -1,11 +1,12 @@
 package router
 
 import (
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/flashduty"
+	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/ormx"
 	"github.com/ccfos/nightingale/v6/pkg/secu"
-	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/google/uuid"
 
 	"github.com/gin-gonic/gin"
@@ -13,9 +14,19 @@ import (
 )
 
 func (rt *Router) selfProfileGet(c *gin.Context) {
-	user := c.MustGet("user").(*models.User)
+	user := *c.MustGet("user").(*models.User)
+	user.ManagedSite = rt.Center.SiteAccess.Enable
 	if user.IsAdmin() {
 		user.Admin = true
+		if user.Belong == "" {
+			user.PersonType = "local_admin"
+		}
+	}
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
+		user.PersonType = "engineer"
+		if identity.Employee {
+			user.PersonType = "employee"
+		}
 	}
 	ginx.NewRender(c).Data(user, nil)
 }

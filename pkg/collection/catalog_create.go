@@ -20,7 +20,7 @@ type CatalogCreateInput struct {
 }
 
 func (s *Store) CreateCatalog(scope Scope, f CatalogCreateInput) (uint64, error) {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return 0, denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)

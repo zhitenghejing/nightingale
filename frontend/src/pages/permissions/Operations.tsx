@@ -1,118 +1,144 @@
-import React, { useState, useEffect } from 'react';
-import _ from 'lodash';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tree, Button, Modal, message, Space } from 'antd';
-
+import { Button, Empty, Input, Modal, Select, Space, Spin, Tree, message } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
 import { getOperationsByRole, putOperationsByRole } from './services';
-import { OperationType } from './types';
+import { isSiteRole, mergeSelection, visibleGroups } from './selection';
+import type { OperationType, RoleType } from './types';
+import './operations.less';
 
-function transformOperations(operations: OperationType[]) {
-  return _.map(operations, (item) => {
-    return {
-      title: item.cname,
-      key: item.name,
-      children: _.map(item.ops, (item) => {
-        return {
-          title: item.cname,
-          key: item.name,
-        };
-      }) as {
-        title: string;
-        key: string;
-      }[],
-    };
-  });
-}
-
-interface IProps {
+interface Props {
   data: OperationType[];
-  roleId?: number;
+  role?: RoleType;
   disabled: boolean;
 }
 
-export default function Operations(props: IProps) {
+const levels = ['view', 'create', 'edit', 'delete', 'import', 'export', 'execute', 'manage', 'administration'];
+
+export default function Operations({ data, role, disabled }: Props) {
   const { t } = useTranslation('permissions');
-  const { data, roleId, disabled } = props;
   const [operations, setOperations] = useState<string[]>([]);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
+  const [level, setLevel] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const limited = isSiteRole(role?.name);
+  const all = data.flatMap((group) => group.ops);
+  const available = all.filter((op) => !limited || op.business);
+  const selected = available.filter((op) => operations.includes(op.name)).map((op) => op.name);
+  const groups = visibleGroups(data, search, level);
+  const roleId = role?.id;
 
   useEffect(() => {
-    if (roleId) {
-      getOperationsByRole(roleId).then((res) => {
-        setOperations(res);
+    if (!roleId) return;
+    let active = true;
+    setLoaded(false);
+    setFailed(false);
+    setDirty(false);
+    setOperations([]);
+    getOperationsByRole(roleId)
+      .then((res) => {
+        if (active) {
+          setOperations(res || []);
+          setLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
       });
-    }
+    return () => { active = false; };
   }, [roleId]);
 
   if (!roleId) return <div>{t('unselect_role')}</div>;
 
+  const treeData = groups.map((group) => {
+    const allowed = group.ops.filter((op) => !limited || op.business);
+    const count = allowed.filter((op) => selected.includes(op.name)).length;
+    return {
+      title: (
+        <span className='operation-group'>
+          {group.cname}
+          <span className='operation-count'>{allowed.length ? count + ' / ' + allowed.length : t('restricted')}</span>
+        </span>
+      ),
+      key: group.name,
+      disabled: !allowed.length,
+      children: group.ops.map((op) => ({
+        title: (
+          <span className='operation-label' title={op.name}>
+            {op.cname}
+            {op.level && <span className={'operation-level level-' + op.level}>{t('level.' + op.level)}</span>}
+          </span>
+        ),
+        key: op.name,
+        disabled: limited && !op.business,
+      })),
+    };
+  });
+  const filtering = !!(search.trim() || level);
+  const save = () => {
+    Modal.confirm({
+      title: t('save_role', { name: role.name }),
+      content: t('save_detail', { count: selected.length }),
+      onOk: async () => {
+        await putOperationsByRole(roleId, selected);
+        setDirty(false);
+        message.success(t('common:success.save'));
+      },
+    });
+  };
+
   return (
-    <div
-      className='p-2 min-h-0 h-full overflow-y-auto'
-      style={{
-        background: 'var(--fc-fill-2)',
-        border: '1px solid var(--fc-border-color)',
-      }}
-    >
-      <div className='mb-2'>
-        <Space size={0}>
-          <Button
-            size='small'
-            type='text'
-            onClick={() => {
-              setExpandedKeys(_.map(data, 'name'));
-            }}
-          >
-            {t('expand_all')}
-          </Button>
-          <Button
-            size='small'
-            type='text'
-            onClick={() => {
-              setExpandedKeys([]);
-            }}
-          >
-            {t('collapse_all')}
-          </Button>
+    <div className='role-operations'>
+      <div className='role-operations-tools'>
+        <Space wrap>
+          <Input
+            allowClear
+            aria-label={t('filter')}
+            placeholder={t('filter')}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            prefix={<SearchOutlined />}
+          />
+          <Select
+            style={{ width: 134 }}
+            value={level}
+            aria-label={t('all_levels')}
+            onChange={setLevel}
+            options={['', ...levels].map((key) => ({ value: key, label: t(key ? 'level.' + key : 'all_levels') }))}
+          />
+          {!filtering && (
+            <Space size={0}>
+              <Button type='link' size='small' onClick={() => setExpandedKeys(data.map((group) => group.name))}>{t('expand_all')}</Button>
+              <Button type='link' size='small' onClick={() => setExpandedKeys([])}>{t('collapse_all')}</Button>
+            </Space>
+          )}
+        </Space>
+        <Space>
+          {loaded && <span className='operation-count'>{t('selected', { count: selected.length, total: available.length })}</span>}
+          {!disabled && <Button type='primary' disabled={!loaded || !dirty || !data.length} onClick={save}>{t('common:btn.save')}</Button>}
         </Space>
       </div>
-      <Tree
-        checkable
-        disabled={disabled}
-        expandedKeys={expandedKeys}
-        checkedKeys={operations}
-        treeData={transformOperations(data)}
-        onExpand={(expandedKeys: string[]) => {
-          setExpandedKeys(expandedKeys);
-        }}
-        onCheck={(selectedKeys: string[]) => {
-          setOperations(selectedKeys);
-        }}
-      />
-      {!disabled && (
-        <div style={{ marginTop: 16 }}>
-          <Button
-            type='primary'
-            onClick={() => {
-              Modal.confirm({
-                title: t('common:confirm.save'),
-                onOk: () => {
-                  putOperationsByRole(
-                    roleId,
-                    _.filter(operations, (item) => {
-                      return !_.includes(_.map(data, 'name'), item);
-                    }),
-                  ).then(() => {
-                    message.success(t('common:success.save'));
-                  });
-                },
-              });
+      {limited && <div className='role-operations-tip'>{t('scope_tip')}</div>}
+      <div className='role-operations-list'>
+        {failed ? <Empty description={t('load_failed')} /> : !loaded ? <Spin /> : !groups.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} /> : (
+          <Tree
+            checkable
+            disabled={disabled}
+            expandedKeys={filtering ? groups.map((group) => group.name) : expandedKeys}
+            checkedKeys={selected}
+            treeData={treeData}
+            onExpand={(keys) => setExpandedKeys(keys.map(String))}
+            onCheck={(keys) => {
+              const checked = Array.isArray(keys) ? keys : keys.checked;
+              setOperations(mergeSelection(selected, groups, checked.map(String), limited));
+              setDirty(true);
             }}
-          >
-            {t('common:btn.save')}
-          </Button>
-        </div>
-      )}
+          />
+        )}
+      </div>
     </div>
   );
 }

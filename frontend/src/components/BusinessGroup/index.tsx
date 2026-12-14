@@ -257,6 +257,7 @@ const BusinessGroup = forwardRef((props: IProps, ref) => {
           )}
           <div className='n9e-biz-group-container-group-title'>
             {title}
+            <AuthorizationWrapper allowedPerms={['/busi-groups/add']}>
             <Button
               style={{
                 height: '30px',
@@ -268,6 +269,7 @@ const BusinessGroup = forwardRef((props: IProps, ref) => {
               }}
               icon={<PlusOutlined />}
             />
+            </AuthorizationWrapper>
           </div>
           <Input
             className='n9e-biz-group-container-group-search'

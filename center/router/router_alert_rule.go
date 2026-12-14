@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/ccfos/nightingale/v6/alert/mute"
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
 	"github.com/ccfos/nightingale/v6/pushgw/pconf"
@@ -40,6 +42,11 @@ func (rt *Router) alertRuleGets(c *gin.Context) {
 			ars[i].FillNotifyGroups(rt.Ctx, cache)
 		}
 		models.FillUpdateByNicknames(rt.Ctx, ars)
+		if !rt.canOperate(c, "/alert-rules/put") {
+			for i := range ars {
+				ars[i].CallbacksJSON = nil
+			}
+		}
 	}
 	ginx.NewRender(c).Data(ars, err)
 }
@@ -105,6 +112,11 @@ func (rt *Router) alertRuleGetsByGids(c *gin.Context) {
 		}
 
 		models.FillUpdateByNicknames(rt.Ctx, ars)
+		if !rt.canOperate(c, "/alert-rules/put") {
+			for i := range ars {
+				ars[i].CallbacksJSON = nil
+			}
+		}
 	}
 	ginx.NewRender(c).Data(ars, err)
 }
@@ -157,7 +169,7 @@ func (rt *Router) alertRuleAddByFE(c *gin.Context) {
 	// 一次收齐所有不合法的规则再报，批量提交时调用方才知道是哪几条出了问题。
 	var invalidTimes []string
 	for i := 0; i < count; i++ {
-		checkManagedRuleBindings(c, nil, &lst[i])
+		rt.checkManagedRuleBindings(c, nil, &lst[i])
 		if err := lst[i].ValidateEffectiveTimes(); err != nil {
 			invalidTimes = append(invalidTimes, fmt.Sprintf("%s: %s", lst[i].Name, err.Error()))
 		}
@@ -189,13 +201,23 @@ func (rt *Router) alertRuleNotifyTryRun(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "event not found")
 	}
 
+	rt.bgrwCheck(c, hisEvent.GroupId)
 	curEvent := *hisEvent.ToCur()
 	curEvent.SetTagsMap()
 
+	me := c.MustGet("user").(*models.User)
+	var teams map[int64]struct{}
+	if !me.IsAdmin() {
+		teams, err = models.MyGroupIdsMap(rt.Ctx, me.Id)
+		ginx.Dangerous(err)
+	}
 	if f.AlertRuleConfig.NotifyVersion == 1 {
+		rules := rt.authorizeNotifyRules(&f.AlertRuleConfig, teams, me.IsAdmin())
 		for _, id := range f.AlertRuleConfig.NotifyRuleIds {
-			notifyRule, err := models.GetNotifyRule(rt.Ctx, id)
-			ginx.Dangerous(err)
+			notifyRule := rules[id]
+			if notifyRule == nil {
+				ginx.Bomb(http.StatusNotFound, "notification rule not found")
+			}
 			for _, notifyConfig := range notifyRule.NotifyConfigs {
 				_, err = SendNotifyChannelMessage(rt.Ctx, rt.UserCache, rt.UserGroupCache, notifyConfig, []*models.AlertCurEvent{&curEvent})
 				ginx.Dangerous(err)
@@ -219,6 +241,9 @@ func (rt *Router) alertRuleNotifyTryRun(c *gin.Context) {
 	ngids := make([]int64, 0)
 	for i := 0; i < len(ugids); i++ {
 		if gid, err := strconv.ParseInt(ugids[i], 10, 64); err == nil {
+			if _, ok := teams[gid]; !me.IsAdmin() && !ok {
+				ginx.Bomb(http.StatusForbidden, "forbidden")
+			}
 			ngids = append(ngids, gid)
 		}
 	}
@@ -268,6 +293,7 @@ func (rt *Router) alertRuleEnableTryRun(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "event not found")
 	}
 
+	rt.bgrwCheck(c, hisEvent.GroupId)
 	curEvent := *hisEvent.ToCur()
 	curEvent.SetTagsMap()
 
@@ -313,6 +339,7 @@ func (rt *Router) alertRuleAddByImport(c *gin.Context) {
 		lst[i].NotifyGroups = ""
 		lst[i].Callbacks = ""
 		lst[i].CallbacksJSON = []string{}
+		rt.checkManagedRuleBindings(c, nil, &lst[i])
 	}
 
 	bgid := ginx.UrlParamInt64(c, "id")
@@ -459,18 +486,9 @@ func (rt *Router) alertRuleDel(c *gin.Context) {
 	var f idsForm
 	ginx.BindJSON(c, &f)
 	f.Verify()
-
-	group := ginx.UrlParamInt64(c, "id")
-	if managedWeb(c) {
-		for _, id := range f.Ids {
-			rule, err := models.AlertRuleGetById(rt.Ctx, id)
-			ginx.Dangerous(err)
-			if rule == nil || rule.GroupId != group {
-				ginx.Bomb(http.StatusForbidden, "forbidden")
-			}
-		}
-	}
-	ginx.NewRender(c).Message(models.AlertRuleDels(rt.Ctx, f.Ids, group))
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.AlertRule{}, f.Ids, func(ctx *nctx.Context) error {
+		return models.AlertRuleDels(ctx, f.Ids, ginx.UrlParamInt64(c, "id"))
+	}))
 }
 
 func (rt *Router) alertRuleDelByService(c *gin.Context) {
@@ -497,7 +515,7 @@ func (rt *Router) alertRulePutByFE(c *gin.Context) {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 	rt.bgrwCheck(c, ar.GroupId)
-	checkManagedRuleBindings(c, ar, &f)
+	rt.checkManagedRuleBindings(c, ar, &f)
 
 	if err := RuleChangeHook(c, &f); err != nil {
 		ginx.Bomb(http.StatusForbidden, "%s", err.Error())
@@ -509,7 +527,7 @@ func (rt *Router) alertRulePutByFE(c *gin.Context) {
 
 // Editing a rule does not grant control over task execution or notification
 // destinations. Keep existing site-owned bindings when editing ordinary fields.
-func checkManagedRuleBindings(c *gin.Context, before, after *models.AlertRule) {
+func (rt *Router) checkManagedRuleBindings(c *gin.Context, before, after *models.AlertRule) {
 	if !managedWeb(c) {
 		return
 	}
@@ -527,8 +545,27 @@ func checkManagedRuleBindings(c *gin.Context, before, after *models.AlertRule) {
 	raw, err := json.Marshal(after.RuleConfigJson)
 	ginx.Dangerous(err)
 	ginx.Dangerous(json.Unmarshal(raw, &next))
+	changedNotifyRules := !slices.Equal(before.NotifyRuleIds, after.NotifyRuleIds)
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb && changedNotifyRules {
+		user := c.MustGet("user").(*models.User)
+		allowed, err := user.CheckPerm(rt.Ctx, "/notification-rules")
+		ginx.Dangerous(err)
+		if !allowed {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		for _, id := range after.NotifyRuleIds {
+			rule, err := models.NotifyRuleGet(rt.Ctx, "id = ?", id)
+			ginx.Dangerous(err)
+			if rule == nil || !managedNotifyRuleOwnersAllowed(rule.UserGroupIds, identity.Teams) {
+				ginx.Bomb(http.StatusForbidden, "forbidden")
+			}
+			rt.checkManagedNotifyChannels(c, rule.NotifyConfigs)
+		}
+		changedNotifyRules = false
+	}
+
 	if !slices.Equal(before.CallbacksJSON, after.CallbacksJSON) ||
-		!slices.Equal(before.NotifyRuleIds, after.NotifyRuleIds) ||
+		changedNotifyRules ||
 		!slices.Equal(before.NotifyGroupsJSON, after.NotifyGroupsJSON) ||
 		!slices.Equal(before.NotifyChannelsJSON, after.NotifyChannelsJSON) ||
 		(len(prior.TaskTpls) != len(next.TaskTpls) || (len(prior.TaskTpls) > 0 && !reflect.DeepEqual(prior.TaskTpls, next.TaskTpls))) ||
@@ -563,6 +600,9 @@ type alertRuleFieldForm struct {
 func (rt *Router) alertRulePutFields(c *gin.Context) {
 	var f alertRuleFieldForm
 	ginx.BindJSON(c, &f)
+	checkManagedFields(c, f.Fields, "cluster", "note", "severity", "disabled", "prom_eval_interval",
+		"prom_for_duration", "cron_pattern", "notify_recovered", "notify_repeat_step", "runbook_url",
+		"append_tags", "annotations", "triggers", "datasource_ids", "datasource_queries")
 
 	if len(f.Fields) == 0 {
 		ginx.Bomb(http.StatusBadRequest, "fields empty")
@@ -585,99 +625,101 @@ func (rt *Router) alertRulePutFields(c *gin.Context) {
 	updateBy := c.MustGet("username").(string)
 	updateAt := time.Now().Unix()
 
-	for i := 0; i < len(f.Ids); i++ {
-		ar, err := models.AlertRuleGetById(rt.Ctx, f.Ids[i])
-		ginx.Dangerous(err)
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.AlertRule{}, f.Ids, func(ctx *nctx.Context) error {
+		for i := 0; i < len(f.Ids); i++ {
+			ar, err := models.AlertRuleGetById(ctx, f.Ids[i])
+			ginx.Dangerous(err)
 
-		if ar == nil {
-			continue
-		}
-
-		// 特殊 action 会在原有内容基础上做合并/追加/删除，处理完后必须跳过下面的通用字段写入，
-		// 否则通用流程会用本次提交的原始内容再覆盖一次，导致上面的合并结果丢失（新增变覆盖、删除变只留删除项）。
-		switch f.Action {
-		case "update_triggers":
-			if triggers, has := f.Fields["triggers"]; has {
-				originRule := ar.RuleConfigJson.(map[string]interface{})
-				originRule["triggers"] = triggers
-				b, err := json.Marshal(originRule)
-				ginx.Dangerous(err)
-				candidate := *ar
-				candidate.RuleConfig = string(b)
-				ginx.Dangerous(candidate.ValidateRuleConfig(), http.StatusBadRequest)
-				ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"rule_config": string(b)}))
+			if ar == nil {
+				continue
 			}
 
-		case "annotations_add":
-			if annotations, has := f.Fields["annotations"]; has {
-				annotationsMap := annotations.(map[string]interface{})
-				for k, v := range annotationsMap {
-					ar.AnnotationsJSON[k] = v.(string)
-				}
-				b, err := json.Marshal(ar.AnnotationsJSON)
-				ginx.Dangerous(err)
-				ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"annotations": string(b)}))
-			}
-
-		case "annotations_del":
-			if annotations, has := f.Fields["annotations"]; has {
-				annotationsKeys := annotations.(map[string]interface{})
-				for key := range annotationsKeys {
-					delete(ar.AnnotationsJSON, key)
-				}
-				b, err := json.Marshal(ar.AnnotationsJSON)
-				ginx.Dangerous(err)
-				ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"annotations": string(b)}))
-			}
-
-		case "callback_add":
-			// 增加一个 callback 地址
-			if callbacks, has := f.Fields["callbacks"]; has {
-				callback := callbacks.(string)
-				if !strings.Contains(ar.Callbacks, callback) {
-					ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"callbacks": ar.Callbacks + " " + callback}))
-				}
-			}
-
-		case "callback_del":
-			// 删除一个 callback 地址
-			if callbacks, has := f.Fields["callbacks"]; has {
-				callback := callbacks.(string)
-				ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"callbacks": strings.ReplaceAll(ar.Callbacks, callback, "")}))
-			}
-
-		case "datasource_change":
-			// 修改数据源
-			if datasourceQueries, has := f.Fields["datasource_queries"]; has {
-				bytes, err := json.Marshal(datasourceQueries)
-				ginx.Dangerous(err)
-				ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{"datasource_queries": bytes}))
-			}
-
-		default:
-			// 通用字段整体覆盖（对应前端 cover 模式及无特殊 action 的普通批量更新）
-			for k, v := range f.Fields {
-				// 检查 v 是否为各种切片类型
-				switch v.(type) {
-				case []interface{}, []int64, []int, []string:
-					// 将切片转换为 JSON 字符串
-					bytes, err := json.Marshal(v)
+			// 特殊 action 会在原有内容基础上做合并/追加/删除，处理完后必须跳过下面的通用字段写入，
+			// 否则通用流程会用本次提交的原始内容再覆盖一次，导致上面的合并结果丢失（新增变覆盖、删除变只留删除项）。
+			switch f.Action {
+			case "update_triggers":
+				if triggers, has := f.Fields["triggers"]; has {
+					originRule := ar.RuleConfigJson.(map[string]interface{})
+					originRule["triggers"] = triggers
+					b, err := json.Marshal(originRule)
 					ginx.Dangerous(err)
-					ginx.Dangerous(ar.UpdateColumn(rt.Ctx, k, string(bytes)))
-				default:
-					ginx.Dangerous(ar.UpdateColumn(rt.Ctx, k, v))
+					candidate := *ar
+					candidate.RuleConfig = string(b)
+					ginx.Dangerous(candidate.ValidateRuleConfig(), http.StatusBadRequest)
+					ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"rule_config": string(b)}))
+				}
+
+			case "annotations_add":
+				if annotations, has := f.Fields["annotations"]; has {
+					annotationsMap := annotations.(map[string]interface{})
+					for k, v := range annotationsMap {
+						ar.AnnotationsJSON[k] = v.(string)
+					}
+					b, err := json.Marshal(ar.AnnotationsJSON)
+					ginx.Dangerous(err)
+					ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"annotations": string(b)}))
+				}
+
+			case "annotations_del":
+				if annotations, has := f.Fields["annotations"]; has {
+					annotationsKeys := annotations.(map[string]interface{})
+					for key := range annotationsKeys {
+						delete(ar.AnnotationsJSON, key)
+					}
+					b, err := json.Marshal(ar.AnnotationsJSON)
+					ginx.Dangerous(err)
+					ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"annotations": string(b)}))
+				}
+
+			case "callback_add":
+				// 增加一个 callback 地址
+				if callbacks, has := f.Fields["callbacks"]; has {
+					callback := callbacks.(string)
+					if !strings.Contains(ar.Callbacks, callback) {
+						ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"callbacks": ar.Callbacks + " " + callback}))
+					}
+				}
+
+			case "callback_del":
+				// 删除一个 callback 地址
+				if callbacks, has := f.Fields["callbacks"]; has {
+					callback := callbacks.(string)
+					ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"callbacks": strings.ReplaceAll(ar.Callbacks, callback, "")}))
+				}
+
+			case "datasource_change":
+				// 修改数据源
+				if datasourceQueries, has := f.Fields["datasource_queries"]; has {
+					bytes, err := json.Marshal(datasourceQueries)
+					ginx.Dangerous(err)
+					ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{"datasource_queries": bytes}))
+				}
+
+			default:
+				// 通用字段整体覆盖（对应前端 cover 模式及无特殊 action 的普通批量更新）
+				for k, v := range f.Fields {
+					// 检查 v 是否为各种切片类型
+					switch v.(type) {
+					case []interface{}, []int64, []int, []string:
+						// 将切片转换为 JSON 字符串
+						bytes, err := json.Marshal(v)
+						ginx.Dangerous(err)
+						ginx.Dangerous(ar.UpdateColumn(ctx, k, string(bytes)))
+					default:
+						ginx.Dangerous(ar.UpdateColumn(ctx, k, v))
+					}
 				}
 			}
+
+			// 统一更新更新时间和更新人，只有更新时间变了，告警规则才会被引擎拉取
+			ginx.Dangerous(ar.UpdateFieldsMap(ctx, map[string]interface{}{
+				"update_by": updateBy,
+				"update_at": updateAt,
+			}))
 		}
 
-		// 统一更新更新时间和更新人，只有更新时间变了，告警规则才会被引擎拉取
-		ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, map[string]interface{}{
-			"update_by": updateBy,
-			"update_at": updateAt,
-		}))
-	}
-
-	ginx.NewRender(c).Message(nil)
+		return nil
+	}))
 }
 
 func (rt *Router) alertRuleGet(c *gin.Context) {
@@ -702,6 +744,9 @@ func (rt *Router) alertRuleGet(c *gin.Context) {
 	ginx.Dangerous(err)
 
 	rt.AlertRuleModifyHook(ar)
+	if !rt.canOperate(c, "/alert-rules/put") {
+		ar.CallbacksJSON = nil
+	}
 	ginx.NewRender(c).Data(ar, err)
 }
 
@@ -719,6 +764,9 @@ func (rt *Router) alertRulePureGet(c *gin.Context) {
 		rt.bgroCheck(c, ar.GroupId)
 	}
 
+	if !rt.canOperate(c, "/alert-rules/put") {
+		ar.CallbacksJSON = nil
+	}
 	ginx.NewRender(c).Data(ar, err)
 }
 
@@ -777,6 +825,10 @@ func (rt *Router) alertRuleCallbacks(c *gin.Context) {
 	user := c.MustGet("user").(*models.User)
 	bussGroupIds, err := models.MyBusiGroupIds(rt.Ctx, user.Id)
 	ginx.Dangerous(err)
+	if !rt.canOperate(c, "/alert-rules/put") {
+		ginx.NewRender(c).Data([]string{}, nil)
+		return
+	}
 	if managedWeb(c) {
 		rt.managedWebGroups(c, "/alert-rules", nil)
 		ginx.NewRender(c).Data([]string{}, nil)
@@ -869,8 +921,16 @@ func (rt *Router) cloneToMachine(c *gin.Context) {
 		ginx.Bomb(http.StatusBadRequest, "ident_list is empty")
 	}
 
+	rt.requireOperation(c.MustGet("user").(*models.User), "/alert-rules")
 	alertRules, err := models.AlertRuleGetsByIds(rt.Ctx, f.Ids)
 	ginx.Dangerous(err)
+	gid := ginx.UrlParamInt64(c, "id")
+	for _, rule := range alertRules {
+		if rule.GroupId != gid {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+	}
+	rt.checkTargetPerm(c, f.IdentList)
 
 	re := regexp.MustCompile(`ident\s*=\s*\\".*?\\"`)
 
@@ -952,25 +1012,28 @@ func (rt *Router) batchAlertRuleClone(c *gin.Context) {
 		rt.bgrwCheck(c, bgid)
 	}
 
+	// Verify every source before the first write, including mixed-group batches.
+	rt.requireOperation(me, "/alert-rules")
+	sources, err := models.AlertRuleGetsByIds(rt.Ctx, f.RuleIds)
+	ginx.Dangerous(err)
+	rules := make(map[int64]models.AlertRule, len(sources))
+	for _, rule := range sources {
+		rt.bgroCheck(c, rule.GroupId)
+		rules[rule.Id] = rule
+	}
+
 	reterr := make(map[string]string, len(f.RuleIds))
 	lang := c.GetHeader("X-Language")
-
 	for _, arid := range f.RuleIds {
-		ar, err := models.AlertRuleGetById(rt.Ctx, arid)
 		for _, bgid := range f.Bgids {
-			// 为了让 bgid 和 arid 对应，将上面的 err 放到这里处理
-			if err != nil {
-				reterr[fmt.Sprintf("%d-%d", arid, bgid)] = translateText(lang, err.Error())
-				continue
-			}
-
-			if ar == nil {
+			ar, exists := rules[arid]
+			if !exists {
 				reterr[fmt.Sprintf("%d-%d", arid, bgid)] = i18n.Sprintf(lang, "alert rule not found")
 				continue
 			}
 
 			newAr := ar.Clone(me.Username, bgid)
-			err = newAr.Add(rt.Ctx)
+			err := newAr.Add(rt.Ctx)
 			if err != nil {
 				reterr[fmt.Sprintf("%d-%d", arid, bgid)] = translateText(lang, err.Error())
 				continue

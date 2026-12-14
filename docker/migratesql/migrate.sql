@@ -970,12 +970,18 @@ CREATE TABLE IF NOT EXISTS `site_access_projection` (
 CREATE TABLE IF NOT EXISTS `site_access_user` (
   `person_id` VARCHAR(64) NOT NULL, `issuer` VARCHAR(255) NOT NULL, `subject` VARCHAR(191) NOT NULL,
   `local_id` BIGINT NOT NULL, `group_id` BIGINT NOT NULL DEFAULT 0, `generated` BOOLEAN NOT NULL DEFAULT false,
+  `local_web` BOOLEAN NOT NULL DEFAULT FALSE, `web_preset_pending` BOOLEAN NOT NULL DEFAULT FALSE,
+  `default_team_id` BIGINT NOT NULL DEFAULT 0,
+  `default_team_suspended` BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (`person_id`), UNIQUE INDEX `idx_site_access_user_local` (`local_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS `site_access_audit` (
   `id` BIGINT NOT NULL AUTO_INCREMENT, `person_id` VARCHAR(64) NOT NULL, `site_id` VARCHAR(64) NOT NULL,
   `target_id` BIGINT NOT NULL, `request_id` VARCHAR(96) NOT NULL, `before` VARCHAR(64) NOT NULL,
-  `after` VARCHAR(64) NOT NULL, `created_at` BIGINT NOT NULL, PRIMARY KEY (`id`)
+  `after` VARCHAR(64) NOT NULL, `created_at` BIGINT NOT NULL,
+  local_user_id BIGINT NOT NULL DEFAULT 0, grant_id VARCHAR(64) NOT NULL DEFAULT '',
+  grant_version BIGINT NOT NULL DEFAULT 0, operation VARCHAR(191) NOT NULL DEFAULT '',
+  method VARCHAR(8) NOT NULL DEFAULT '', resource VARCHAR(255) NOT NULL DEFAULT '', PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS `site_access_event` (
   `key` VARCHAR(64) NOT NULL, `alert_id` BIGINT NOT NULL, `rule_id` BIGINT NOT NULL,
@@ -983,3 +989,54 @@ CREATE TABLE IF NOT EXISTS `site_access_event` (
   `attempts` BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (`key`),
   INDEX `idx_site_access_event_expiry` (`expires_at`), INDEX `idx_site_access_event_next` (`next_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Upgrade tables created by an earlier Center or a partially applied upgrade.
+-- MySQL 8 lacks ADD COLUMN IF NOT EXISTS. Add only the missing columns, once per table.
+SELECT GROUP_CONCAT(CONCAT('ADD COLUMN `', spec.col, '` ', spec.defn) SEPARATOR ', ')
+  INTO @site_columns
+  FROM (
+    SELECT 'local_web' AS col, 'BOOLEAN NOT NULL DEFAULT FALSE' AS defn
+    UNION ALL SELECT 'web_preset_pending', 'BOOLEAN NOT NULL DEFAULT FALSE'
+    UNION ALL SELECT 'default_team_id', 'BIGINT NOT NULL DEFAULT 0'
+    UNION ALL SELECT 'default_team_suspended', 'BOOLEAN NOT NULL DEFAULT FALSE'
+  ) AS spec
+  WHERE NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'site_access_user' AND column_name = spec.col
+  );
+SET @site_ddl = IFNULL(CONCAT('ALTER TABLE `site_access_user` ', @site_columns), 'DO 0');
+PREPARE site_upgrade FROM @site_ddl;
+EXECUTE site_upgrade;
+DEALLOCATE PREPARE site_upgrade;
+
+SELECT GROUP_CONCAT(CONCAT('ADD COLUMN `', spec.col, '` ', spec.defn) SEPARATOR ', ')
+  INTO @site_columns
+  FROM (
+    SELECT 'local_user_id' AS col, 'BIGINT NOT NULL DEFAULT 0' AS defn
+    UNION ALL SELECT 'grant_id', 'VARCHAR(64) NOT NULL DEFAULT '''''
+    UNION ALL SELECT 'grant_version', 'BIGINT NOT NULL DEFAULT 0'
+    UNION ALL SELECT 'operation', 'VARCHAR(191) NOT NULL DEFAULT '''''
+    UNION ALL SELECT 'method', 'VARCHAR(8) NOT NULL DEFAULT '''''
+    UNION ALL SELECT 'resource', 'VARCHAR(255) NOT NULL DEFAULT '''''
+  ) AS spec
+  WHERE NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'site_access_audit' AND column_name = spec.col
+  );
+SET @site_ddl = IFNULL(CONCAT('ALTER TABLE `site_access_audit` ', @site_columns), 'DO 0');
+PREPARE site_upgrade FROM @site_ddl;
+EXECUTE site_upgrade;
+DEALLOCATE PREPARE site_upgrade;
+
+-- Module-only upgrades may run before the core user schema exists.
+-- Center repeats this idempotent change after the user schema is ready.
+SELECT IF(COUNT(*) = 2,
+  'UPDATE users SET belong = ''OIDC'' WHERE belong = ''v17-control'' AND id IN (SELECT local_id FROM site_access_user WHERE `generated` = TRUE)',
+  'DO 0')
+  INTO @site_source_update
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name IN ('id', 'belong');
+PREPARE site_upgrade FROM @site_source_update;
+EXECUTE site_upgrade;
+DEALLOCATE PREPARE site_upgrade;
+-- End V1.7 managed site access.

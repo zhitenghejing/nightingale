@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext, useRef, useCallback } from 'react';
 import moment from 'moment';
 import _ from 'lodash';
@@ -84,6 +85,7 @@ const getSerieName = (metric: any) => {
 };
 
 export default function Graph(props: IProps) {
+  const can = useCanOperate();
   const { t } = useTranslation('promGraphCpt');
   const { datasourceList, darkMode: appDarkMode, siteInfo } = useContext(CommonStateContext);
   const darkMode = appDarkMode || localStorage.getItem('darkMode') === 'true' || document.body.classList.contains('theme-dark');
@@ -366,36 +368,38 @@ export default function Graph(props: IProps) {
             <>
               <Button
                 icon={
-                  <ShareAltOutlined
-                    onClick={() => {
-                      const dataProps = {
-                        type: 'timeseries',
-                        version: DASHBOARD_VERSION,
-                        name: promql,
-                        step: minStep,
-                        range: effectiveRange,
-                        ...lineGraphProps,
-                        targets: [
+                  can('/dashboards/share') ? (
+                    <ShareAltOutlined
+                      onClick={() => {
+                        const dataProps = {
+                          type: 'timeseries',
+                          version: DASHBOARD_VERSION,
+                          name: promql,
+                          step: minStep,
+                          range: effectiveRange,
+                          ...lineGraphProps,
+                          targets: [
+                            {
+                              expr: promql,
+                            },
+                          ],
+                          datasourceCate: 'prometheus',
+                          datasourceName: _.find(datasourceList, { id: datasourceValue })?.name,
+                          datasourceValue,
+                        };
+                        setTmpChartData([
                           {
-                            expr: promql,
+                            configs: JSON.stringify({
+                              dataProps,
+                            }),
                           },
-                        ],
-                        datasourceCate: 'prometheus',
-                        datasourceName: _.find(datasourceList, { id: datasourceValue })?.name,
-                        datasourceValue,
-                      };
-                      setTmpChartData([
-                        {
-                          configs: JSON.stringify({
-                            dataProps,
-                          }),
-                        },
-                      ]).then((res) => {
-                        const ids = res.dat;
-                        window.open(basePrefix + '/chart/' + ids);
-                      });
-                    }}
-                  />
+                        ]).then((res) => {
+                          const ids = res.dat;
+                          window.open(basePrefix + '/chart/' + ids);
+                        });
+                      }}
+                    />
+                  ) : null
                 }
               />
               {graphStandardOptionsType === 'horizontal' ? (

@@ -64,6 +64,23 @@ func (s *Service) CreateDownload(actor Actor, archiveID, revision int64, documen
 	return s.createExport(actor, archiveID, 0, 0, "zip", false, &downloadSelection{revision: revision, documentIDs: append([]int64(nil), documentIDs...)})
 }
 
+// OriginalZip records which jobs contain only unmodified originals. Mixed
+// packages must still require conversion access when permissions change
+// between job creation and download. The wire format remains "zip".
+const OriginalZip = "original_zip"
+
+func OriginalsOnly(documents []DocumentDownload) bool {
+	if len(documents) == 0 {
+		return false
+	}
+	for _, d := range documents {
+		if d.Format != "original" {
+			return false
+		}
+	}
+	return true
+}
+
 type DocumentDownload struct {
 	DocumentID int64  `json:"document_id"`
 	Format     string `json:"format"`
@@ -74,7 +91,7 @@ func (s *Service) CreateFormattedDownload(actor Actor, archiveID, revision int64
 	if revision <= 0 || len(documents) == 0 || len(documents) > MaxDocuments {
 		return nil, invalid("Choose documents to download and reload the archive if it has changed")
 	}
-	selection := &downloadSelection{revision: revision, formats: make(map[int64]string)}
+	selection := &downloadSelection{revision: revision, originalsOnly: OriginalsOnly(documents), formats: make(map[int64]string)}
 	for _, document := range documents {
 		selection.documentIDs = append(selection.documentIDs, document.DocumentID)
 		selection.formats[document.DocumentID] = document.Format
@@ -83,9 +100,10 @@ func (s *Service) CreateFormattedDownload(actor Actor, archiveID, revision int64
 }
 
 type downloadSelection struct {
-	revision    int64
-	documentIDs []int64
-	formats     map[int64]string
+	originalsOnly bool
+	revision      int64
+	documentIDs   []int64
+	formats       map[int64]string
 }
 
 func (s *Service) createExport(actor Actor, archiveID, documentID, versionID int64, format string, forReading bool, selection *downloadSelection) (*models.ArchiveExport, error) {
@@ -170,6 +188,9 @@ func (s *Service) createExport(actor Actor, archiveID, documentID, versionID int
 			}
 			job.DocumentVersionID = v.ID
 		}
+		if selection != nil && selection.originalsOnly {
+			job.Format = OriginalZip
+		}
 		if err := tx.Create(job).Error; err != nil {
 			return err
 		}
@@ -188,6 +209,7 @@ func (s *Service) createExport(actor Actor, archiveID, documentID, versionID int
 	if err != nil {
 		return nil, err
 	}
+	job.Format = format
 	go s.runExport(*job, selection)
 	return job, nil
 }

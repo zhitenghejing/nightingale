@@ -24,7 +24,15 @@ export const getUserInfoList = function (params = {}) {
     params,
   });
 };
+export const getNotificationRecipients = () => request('/api/n9e/self/notification-recipients', { method: RequestMethod.Get });
+
 export const getTeamInfoList = function (params?: { query: string; limit?: number }) {
+  return request('/api/n9e/self/team-options', {
+    method: RequestMethod.Get,
+    params: { limit: 5000, ...params },
+  });
+};
+export const getTeamManagementList = function (params?: { query: string; limit?: number }) {
   const data = params ? (params.limit ? params : { ...params, limit: 5000 }) : { limit: 5000 };
   return request(`/api/n9e/user-groups`, {
     method: RequestMethod.Get,

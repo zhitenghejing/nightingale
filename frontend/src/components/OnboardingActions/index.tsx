@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { notification } from 'antd';
 import { useTranslation } from 'react-i18next';
 
-import { basePrefix, isAnonymousPath } from '@/App';
+import { basePrefix, isAnonymousPath, CommonStateContext } from '@/App';
 import { IS_ENT } from '@/utils/constant';
 import { managedSiteSession } from '@/utils/managedSite';
 import { useIsAuthorized } from '@/components/AuthorizationWrapper';
@@ -65,15 +65,14 @@ export function OnboardingActionsProvider({ children }: { children: React.ReactN
   // 专业版同样需要这条引导线：中心端下发采集恰恰只在专业版，而它正是「装完机器之后干什么」
   // 最需要接力的一段。企业版另有自己的接入叙事（连 /landing 路由都是 !IS_ENT），维持关闭。
   // 三个动作走的都是 n9e 通用接口（大盘/告警规则导入、通知规则、发送测试），专业版一样有。
-  const enabled = !IS_ENT && !managedSiteSession;
+  const { profile } = React.useContext(CommonStateContext);
 
   const packPermitted = useIsAuthorized(ACTION_PERMS.pack);
   const notifyPermitted = useIsAuthorized(ACTION_PERMS.notify);
   const testPermitted = useIsAuthorized(ACTION_PERMS.test);
-  const permittedActions = React.useMemo(
-    () => ({ pack: packPermitted, notify: notifyPermitted, test: testPermitted }),
-    [packPermitted, notifyPermitted, testPermitted],
-  );
+  const enabled =
+    !IS_ENT && !managedSiteSession && profile?.person_type !== 'employee' && profile?.person_type !== 'engineer' && (packPermitted || notifyPermitted || testPermitted);
+  const permittedActions = React.useMemo(() => ({ pack: packPermitted, notify: notifyPermitted, test: testPermitted }), [packPermitted, notifyPermitted, testPermitted]);
 
   const openAction = React.useCallback(
     (key: OnboardingActionKey, payload?: OnboardingActionPayload) => {
@@ -88,10 +87,7 @@ export function OnboardingActionsProvider({ children }: { children: React.ReactN
     setCurrent((prev) => (key && prev?.key !== key ? prev : undefined));
   }, []);
 
-  const value = React.useMemo(
-    () => ({ current, openAction, closeAction, enabled, permittedActions }),
-    [current, openAction, closeAction, enabled, permittedActions],
-  );
+  const value = React.useMemo(() => ({ current, openAction, closeAction, enabled, permittedActions }), [current, openAction, closeAction, enabled, permittedActions]);
 
   return <OnboardingActionsContext.Provider value={value}>{children}</OnboardingActionsContext.Provider>;
 }
@@ -152,9 +148,7 @@ function ActionModals() {
       {/* 自己写的两个弹窗都做了取消守卫，用条件挂载，卸载即清干净本地状态 */}
       {current?.key === 'test' && <SendTestAlertModal notifyRuleId={current.payload?.notifyRuleId} onCancel={() => closeAction('test')} />}
       {/* 无 test 权限时不传 onRequestTestAlert：openAction 会拒绝打开，留个点了没反应的按钮更糟 */}
-      {current?.key === 'pack' && (
-        <HostMonitorPackModal onCancel={() => closeAction('pack')} onRequestTestAlert={permittedActions.test ? () => openAction('test') : undefined} />
-      )}
+      {current?.key === 'pack' && <HostMonitorPackModal onCancel={() => closeAction('pack')} onRequestTestAlert={permittedActions.test ? () => openAction('test') : undefined} />}
     </>
   );
 }

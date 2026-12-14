@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useMemo, useState } from 'react';
 import _ from 'lodash';
 import { Button, Modal, message, Switch } from 'antd';
@@ -31,6 +32,7 @@ const SortableBody = SortableContainer((props: React.HTMLAttributes<HTMLTableSec
 const SortableRow = SortableElement((props: React.HTMLAttributes<HTMLTableRowElement>) => <tr {...props} />);
 
 export default function Index() {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const [data, setData] = useState<EmbeddedProductResponse[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -53,7 +55,7 @@ export default function Index() {
         width: 40,
         className: 'embedded-product-sort-col',
         render: () => {
-          return <DragHandle disabled={saving} />;
+          return <DragHandle disabled={!can('/embedded-product/put') || saving} />;
         },
       },
       {
@@ -89,7 +91,7 @@ export default function Index() {
             <Switch
               size='small'
               checked={checked}
-              disabled={disabled}
+              disabled={!can('/embedded-product/put') || disabled}
               onChange={async (nextChecked) => {
                 if (disabled) return;
                 const prevHide = record.hide ?? true;
@@ -115,7 +117,7 @@ export default function Index() {
       dateColumn({ title: t('common:table.update_at'), dataIndex: 'update_at', unix: true, sortable: true, defaultSortOrder: 'descend' }) as any,
       updateByColumn({ title: t('common:table.update_by'), dataIndex: 'update_by', nickname: 'update_by_nickname' }) as any,
     ];
-  }, [t, userGroups, saving, hideSavingId]);
+  }, [can, t, userGroups, saving, hideSavingId]);
 
   useEffect(() => {
     fetchData();
@@ -154,15 +156,17 @@ export default function Index() {
     <PageLayout title={t('title')} doc='https://flashcat.cloud/docs/content/flashcat-monitor/nightingale-v9/usage/integrations/embedded-products/'>
       <div className='n9e'>
         <div className='flex justify-end items-center'>
-          <Button
-            type='primary'
-            onClick={() => {
-              setCurrentRecord(null);
-              setModalVisible(true);
-            }}
-          >
-            {t('common:btn.add')}
-          </Button>
+          {can('/embedded-product/add') && (
+            <Button
+              type='primary'
+              onClick={() => {
+                setCurrentRecord(null);
+                setModalVisible(true);
+              }}
+            >
+              {t('common:btn.add')}
+            </Button>
+          )}
         </div>
 
         <EnhancedTable
@@ -176,6 +180,7 @@ export default function Index() {
           rowActions={(record: EmbeddedProductResponse) => ({
             inline: [
               {
+                visible: can('/embedded-product/put'),
                 key: 'edit',
                 icon: 'edit',
                 text: t('common:btn.edit'),
@@ -185,6 +190,7 @@ export default function Index() {
                 },
               },
               {
+                visible: can('/embedded-product/delete'),
                 key: 'delete',
                 icon: 'delete',
                 text: t('common:btn.delete'),
@@ -223,6 +229,7 @@ export default function Index() {
                     helperClass='n9e-embedded-products-row-dragging'
                     hideSortableGhost
                     onSortEnd={async ({ oldIndex, newIndex }) => {
+                      if (!can('/embedded-product/put')) return;
                       if (saving || oldIndex === newIndex) return;
                       const oldData = data;
                       const newData = arrayMoveImmutable(oldData, oldIndex, newIndex);

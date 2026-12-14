@@ -66,7 +66,7 @@ func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write
 	if a.user.IsAdmin() {
 		return a.grant.GroupIDs, nil // Even an approved local administrator stays in the channel scope.
 	}
-	teams, err := models.MyGroupIds(mctx, a.user.Id)
+	teams, err := a.teams(mctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,11 +80,25 @@ func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write
 	}
 	intersection := make([]int64, 0, len(local))
 	for _, id := range local {
-		if id > 0 && slices.Contains(a.grant.GroupIDs, id) && !slices.Contains(intersection, id) {
+		if id > 0 && (a.grant.localWeb() || slices.Contains(a.grant.GroupIDs, id)) && !slices.Contains(intersection, id) {
 			intersection = append(intersection, id)
 		}
 	}
 	return intersection, nil
+}
+
+func (a access) teams(ctx *nctx.Context) ([]int64, error) {
+	teams, err := models.MyGroupIds(ctx, a.user.Id)
+	if err == nil && a.link.GroupID > 0 {
+		switch {
+		case a.grant.localWeb():
+			teams = slices.DeleteFunc(teams, func(id int64) bool { return id == a.link.GroupID })
+		case a.link.LocalWeb && !slices.Contains(teams, a.link.GroupID):
+			// Keep the machine-channel projection independent of native Web ACLs.
+			teams = append(teams, a.link.GroupID)
+		}
+	}
+	return teams, err
 }
 
 func recordID(raw string) (int64, error) {

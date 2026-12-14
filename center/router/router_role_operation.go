@@ -53,10 +53,46 @@ func (rt *Router) roleBindOperation(c *gin.Context) {
 	var ops []string
 	ginx.BindJSON(c, &ops)
 
-	ginx.NewRender(c).Message(models.RoleOperationBind(rt.Ctx, role.Name, ops))
+	if ops == nil {
+		ginx.Bomb(http.StatusBadRequest, "operations must be a list")
+	}
+	business, err := cconf.MaintainerOperations()
+	ginx.Dangerous(err)
+	known := map[string]bool{}
+	for _, op := range cconf.GetAllOps(rt.Operations.Ops) {
+		known[op.Name] = true
+	}
+	unique := make([]string, 0, len(ops))
+	seen := map[string]bool{}
+	for _, op := range ops {
+		if !known[op] {
+			ginx.Bomb(http.StatusBadRequest, "unknown operation")
+		}
+		if _, allowed := business[op]; cconf.IsSiteRole(role.Name) && !allowed {
+			ginx.Bomb(http.StatusForbidden, "site roles are limited to business operations")
+		}
+		if !seen[op] {
+			unique = append(unique, op)
+			seen[op] = true
+		}
+	}
+	// Preserve legacy/extension operations outside this edition's catalog,
+	// without letting the client introduce arbitrary new keys.
+	if !cconf.IsSiteRole(role.Name) {
+		previous, err := models.OperationsOfRole(rt.Ctx, []string{role.Name})
+		ginx.Dangerous(err)
+		for _, op := range previous {
+			if !known[op] {
+				unique = append(unique, op)
+			}
+		}
+	}
+	ginx.NewRender(c).Message(role.BindOperations(rt.Ctx, unique))
 }
 
 func (rt *Router) operations(c *gin.Context) {
+	business, err := cconf.MaintainerOperations()
+	ginx.Dangerous(err)
 	var ops []cconf.Ops
 	for _, v := range rt.Operations.Ops {
 		newOp := cconf.Ops{
@@ -65,7 +101,9 @@ func (rt *Router) operations(c *gin.Context) {
 			Ops:   []cconf.SingleOp{},
 		}
 		for i := range v.Ops {
+			_, isBusiness := business[v.Ops[i].Name]
 			op := cconf.SingleOp{
+				Business: isBusiness, Level: cconf.OperationLevel(v.Ops[i].Name, isBusiness),
 				Name:  v.Ops[i].Name,
 				Cname: translateText(c.GetHeader("X-Language"), v.Ops[i].Cname),
 			}

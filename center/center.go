@@ -124,7 +124,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		}
 	}()
 	var managedSite *siteaccess.Service
-	if config.Center.SiteAccess.Enable {
+	if config.Center.SiteAccess.Enable && config.Center.SiteAccess.SiteID == "" {
+		logger.Info("managed login awaiting Center.SiteAccess enrollment; local login is available")
+	} else if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
 		if err != nil {
 			logger.Errorf("site access unavailable: %v", err)

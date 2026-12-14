@@ -241,11 +241,15 @@ func (rt *Router) archiveUpload(c *gin.Context) {
 	}
 	defer f.Close()
 	documentID, _ := strconv.ParseInt(c.Request.FormValue("document_id"), 10, 64)
+	if documentID != 0 {
+		rt.requireOperation(c.MustGet("user").(*models.User), "/archives/put")
+	}
 	epoch, _ := strconv.ParseInt(c.Request.FormValue("epoch"), 10, 64)
 	v, err := rt.archiveService().Upload(archiveActor(c), archiveInt(c, "id"), documentID, header.Filename, c.Request.FormValue("purpose"), c.Request.FormValue("session_id"), epoch, f)
 	archiveResult(c, v, err)
 }
 func (rt *Router) archiveUploadAsset(c *gin.Context) {
+	rt.requireOperation(c.MustGet("user").(*models.User), "/archives/put")
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, archives.MaxImageBytes+1024*1024)
 	f, header, err := c.Request.FormFile("file")
 	if err != nil {
@@ -258,6 +262,9 @@ func (rt *Router) archiveUploadAsset(c *gin.Context) {
 	archiveResult(c, v, err)
 }
 func (rt *Router) archiveFile(c *gin.Context) {
+	if c.Query("download") == "true" {
+		rt.requireOperation(c.MustGet("user").(*models.User), "/archives/download")
+	}
 	svc := rt.archiveService()
 	b, file, err := svc.Blob(archiveInt(c, "file_id"))
 	if err != nil {
@@ -401,12 +408,41 @@ func (rt *Router) archiveExportCreate(c *gin.Context) {
 	if !archiveBind(c, &in) {
 		return
 	}
+	if !in.ForReading || in.Format != "pdf" {
+		rt.requireOperation(c.MustGet("user").(*models.User), "/archives/export")
+	}
+	if in.Format == "zip" {
+		rt.requireOperation(c.MustGet("user").(*models.User), "/archives/download")
+	}
 	v, err := rt.archiveService().CreateExport(archiveActor(c), archiveInt(c, "id"), in.DocumentID, in.VersionID, in.Format, in.ForReading)
 	archiveResult(c, v, err)
 }
+
+// A preview job is private to its creator. Attachment delivery re-checks
+// current permissions even for a job created before a local role change.
+func (rt *Router) authorizeArchiveJob(c *gin.Context, v *models.ArchiveExport, inline bool) {
+	user := c.MustGet("user").(*models.User)
+	if !user.IsAdmin() && v.CreateBy != user.Id {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
+	if inline && v.Format == "pdf" {
+		return
+	}
+	if v.Format == "zip" || v.Format == archives.OriginalZip {
+		rt.requireOperation(user, "/archives/download")
+	}
+	if v.Format != archives.OriginalZip {
+		rt.requireOperation(user, "/archives/export")
+	}
+}
+
 func (rt *Router) archiveExportStatus(c *gin.Context) {
 	v, _, err := rt.archiveService().Export(c.Param("export_id"))
 	if v != nil {
+		rt.authorizeArchiveJob(c, v, true)
+		if v.Format == archives.OriginalZip {
+			v.Format = "zip"
+		}
 		v.Error = i18nx.Translate(c.GetHeader("X-Language"), v.Error)
 	}
 	archiveResult(c, v, err)
@@ -423,6 +459,9 @@ func (rt *Router) archiveDownloadCreate(c *gin.Context) {
 	}
 	var v *models.ArchiveExport
 	var err error
+	if !archives.OriginalsOnly(in.Documents) {
+		rt.requireOperation(c.MustGet("user").(*models.User), "/archives/export")
+	}
 	if in.Documents != nil {
 		if in.DocumentIDs != nil {
 			archiveResult(c, nil, &archives.Problem{Status: 422, Code: "invalid_archive", Message: "Specify one document selection format"})
@@ -446,6 +485,7 @@ func (rt *Router) archiveExportFile(c *gin.Context) {
 		return
 	}
 	inline := c.Query("inline") == "true" && (v.Format == "pdf" || v.Format == "annotated_pdf" || v.Format == "information_pdf")
+	rt.authorizeArchiveJob(c, v, inline)
 	if !inline {
 		if err := svc.Audit(archiveActor(c), v.ArchiveID, v.DocumentID, "download_export", gin.H{"job": v.ID, "format": v.Format}); err != nil {
 			archiveResult(c, nil, err)

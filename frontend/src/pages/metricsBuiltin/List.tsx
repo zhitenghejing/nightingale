@@ -68,6 +68,7 @@ export default function index() {
   const [explorerDrawerVisible, setExplorerDrawerVisible] = useState(false);
   const [explorerDrawerData, setExplorerDrawerData] = useState<Record>();
   const [actionAuth, setActionAuth] = useState({
+    export: false,
     add: false,
     edit: false,
     delete: false,
@@ -289,7 +290,8 @@ export default function index() {
     getMenuPerm().then((res) => {
       const { dat } = res;
       setActionAuth({
-        add: _.includes(dat, '/builtin-metrics/add'),
+        export: _.includes(dat, '/builtin-metrics/export'),
+      add: _.includes(dat, '/builtin-metrics/add'),
         edit: _.includes(dat, '/builtin-metrics/put'),
         delete: _.includes(dat, '/builtin-metrics/del'),
       });
@@ -435,7 +437,7 @@ export default function index() {
                     {t('add_btn')}
                   </Button>
                 )}
-                {(actionAuth.add || actionAuth.delete) && (
+                {(actionAuth.add || actionAuth.delete || actionAuth.export) && (
                   <Dropdown
                     overlay={
                       <ul className='ant-dropdown-menu'>
@@ -453,7 +455,7 @@ export default function index() {
                             <span>{t('batch.import.title')}</span>
                           </li>
                         )}
-                        {actionAuth.add && (
+                        {actionAuth.export && (
                           <li
                             className='ant-dropdown-menu-item'
                             onClick={() => {

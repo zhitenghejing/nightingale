@@ -4,7 +4,7 @@ import { FormListFieldData } from 'antd/lib/form/FormList';
 import { useTranslation } from 'react-i18next';
 import _ from 'lodash';
 
-import { getUserInfoList, getTeamInfoList } from '@/services/manage';
+import { getNotificationRecipients, getTeamInfoList } from '@/services/manage';
 import { SIZE } from '@/utils/constant';
 
 import { NS } from '../../../constants';
@@ -22,7 +22,7 @@ export default function UserInfo(props: Props) {
   const form = Form.useFormInstance();
 
   useEffect(() => {
-    getUserInfoList({ limit: 5000 })
+    getNotificationRecipients()
       .then((res) => {
         setUserOptions(
           _.map(res?.dat?.list, (item) => {

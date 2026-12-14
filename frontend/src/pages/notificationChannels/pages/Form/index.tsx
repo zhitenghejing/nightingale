@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect } from 'react';
 import _ from 'lodash';
 import { Form, Space, Input, Switch, Button, Row, Col, Tooltip } from 'antd';
@@ -38,6 +39,7 @@ interface Props {
 }
 
 export default function FormCpt(props: Props) {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const location = useLocation();
   const [form] = Form.useForm();
@@ -200,20 +202,21 @@ export default function FormCpt(props: Props) {
                     {t('common:btn.save')}
                   </Button>
                   {/* 测试放在保存旁边：配完就能验证，不必先存下来再回来试 */}
-                  {requestType !== 'external_push' && (
-                    <TestModal
-                      form={form}
-                      onBeforeOpen={() =>
-                        form.validateFields().catch((err) => {
-                          if (!err?.errorFields) {
-                            console.error(err);
-                          }
-                          scrollToFirstError();
-                          throw err;
-                        })
-                      }
-                    />
-                  )}
+                  {requestType !== 'external_push' &&
+                    (can('/notification-channels/test') ? (
+                      <TestModal
+                        form={form}
+                        onBeforeOpen={() =>
+                          form.validateFields().catch((err) => {
+                            if (!err?.errorFields) {
+                              console.error(err);
+                            }
+                            scrollToFirstError();
+                            throw err;
+                          })
+                        }
+                      />
+                    ) : null)}
                   <Link to={{ pathname: `/${NS}`, search: `?page=${getPageFromSearch(location.search)}` }}>
                     <Button>{t('common:btn.cancel')}</Button>
                   </Link>

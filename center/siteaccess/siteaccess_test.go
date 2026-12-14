@@ -18,9 +18,11 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -44,6 +46,11 @@ func fixture(t *testing.T) (*Service, Snapshot, Actor) {
 		t.Fatal(err)
 	}
 	for _, record := range []any{
+		&models.UserGroup{Id: 1, Name: "default", CreateBy: "root"},
+		&models.UserGroup{Id: 7, Name: "renamed staff", CreateBy: cconf.EmployeeTeamOwner},
+		&models.BusiGroupMember{BusiGroupId: 1, UserGroupId: 7, PermFlag: "ro"},
+		&models.Role{Name: cconf.EmployeeRole},
+		&models.BusiGroupMember{BusiGroupId: 1, UserGroupId: 1, PermFlag: "rw"},
 		&models.BusiGroup{Id: 1, Name: "permitted"}, &models.BusiGroup{Id: 2, Name: "unapproved"},
 		&models.AlertCurEvent{Id: 1, RuleName: "known", GroupId: 1, PromQl: "do not expose"},
 		&models.AlertCurEvent{Id: 2, RuleName: "secret", GroupId: 2},
@@ -92,6 +99,37 @@ func TestSyncRetainsSiteRoleChanges(t *testing.T) {
 	var count int64
 	if err := s.db.Model(&models.RoleOperation{}).Where("role_name = ? AND operation = ?", managedRole, opNote).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("sync restored a site administrator's removed permission: count=%d error=%v", count, err)
+	}
+}
+
+func TestManagedEngineerOIDCSource(t *testing.T) {
+	s, snapshot, _ := fixture(t)
+	var old models.User
+	if err := s.db.Where("roles = ?", managedRole).First(&old).Error; err != nil || old.Belong != "OIDC" {
+		t.Fatalf("legacy Web engineer source = %q, err = %v", old.Belong, err)
+	}
+	if err := s.db.Create(&models.Role{Name: cconf.MaintainerRole}).Error; err != nil {
+		t.Fatal(err)
+	}
+	eng := Person{ID: "new", Issuer: s.cfg.Issuer, Subject: "new-sub", Username: "wangwu", Name: "王五", Kind: "engineer", Active: true}
+	web := snapshot.Grants[0]
+	web.ID, web.PersonID, web.WebScope, web.GroupIDs = "new-web", eng.ID, localWebScope, nil
+	snapshot.People = append(snapshot.People, eng)
+	snapshot.Grants = append(snapshot.Grants, web)
+	snapshot.Version++
+	if _, err := s.apply(context.Background(), snapshot, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var user models.User
+	if err := s.db.Where("username = ?", "ZT_wangwu").First(&user).Error; err != nil ||
+		user.Belong != "OIDC" || user.Nickname != eng.Name || user.Roles != cconf.MaintainerRole {
+		t.Fatalf("unexpected managed engineer: source=%q roles=%q err=%v", user.Belong, user.Roles, err)
+	}
+	if err := s.db.Where("group_id = ? AND user_id = ?", 1, user.Id).First(&models.UserGroupMember{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.LocalEmployee(context.Background(), eng.Issuer, eng.Subject); err == nil {
+		t.Fatal("engineer admitted as an employee based on account source")
 	}
 }
 
@@ -216,7 +254,7 @@ func TestRemoteSiteScopeAndPreciseRevocation(t *testing.T) {
 
 func TestMachineChannelAndEmployeeMapping(t *testing.T) {
 	s, snapshot, web := fixture(t)
-	employee := Person{ID: "employee-1", Issuer: s.cfg.Issuer, Subject: "employee-sub", Name: "New employee", Kind: "employee", Active: true}
+	employee := Person{ID: "employee-1", Issuer: s.cfg.Issuer, Subject: "employee-sub", Name: "张三", Username: "zhangsan", Kind: "employee", Active: true}
 	old := models.User{Username: "legacy", Nickname: "Old employee", Roles: managedRole, Password: "old-hash"}
 	if err := s.db.Create(&old).Error; err != nil {
 		t.Fatal(err)
@@ -228,11 +266,14 @@ func TestMachineChannelAndEmployeeMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	user, _, err := s.LocalEmployee(context.Background(), employee.Issuer, employee.Subject)
-	if err != nil || user.Id == 0 || user.Roles != "" {
-		t.Fatalf("local employee did not start unprivileged: %v", err)
+	if err != nil || user.Id == 0 || user.Roles != cconf.EmployeeRole || user.Username != "zhangsan" || user.Nickname != "张三" {
+		t.Fatalf("local employee did not start with the read-only preset: %v", err)
+	}
+	if user.Belong != "OIDC" {
+		t.Fatalf("new employee source = %q", user.Belong)
 	}
 	bound, _, err := s.LocalEmployee(context.Background(), legacy.Issuer, legacy.Subject)
-	if err != nil || bound.Id != old.Id || bound.Roles != old.Roles {
+	if err != nil || bound.Id != old.Id || bound.Roles != old.Roles || bound.Belong != old.Belong {
 		t.Fatalf("old permissions not preserved: %v", err)
 	}
 	allowed, readOnly := s.LANAccess(context.Background(), user.Id, true, 0, false)
@@ -269,6 +310,83 @@ func TestMachineChannelAndEmployeeMapping(t *testing.T) {
 	}
 	if allowed, _ := s.LANAccess(context.Background(), user.Id, true, 0, false); allowed {
 		t.Fatal("removed employee can use an existing LAN session")
+	}
+}
+
+func TestEmployeeOnboardingPreservesLocalChanges(t *testing.T) {
+	s, snapshot, _ := fixture(t)
+	ctx := context.Background()
+	p := Person{ID: "emp-1", Issuer: s.cfg.Issuer, Subject: "emp-1", Username: "zhangsan", Name: "张三", Kind: "employee", Active: true}
+	snapshot.People = append(snapshot.People, p)
+	sync := func() {
+		snapshot.Version++
+		if _, err := s.apply(ctx, snapshot, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync()
+	var count int64
+	if err := s.db.Model(&models.SiteAccessUser{}).Where("person_id=?", p.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("premature enrollment: %v", err)
+	}
+	u, _, err := s.LocalEmployee(ctx, p.Issuer, p.Subject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int64) {
+		t.Helper()
+		var groups []int64
+		if err := s.db.Model(&models.UserGroupMember{}).Where("user_id=?", u.Id).Pluck("group_id", &groups).Error; err != nil || len(groups) != 1 || groups[0] != want {
+			t.Fatalf("team %v, err %v", groups, err)
+		}
+	}
+	check(7)
+	verified, grace, err := s.EmployeeSession(ctx, u, 0, false)
+	identity, ok := ManagedIdentity(verified)
+	if err != nil || grace || !ok || !identity.LocalWeb || !identity.Employee || len(identity.Groups) != 1 || identity.Groups[0] != 1 || len(identity.WriteGroups) != 0 {
+		t.Fatalf("invalid employee scope: %+v err=%v", identity, err)
+	}
+	if _, _, err := s.EmployeeSession(ctx, u, 1, false); err == nil {
+		t.Fatal("accepted another session version")
+	}
+	if err := s.db.Model(&models.User{}).Where("id=?", u.Id).Update("roles", "Custom").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&models.UserGroupMember{}).Where("user_id=?", u.Id).Update("group_id", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	sync()
+	relogin, _, err := s.LocalEmployee(ctx, p.Issuer, p.Subject)
+	if err != nil || relogin.Id != u.Id || relogin.Roles != "Custom" {
+		t.Fatalf("permissions overwritten: %v", err)
+	}
+	check(1)
+	fresh, err := identity.Refresh(ctx)
+	if err != nil || len(fresh.WriteGroups) != 1 || fresh.WriteGroups[0] != 1 {
+		t.Fatalf("new scope was not applied: %v", err)
+	}
+	snapshot.People[len(snapshot.People)-1].Active = false
+	sync()
+	if identity.Recheck(ctx) == nil {
+		t.Fatal("employee retained authorization after revocation")
+	}
+}
+func TestEmployeeOnboardingRejectsSameNameAndProtectedUsers(t *testing.T) {
+	s, snapshot, _ := fixture(t)
+	ctx := context.Background()
+	if err := s.db.Create(&models.User{Username: "existing", Roles: "Standard"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"EXISTING", "root", "zT_admin", "admin"} {
+		p := Person{ID: "staff-" + strconv.Itoa(i), Issuer: s.cfg.Issuer, Subject: name, Username: name, Name: "员工", Kind: "employee", Active: true}
+		snapshot.People = append(snapshot.People, p)
+		snapshot.Version++
+		if _, err := s.apply(ctx, snapshot, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.LocalEmployee(ctx, p.Issuer, p.Subject); err == nil {
+			t.Errorf("accepted employee name %s", name)
+		}
 	}
 }
 
@@ -470,5 +588,110 @@ func TestNativeAlertQueueFiltersCandidatesAndKeepsRetry(t *testing.T) {
 	var queued int64
 	if err := s.db.Model(&models.SiteAccessEvent{}).Count(&queued).Error; err != nil || queued != 0 {
 		t.Fatalf("event was not removed after acknowledgment: %v %d", err, queued)
+	}
+}
+
+func TestSiteLocalApplicationPages(t *testing.T) {
+	for _, route := range []string{"/event-pipelines-executions", "/embedded-product/9", "/help/notification-tpls", "/job-task/1/output/12/stdout"} {
+		if !localAppPage(route) || pageRoute(route) {
+			t.Errorf("missing site-local page %s", route)
+		}
+	}
+	for _, route := range []string{"/help/notification-settings", "/help/sso", "/system", "/users", "/roles", "/user-groups", "/help/notification-tpls/edit", "/api/n9e/users"} {
+		if localAppPage(route) {
+			t.Errorf("unexpected site-local page %s", route)
+		}
+	}
+}
+
+func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
+	for _, mode := range []string{"mobile", "notify", "missing-preset", "role-edited", "team-edited", "legacy-web-first"} {
+		t.Run(mode, func(t *testing.T) {
+			s, snap, actor := fixture(t)
+			ctx := context.Background()
+			require.NoError(t, s.db.Create(&models.Role{Name: cconf.MaintainerRole}).Error)
+			for _, op := range []string{opAlerts, opTargets} {
+				require.NoError(t, s.db.Create(&models.RoleOperation{RoleName: cconf.MaintainerRole, Operation: op}).Error)
+			}
+			p := snap.People[0]
+			p.ID, p.Subject, p.Username = "next", "next-subject", "newstaff"
+			machine, web := snap.Grants[1], snap.Grants[0]
+			if mode == "notify" {
+				machine = snap.Grants[2]
+			}
+			machine.ID, machine.PersonID = "next-machine", p.ID
+			web.ID, web.PersonID = "next-web", p.ID
+			snap.People = append(snap.People, p)
+			snap.Grants = append(snap.Grants, machine)
+			apply := func() acknowledgment {
+				t.Helper()
+				snap.Version++
+				ack, err := s.apply(ctx, snap, time.Now())
+				require.NoError(t, err)
+				require.Empty(t, ack.FailedPersonIDs)
+				return ack
+			}
+			require.Contains(t, apply().ReadyGrantIDs, machine.ID)
+			var link models.SiteAccessUser
+			require.NoError(t, s.db.First(&link, "person_id = ?", p.ID).Error)
+			user := func() models.User {
+				var u models.User
+				require.NoError(t, s.db.First(&u, "id = ?", link.LocalID).Error)
+				return u
+			}
+			inDefault := func() bool {
+				var n int64
+				require.NoError(t, s.db.Model(&models.UserGroupMember{}).Where("user_id=? AND group_id=1", link.LocalID).Count(&n).Error)
+				return n > 0
+			}
+			require.False(t, inDefault())
+			require.Equal(t, managedRole, user().Roles)
+			actor.PersonID, actor.Subject, actor.GrantID = p.ID, p.Subject, web.ID
+			_, err := s.authorize(ctx, s.db, actor, time.Now(), false)
+			require.ErrorIs(t, err, errForbidden)
+			switch mode {
+			case "missing-preset":
+				require.NoError(t, s.db.Where("name = ?", cconf.MaintainerRole).Delete(&models.Role{}).Error)
+			case "role-edited":
+				require.NoError(t, s.db.Model(&models.User{}).Where("id=?", link.LocalID).Update("roles", "Custom").Error)
+			case "team-edited":
+				require.NoError(t, s.db.Create(&models.UserGroupMember{GroupId: 7, UserId: link.LocalID}).Error)
+			case "legacy-web-first":
+				snap.Grants = append(snap.Grants, web)
+				require.Contains(t, apply().ReadyGrantIDs, web.ID)
+				snap.Grants = snap.Grants[:len(snap.Grants)-1]
+			}
+			web.WebScope, web.GroupIDs = localWebScope, nil
+			snap.Grants = append(snap.Grants, web)
+			ack := apply()
+			if mode == "missing-preset" {
+				require.Contains(t, ack.ReadyGrantIDs, machine.ID)
+				require.NotContains(t, ack.ReadyGrantIDs, web.ID)
+				_, err = s.authorize(ctx, s.db, actor, time.Now(), false)
+				require.ErrorIs(t, err, errForbidden)
+				require.False(t, inDefault())
+				require.NoError(t, s.db.Create(&models.Role{Name: cconf.MaintainerRole}).Error)
+				ack = apply()
+			}
+			require.Contains(t, ack.ReadyGrantIDs, web.ID)
+			_, err = s.authorize(ctx, s.db, actor, time.Now(), false)
+			require.NoError(t, err)
+			require.Equal(t, "ZT_newstaff", user().Username)
+			if mode == "mobile" || mode == "notify" || mode == "missing-preset" {
+				require.Contains(t, ack.ReadyGrantIDs, machine.ID)
+				require.True(t, inDefault())
+				require.Equal(t, cconf.MaintainerRole, user().Roles)
+				require.NoError(t, s.db.Where("group_id=1 AND user_id=?", link.LocalID).Delete(&models.UserGroupMember{}).Error)
+				apply()
+				require.False(t, inDefault(), "sync must not restore a membership removed locally")
+			} else {
+				require.False(t, inDefault())
+				if mode == "role-edited" {
+					require.Equal(t, "Custom", user().Roles)
+				} else {
+					require.Equal(t, managedRole, user().Roles)
+				}
+			}
+		})
 	}
 }

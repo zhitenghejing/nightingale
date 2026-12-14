@@ -56,7 +56,7 @@ func (rt *Router) serveRDPConsole(parent context.Context, ticket terminalTicket,
 			}
 		}
 	}()
-	ticker := time.NewTicker(terminalPingEvery)
+	ticker := time.NewTicker(ticket.checkInterval())
 	defer ticker.Stop()
 	for {
 		select {
@@ -74,7 +74,10 @@ func (rt *Router) serveRDPConsole(parent context.Context, ticket terminalTicket,
 				return
 			}
 			check, stop := context.WithTimeout(ctx, 5*time.Second)
-			err := term.CheckAccess(check)
+			err := rt.managedTerminalRecheck(check, ticket)
+			if err == nil {
+				err = term.CheckAccess(check)
+			}
 			stop()
 			if err != nil {
 				output.status("closed", "RDP console access or connection changed")

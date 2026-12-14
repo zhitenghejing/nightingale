@@ -13,7 +13,7 @@ import (
 )
 
 func (rt *Router) configSiteAccess() {
-	if rt.SiteAccess != nil || !rt.Center.SiteAccess.Enable || rt.Ctx == nil || !rt.Ctx.IsCenter {
+	if rt.SiteAccess != nil || !rt.Center.SiteAccess.Enable || rt.Center.SiteAccess.SiteID == "" || rt.Ctx == nil || !rt.Ctx.IsCenter {
 		return
 	}
 	access, err := siteaccess.New(rt.Center.SiteAccess, rt.Ctx.DB, rt.Redis)
@@ -103,6 +103,13 @@ func managedWeb(c *gin.Context) bool {
 
 func checkManagedWebGroup(c *gin.Context, gid int64) {
 	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && (gid <= 0 || !slices.Contains(identity.Groups, gid)) {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
+}
+
+func checkManagedWebWriteGroup(c *gin.Context, gid int64) {
+	checkManagedWebGroup(c, gid)
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb && !slices.Contains(identity.WriteGroups, gid) {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 }

@@ -1,18 +1,23 @@
 /** @jest-environment jsdom */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { CommonStateContext } from '@/App';
 import { Form, Input } from 'antd';
 import { collectionRequest } from '@/services/collection';
 import { RequestMethod } from '@/store/common';
 import TemplateFields from './TemplateFields';
 import { activeFields, connectionFields } from '@/pages/builtInComponents/catalog';
+jest.mock('@/App', () => ({
+  CommonStateContext: require('react').createContext({ perms: ['/collection/probe'] }),
+}));
+
 jest.mock('@/services/collection', () => ({ collectionRequest: jest.fn() }));
 
-function FormFixture({ adapter }: { adapter: 'mysql' | 'redfish' }) {
+function FormFixture({ adapter }: { adapter: 'mysql' | 'redfish' | 'ssh' }) {
   const [form] = Form.useForm();
   return (
     <Form form={form} initialValues={{ parameters: { tls: 'verify' } }}>
-      <TemplateFields form={form} fields={connectionFields(adapter)} credentials={[]} group={1} />
+      <TemplateFields form={form} adapter={adapter} fields={connectionFields(adapter)} credentials={[]} group={1} />
       <button type='button' onClick={() => form.setFieldsValue({ parameters: { tls: 'ca' } })}>
         指定 CA
       </button>
@@ -59,10 +64,24 @@ test('SSH fingerprint discovery fills the field only after acceptance', async ()
   const input = screen.getByLabelText('SSH 主机指纹') as HTMLInputElement;
   fireEvent.click(screen.getByRole('button', { name: '获取指纹' }));
   expect(collectionRequest).toHaveBeenCalledWith('probes/ssh-host-key', RequestMethod.Post, {
-    address: '192.0.2.22', port: 22, group_id: 1, collector_id: 'ssh', template_version_id: 'v1',
+    address: '192.0.2.22',
+    port: 22,
+    group_id: 1,
+    collector_id: 'ssh',
+    template_version_id: 'v1',
   });
   await screen.findByText(fingerprint);
   expect(input.value).toBe('');
   fireEvent.click(screen.getByRole('button', { name: /^接\s*受$/ }));
   expect(input.value).toBe(fingerprint);
+});
+
+test('collection editing alone does not grant a network probe', () => {
+  render(
+    <CommonStateContext.Provider value={{ perms: ['/collection/write'] } as any}>
+      <FormFixture adapter='ssh' />
+    </CommonStateContext.Provider>,
+  );
+  expect(screen.queryByRole('button', { name: '获取指纹' })).toBeNull();
+  expect(screen.getByLabelText('SSH 主机指纹')).toBeTruthy();
 });

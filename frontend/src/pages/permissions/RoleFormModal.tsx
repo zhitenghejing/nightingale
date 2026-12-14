@@ -50,6 +50,7 @@ function CateFormModal(props: ModalWrapProps & IProps) {
           rules={[
             {
               required: true,
+              pattern: /^\S+$/,
             },
           ]}
           required

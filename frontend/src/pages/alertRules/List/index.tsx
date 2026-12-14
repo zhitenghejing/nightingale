@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router-dom';
@@ -27,6 +28,7 @@ function HeaderExtra(
     clearSelection?: () => void;
   },
 ) {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
   const { businessGroup, groupedDatasourceList, reloadGroupedDatasourceList, datasourceCateOptions } = useContext(CommonStateContext);
   const history = useHistory();
@@ -34,49 +36,56 @@ function HeaderExtra(
 
   return (
     <Space>
-      {businessGroup.isLeaf && gids !== '-2' && (
-        <Button
-          type='primary'
-          onClick={() => {
-            history.push(`/alert-rules/add/${businessGroup.id}`);
-          }}
-          className='strategy-table-search-right-create'
-        >
-          {t('common:btn.add')}
-        </Button>
-      )}
-      {businessGroup.isLeaf && businessGroup.id && gids !== '-2' && (
-        <Button
-          onClick={() => {
-            if (businessGroup.id && getList) {
-              Import({
-                busiId: businessGroup.id,
-                refreshList: getList,
-                groupedDatasourceList,
-                reloadGroupedDatasourceList,
-                datasourceCateOptions,
-              });
-            }
-          }}
-        >
-          {t('common:btn.import')}
-        </Button>
-      )}
-      {getList && (
-        <MoreOperations
-          bgid={businessGroup.id}
-          isLeaf={!!(businessGroup.isLeaf && businessGroup.id && gids !== '-2')}
-          selectRowKeys={selectRowKeys}
-          selectedRows={selectedRows}
-          getAlertRules={getList}
-          clearSelection={clearSelection}
-        />
-      )}
+      {businessGroup.isLeaf &&
+        gids !== '-2' &&
+        (can('/alert-rules/add') ? (
+          <Button
+            type='primary'
+            onClick={() => {
+              history.push(`/alert-rules/add/${businessGroup.id}`);
+            }}
+            className='strategy-table-search-right-create'
+          >
+            {t('common:btn.add')}
+          </Button>
+        ) : null)}
+      {businessGroup.isLeaf &&
+        businessGroup.id &&
+        gids !== '-2' &&
+        (can('/alert-rules/import') ? (
+          <Button
+            onClick={() => {
+              if (businessGroup.id && getList) {
+                Import({
+                  busiId: businessGroup.id,
+                  refreshList: getList,
+                  groupedDatasourceList,
+                  reloadGroupedDatasourceList,
+                  datasourceCateOptions,
+                });
+              }
+            }}
+          >
+            {t('common:btn.import')}
+          </Button>
+        ) : null)}
+      {getList &&
+        (can('/alert-rules/add') || can('/alert-rules/put') || can('/alert-rules/del') || can('/alert-rules/export') ? (
+          <MoreOperations
+            bgid={businessGroup.id}
+            isLeaf={!!(businessGroup.isLeaf && businessGroup.id && gids !== '-2')}
+            selectRowKeys={selectRowKeys}
+            selectedRows={selectedRows}
+            getAlertRules={getList}
+            clearSelection={clearSelection}
+          />
+        ) : null)}
     </Space>
   );
 }
 
 export default function List(props: ListProps) {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
   const { businessGroup, groupedDatasourceList, reloadGroupedDatasourceList, datasourceCateOptions } = useContext(CommonStateContext);
   const history = useHistory();
@@ -122,28 +131,31 @@ export default function List(props: ListProps) {
             description={t('empty_guide.desc')}
             actions={
               <>
-                {canManageInGroup && (
-                  <Button type='primary' onClick={() => history.push(`/alert-rules/add/${businessGroup.id}`)}>
-                    {t('common:btn.add')}
-                  </Button>
-                )}
+                {canManageInGroup &&
+                  (can('/alert-rules/add') ? (
+                    <Button type='primary' onClick={() => history.push(`/alert-rules/add/${businessGroup.id}`)}>
+                      {t('common:btn.add')}
+                    </Button>
+                  ) : null)}
                 {canManageInGroup ? (
-                  <a
-                    onClick={() =>
-                      Import({
-                        busiId: businessGroup.id!, // canManageInGroup 已保证非空
-                        refreshList: fetchData,
-                        groupedDatasourceList,
-                        reloadGroupedDatasourceList,
-                        datasourceCateOptions,
-                      })
-                    }
-                  >
-                    {t('empty_guide.from_template')}
-                  </a>
-                ) : (
+                  can('/alert-rules/import') ? (
+                    <a
+                      onClick={() =>
+                        Import({
+                          busiId: businessGroup.id!, // canManageInGroup 已保证非空
+                          refreshList: fetchData,
+                          groupedDatasourceList,
+                          reloadGroupedDatasourceList,
+                          datasourceCateOptions,
+                        })
+                      }
+                    >
+                      {t('empty_guide.from_template')}
+                    </a>
+                  ) : null
+                ) : can('/alert-rules/import') && can('/components') ? (
                   <a onClick={() => history.push('/components')}>{t('empty_guide.from_template')}</a>
-                )}
+                ) : null}
               </>
             }
           />

@@ -414,7 +414,27 @@ func MigrateTables(db *gorm.DB) error {
 	if err := (&cmdb.Store{DB: db}).Migrate(); err != nil {
 		migrationErrors = append(migrationErrors, err)
 	}
+	if err := ormx.SeedMaintainer(db); err != nil {
+		migrationErrors = append(migrationErrors, fmt.Errorf("seed maintainer role: %w", err))
+	}
+	if err := migrateManagedOIDCSource(db); err != nil {
+		migrationErrors = append(migrationErrors, fmt.Errorf("migrate managed account source: %w", err))
+	}
 	return errors.Join(migrationErrors...)
+}
+
+// Keep explicitly linked legacy accounts, standalone SSO users and audit
+// attribution intact. This is also safe to run after an interrupted upgrade.
+func migrateManagedOIDCSource(db *gorm.DB) error {
+	// Schema-only callers can have the partial Users migration table before
+	// the base user schema has been installed. There is no identity to join yet.
+	if !db.Migrator().HasColumn(&models.User{}, "id") {
+		return nil
+	}
+	// GENERATED is a MySQL keyword. Let the active dialect quote the column.
+	generated := db.Model(&models.SiteAccessUser{}).Select("local_id").Where(&models.SiteAccessUser{Generated: true})
+	return db.Model(&models.User{}).Where("belong = ? AND id IN (?)", "v17-control", generated).
+		UpdateColumn("belong", models.ManagedOIDCSource).Error
 }
 
 // AssistantChat / AssistantMessage row structs live in models package

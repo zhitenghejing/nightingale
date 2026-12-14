@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tabs, Tag, Upload, message } from 'antd';
 import { UploadOutlined } from '@ant-design/icons';
@@ -31,6 +32,7 @@ export default function KnowledgePage() {
 
 type Source = { id: number; name: string; media_type: string; size: number; sha256: string; description: string };
 function OpsKnowledge() {
+  const can = useCanOperate();
   const [config, setConfig] = useState<Config>();
   const [group, setGroup] = useState<number>();
   const [items, setItems] = useState<Knowledge[]>([]);
@@ -198,52 +200,59 @@ function OpsKnowledge() {
       <div className='ops-page'>
         {error && <Alert type='error' message={error} showIcon style={{ marginBottom: 16 }} />}
         <div className='ops-toolbar'>
-          <Link to='/ops/cases'>进入告警处置</Link>
           <Select style={{ minWidth: 240 }} placeholder='选择业务组' value={group} onChange={setGroup} options={config?.groups.map((g) => ({ value: g.id, label: g.name }))} />
           <Button onClick={load}>刷新</Button>
-          <Button type='primary' disabled={!writable} onClick={() => edit()}>
-            编写知识
-          </Button>
-          <Upload
-            showUploadList={false}
-            accept='.md,.txt,.pdf,.docx'
-            disabled={!writable}
-            beforeUpload={(file) => {
-              const data = new FormData();
-              data.append('file', file);
-              data.append('group_id', String(group));
-              request('/api/n9e/ops/sources', { method: 'POST', data, requestType: 'form', silence: true })
-                .then((res) => {
-                  if (!res || res.err !== '') throw new Error(res?.err || '上传失败');
-                  message.success('来源资料已保存');
-                  load();
-                })
-                .catch((e) => message.error(errorText(e)));
-              return false;
-            }}
-          >
-            <Button disabled={!writable} icon={<UploadOutlined />}>
-              录入来源资料
+          {can('/ops/knowledge/add') && (
+            <Button type='primary' disabled={!writable} onClick={() => edit()}>
+              编写知识
             </Button>
-          </Upload>
-          <Button
-            disabled={!writable}
-            onClick={() => {
-              sourceForm.resetFields();
-              setSourceDialog('archive');
-            }}
-          >
-            引用档案版本
-          </Button>
-          <Button
-            disabled={!writable || !config?.model_enabled}
-            onClick={() => {
-              sourceForm.resetFields();
-              setSourceDialog('generate');
-            }}
-          >
-            从资料生成草稿
-          </Button>
+          )}
+          {can('/ops/knowledge/import') && (
+            <Upload
+              showUploadList={false}
+              accept='.md,.txt,.pdf,.docx'
+              disabled={!writable}
+              beforeUpload={(file) => {
+                const data = new FormData();
+                data.append('file', file);
+                data.append('group_id', String(group));
+                request('/api/n9e/ops/sources', { method: 'POST', data, requestType: 'form', silence: true })
+                  .then((res) => {
+                    if (!res || res.err !== '') throw new Error(res?.err || '上传失败');
+                    message.success('来源资料已保存');
+                    load();
+                  })
+                  .catch((e) => message.error(errorText(e)));
+                return false;
+              }}
+            >
+              <Button disabled={!writable} icon={<UploadOutlined />}>
+                录入来源资料
+              </Button>
+            </Upload>
+          )}
+          {can('/ops/knowledge/import') && can('/archives') && (
+            <Button
+              disabled={!writable}
+              onClick={() => {
+                sourceForm.resetFields();
+                setSourceDialog('archive');
+              }}
+            >
+              引用档案版本
+            </Button>
+          )}
+          {can('/ops/knowledge/add') && (
+            <Button
+              disabled={!writable || !config?.model_enabled}
+              onClick={() => {
+                sourceForm.resetFields();
+                setSourceDialog('generate');
+              }}
+            >
+              从资料生成草稿
+            </Button>
+          )}
         </div>
         <Modal
           title={sourceDialog === 'archive' ? '引用确切档案文档版本' : '从来源资料生成未验证草稿'}
@@ -299,12 +308,16 @@ function OpsKnowledge() {
                     <Space>
                       {writable && (
                         <>
-                          <Button size='small' onClick={() => edit(row)}>
-                            编辑草稿
-                          </Button>
-                          <Button size='small' onClick={() => publish(row)}>
-                            审核发布
-                          </Button>
+                          {can('/ops/knowledge/put') && (
+                            <Button size='small' onClick={() => edit(row)}>
+                              编辑草稿
+                            </Button>
+                          )}
+                          {can('/ops/knowledge/publish') && (
+                            <Button size='small' onClick={() => publish(row)}>
+                              审核发布
+                            </Button>
+                          )}
                         </>
                       )}
                       <Button size='small' disabled={!row.current_version_id} onClick={() => history(row)}>
@@ -326,7 +339,7 @@ function OpsKnowledge() {
                   title: '资料名称',
                   dataIndex: 'name',
                   render: (name, row) => (
-                    <Button type='link' onClick={() => download(row)}>
+                    <Button disabled={!can('/ops/knowledge/export')} type='link' onClick={() => download(row)}>
                       {name}
                     </Button>
                   ),
@@ -398,7 +411,7 @@ function OpsKnowledge() {
                 render: (_, v) => (
                   <Space>
                     <Button onClick={() => setReading(v)}>阅读</Button>
-                    {writable && !v.withdrawn_at && (
+                    {can('/ops/knowledge/withdraw') && writable && !v.withdrawn_at && (
                       <Button danger onClick={() => withdraw(v)}>
                         停用
                       </Button>
