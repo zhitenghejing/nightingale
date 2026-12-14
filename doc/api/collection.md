@@ -73,6 +73,13 @@ existing writers when adding the HTTP provider described in the
 [design](../design/snmp-device-management/README.md#71-categraf-启动配置).
 For a dedicated preview collector, follow the [private bridge and runtime configuration](../worktree-preview.md).
 
+## 同一个采集器使用不同模板
+
+在「新增采集设备」中先选采集器，再按名称、采集方式或分类选择模板中心的模板。
+同一个装有 SNMP 和 Linux SSH 插件的 Categraf 只需登记一次。为不同设备选择已发布的
+SNMP 或 SSH 模板后，系统按模板生成对应的连接参数，并将任务合并到该采集器的同一份配置中。
+切换模板时会清空上一个模板的凭据输入。草稿和未完成接入的模板可以预览，不能下发。
+
 ## Linux SNMP 系统仪表盘
 
 Linux SNMP 模板的网络、进程和监听端口面板通过

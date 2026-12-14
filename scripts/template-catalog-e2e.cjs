@@ -147,6 +147,7 @@ async function main() {
     const editor=page.getByRole('dialog',{name:/^(新增采集设备|Add collection device)$/});
     for (const step of ['设备类型与采集配置','仪表盘与告警通知','确认添加']) await expect(editor.getByText(step,{exact:true})).toBeVisible();
     await expect(editor.getByRole('button',{name:'确认添加设备'})).toHaveCount(0);
+    await select(editor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
     await expect(editor.getByRole('combobox',{name:'品牌'})).toBeDisabled();
     await editor.locator('#name').fill(seed);
     await select(editor.getByRole('combobox',{name:'设备类型'}),'待归类');
@@ -156,7 +157,6 @@ async function main() {
     await editor.locator('#address').fill('192.0.2.91');
     await editor.locator('#ident').fill(seed);
     await select(editor.locator('.ant-select-selector:has(#group_id)'),group.name);
-    await select(editor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
     const privateValue='synthetic-wizard-community';
     await editor.getByLabel('团体字',{exact:true}).fill(privateValue);
     // Switching the type clears private type-specific values and retains common fields.
@@ -195,6 +195,7 @@ async function main() {
     await mysqlPage.getByRole('button',{name:/新增采集设备|Add collection device/}).click();
     const databaseEditor=mysqlPage.getByRole('dialog',{name:/^(新增采集设备|Add collection device)$/});
     assert.equal(await databaseEditor.locator('.collection-wizard-layout').evaluate((e)=>getComputedStyle(e).display),'grid');
+    await mysqlSelect(databaseEditor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
     await mysqlSelect(databaseEditor.getByRole('combobox',{name:'设备类型'}),'数据库');
     await mysqlSelect(databaseEditor.getByRole('combobox',{name:'品牌'}),'甲骨文');
     await mysqlSelect(databaseEditor.getByRole('combobox',{name:'设备型号'}),'MySQL 8.4 LTS');
@@ -204,7 +205,6 @@ async function main() {
     await expect(databaseEditor.getByLabel('团体字',{exact:true})).toHaveCount(0);
     await databaseEditor.locator('#name').fill(seed+' database preview');await databaseEditor.locator('#address').fill('192.0.2.92');
     await mysqlSelect(databaseEditor.locator('.ant-select-selector:has(#group_id)'),group.name);
-    await mysqlSelect(databaseEditor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
     await databaseEditor.getByLabel('监控账号',{exact:true}).fill('monitor');
     await databaseEditor.getByLabel('监控密码',{exact:true}).fill('preview-only-no-connection');
     await databaseEditor.getByRole('button',{name:'下一步',exact:true}).click();

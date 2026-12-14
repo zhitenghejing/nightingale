@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Form, Select, Space } from 'antd';
 import type { FormInstance } from 'antd';
 import type { Device } from '@/services/collection';
-import { Catalog, CatalogEntry, categoryPath, DeviceField, entryDefinition, entryStatus } from '@/pages/builtInComponents/catalog';
+import { adapterNames, Catalog, CatalogEntry, categoryPath, DeviceField, entryDefinition, entryStatus } from '@/pages/builtInComponents/catalog';
 
 export const legacyFields: DeviceField[] = [
   { key: 'protocol', label: 'SNMP 版本', type: 'select', required: true, default: 'snmp_v2c', options: ['snmp_v2c'] },
@@ -22,18 +22,22 @@ export default function TemplateSelection({
   catalog,
   form,
   device,
+  disabled = false,
   onSelection,
 }: {
   catalog?: Catalog;
   form: FormInstance;
   device?: Device;
+  disabled?: boolean;
   onSelection: (entry?: CatalogEntry) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const version = Form.useWatch('template_version_id', form);
   const selection = Form.useWatch('template_selection', form);
   const entries = catalog?.entries || [];
-  const related = entries.filter((e) => e.category_id === selected[2]);
+  const paths = new Map(entries.map((entry) => [entry.category_id, categoryPath(catalog?.categories || [], entry.category_id)]));
+  const eligible = new Set(Array.from(paths.values()).flatMap((path) => path.map((category) => category.id)));
+  const related = entries.filter((entry) => selected.every((id, index) => paths.get(entry.category_id)?.[index]?.id === id));
   const savedEntry = catalog?.entries.find((e) => e.component_id === device?.profile?.component_id);
   useEffect(() => {
     if (device && catalog) {
@@ -63,7 +67,6 @@ export default function TemplateSelection({
     const definition = entryDefinition(entry);
     const defaults = Object.fromEntries((definition.fields || []).filter((f) => f.default !== undefined).map((f) => [f.key, f.default]));
     form.setFieldsValue({
-      ...defaults,
       parameters: Object.fromEntries(Object.entries(defaults).filter(([key]) => !['protocol', 'port', 'credential_id'].includes(key))),
       protocol: definition.adapter,
       port: defaults.port,
@@ -78,13 +81,11 @@ export default function TemplateSelection({
   const currentEntry = entries.find((e) => selection === `catalog:${e.component_id}`);
   return (
     <div className='mb-4'>
-      <p>全部 {entries.length} 个模板均可按分类查看；自动接入状态以各模板的发布与采集能力为准。</p>
+      <p>{disabled ? '请先选择采集器，再选择模板。' : `全部 ${entries.length} 个模板可按名称或采集方式搜索，也可按分类筛选。`}</p>
       <Space align='start' wrap>
         {['设备类型', '品牌', '设备型号'].map((label, index) => {
-          const eligible = new Set(entries.flatMap((e) => categoryPath(catalog?.categories || [], e.category_id).map((c) => c.id)));
-          if (savedEntry) categoryPath(catalog?.categories || [], savedEntry.category_id).forEach((c) => eligible.add(c.id));
           return (
-            <Form.Item label={label} required key={label}>
+            <Form.Item label={label} key={label}>
               <Select
                 showSearch
                 optionFilterProp='label'
@@ -92,11 +93,13 @@ export default function TemplateSelection({
                 style={{ width: index === 2 ? 220 : 180 }}
                 placeholder={`请选择${label}`}
                 value={selected[index]}
-                disabled={index > 0 && !selected[index - 1]}
+                allowClear
+                disabled={disabled || (index > 0 && !selected[index - 1])}
                 options={(catalog?.categories || [])
                   .filter((c) => c.parent_id === (index === 0 ? '' : selected[index - 1]) && eligible.has(c.id))
                   .map((c) => ({ value: c.id, label: `${c.name}${c.disabled ? '（已停用）' : ''}` }))}
                 onChange={(value) => {
+                  if (!value) return clear(selected.slice(0, index));
                   const next = [...selected.slice(0, index), value];
                   clear(next);
                   if (index === 2) {
@@ -110,14 +113,18 @@ export default function TemplateSelection({
         })}
       </Space>
       <Form.Item hidden name='template_version_id'><input /></Form.Item>
-      <Form.Item hidden={related.length === 1 && !device} name='template_selection' label='适用模板' rules={[{ required: true, message: '请完成三级分类并选择模板' }]}>
+      <Form.Item name='template_selection' label='适用模板' rules={[{ required: true, message: '请选择采集模板' }]}>
         <Select
           showSearch
           optionFilterProp='label'
           aria-label='适用模板'
-          disabled={!selected[2] && !device}
+          placeholder='按模板名称或采集方式搜索，如 SNMP、SSH'
+          disabled={disabled}
           options={[
-            ...related.map((e) => ({ value: `catalog:${e.component_id}`, label: `${e.name} · ${entryStatus(e)}` })),
+            ...related.map((entry) => ({
+              value: `catalog:${entry.component_id}`,
+              label: [entry.name, adapterNames[entryDefinition(entry).adapter], paths.get(entry.category_id)?.map((c) => c.name).join(' / '), entryStatus(entry)].filter(Boolean).join(' · '),
+            })),
             ...(device && (inSavedCategory || !savedEntry) && !related.some((e) => e.published_version_id === device.template_version_id)
               ? [{ value: `snapshot:${device.template_version_id}`, label: `${device.profile?.name || '历史模板'}（设备当前快照）` }]
               : []),
