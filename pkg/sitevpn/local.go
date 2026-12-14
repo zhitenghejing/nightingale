@@ -4,14 +4,19 @@ package sitevpn
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -27,10 +32,69 @@ func Socket(path string) string {
 	return os.Getenv(SocketEnv)
 }
 
+var originLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 var enrollmentCodePattern = regexp.MustCompile("^[A-Za-z0-9_-]{32,128}(\\.[A-Za-z0-9_-]+)?$")
 
 func ValidEnrollmentCode(code string) bool {
-	return len(code) <= 2048 && enrollmentCodePattern.MatchString(code)
+	_, ok := EnrollmentOrigin(code)
+	return ok
+}
+
+// EnrollmentOrigin returns an empty origin only for compatible legacy codes.
+func EnrollmentOrigin(code string) (string, bool) {
+	if len(code) > 2048 || strings.ContainsAny(code, "\r\n") {
+		return "", false
+	}
+	token, suffix, v2 := strings.Cut(code, ".v2.")
+	if !v2 {
+		return "", enrollmentCodePattern.MatchString(code)
+	}
+	enc := base64.RawURLEncoding.Strict()
+	secret, err := enc.DecodeString(token)
+	if err != nil || len(secret) != 32 {
+		return "", false
+	}
+	raw, err := enc.DecodeString(suffix)
+	if err != nil {
+		return "", false
+	}
+	value := string(raw)
+	origin := NormalizeOrigin(value)
+	if origin == "" || !strings.HasPrefix(value, "https://") || strings.ToLower(value) != origin {
+		return "", false
+	}
+	return origin, true
+}
+
+// NormalizeOrigin accepts an HTTPS authority and an optional legacy trailing slash.
+func NormalizeOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 512 || u.Scheme != "https" || u.User != nil || strings.ContainsAny(raw, "?#%") || (u.Path != "" && u.Path != "/") || u.Host == "" || strings.HasSuffix(u.Host, ":") {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != port {
+			return ""
+		}
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Is6() != strings.HasPrefix(u.Host, "[") {
+			return ""
+		}
+	} else {
+		if len(host) > 253 || strings.Contains(u.Host, "[") {
+			return ""
+		}
+		for label := range strings.SplitSeq(host, ".") {
+			if !originLabel.MatchString(label) {
+				return ""
+			}
+		}
+	}
+	return "https://" + strings.ToLower(u.Host)
 }
 
 type Status struct {

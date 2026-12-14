@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/center/cconf"
@@ -23,6 +24,8 @@ import (
 )
 
 type SsoClient struct {
+	oidcMu               sync.RWMutex
+	oidcVersion          uint64
 	OIDC                 *oidcx.SsoClient
 	LDAP                 *ldapx.SsoClient
 	CAS                  *cas.SsoClient
@@ -32,6 +35,43 @@ type SsoClient struct {
 	LastUpdateTime       int64
 	configCache          *memsto.ConfigCache
 	configLastUpdateTime int64
+}
+
+// Publish complete clients. A failed refresh must not leave the old provider
+// attached to new credentials or to a disabled configuration.
+func (s *SsoClient) CurrentOIDC() *oidcx.SsoClient {
+	if s == nil {
+		return nil
+	}
+	s.oidcMu.RLock()
+	defer s.oidcMu.RUnlock()
+	return s.OIDC
+}
+
+func (s *SsoClient) SetOIDC(config oidcx.Config) error {
+	return s.publishOIDC(config, nil)
+}
+
+// A slow background discovery must not undo a newer manual save or disable.
+func (s *SsoClient) publishOIDC(config oidcx.Config, expected *uint64) error {
+	s.oidcMu.Lock()
+	if expected != nil && *expected != s.oidcVersion {
+		s.oidcMu.Unlock()
+		return nil
+	}
+	s.oidcVersion++
+	version := s.oidcVersion
+	s.oidcMu.Unlock()
+	client, err := oidcx.New(config)
+	if err != nil {
+		client = &oidcx.SsoClient{}
+	}
+	s.oidcMu.Lock()
+	if version == s.oidcVersion {
+		s.OIDC = client
+	}
+	s.oidcMu.Unlock()
+	return err
 }
 
 const LDAP = `
@@ -245,6 +285,9 @@ func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache
 
 // 定期更新sso配置
 func (s *SsoClient) reload(ctx *ctx.Context) error {
+	s.oidcMu.RLock()
+	version := s.oidcVersion
+	s.oidcMu.RUnlock()
 	lastUpdateTime, err := models.SsoConfigLastUpdateTime(ctx)
 	if err != nil {
 		return err
@@ -277,12 +320,13 @@ func (s *SsoClient) reload(ctx *ctx.Context) error {
 			var config oidcx.Config
 			err := toml.Unmarshal([]byte(cfg.Content), &config)
 			if err != nil {
+				_ = s.publishOIDC(oidcx.Config{}, &version)
 				logger.Warning("reload oidc failed:", err)
 				continue
 			}
 
 			logger.Info("reload oidc..")
-			err = s.OIDC.Reload(config)
+			err = s.publishOIDC(config, &version)
 			if err != nil {
 				logger.Error("reload oidc failed:", err)
 				continue

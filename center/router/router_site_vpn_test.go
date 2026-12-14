@@ -37,7 +37,7 @@ func TestLANTrustDownloadIsBoundToDisplayedCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	agent := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		inst := sitevpn.Installation{Revision: "test", Access: sitevpn.Access{Version: 1, ExpiresAt: time.Now().Add(time.Hour), IngressCAPEM: expected, ClientSecret: "secret"}, AgentKeyPEM: "unrelated private key"}
+		inst := sitevpn.Installation{Revision: "test", Access: sitevpn.Access{Version: 1, ExpiresAt: time.Now().Add(time.Hour), IngressCAPEM: expected}, AgentKeyPEM: "unrelated private key"}
 		_ = json.NewEncoder(w).Encode(inst)
 	})}
 	go func() { _ = agent.Serve(ln) }()

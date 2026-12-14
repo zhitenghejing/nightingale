@@ -501,7 +501,7 @@ func (rt *Router) extractTokenMetadata(r *http.Request) (*AccessDetails, error) 
 		}
 		managedLAN, _ := claims[managedLANClaim].(bool)
 		version, err := lanSessionVersion(claims)
-		if err != nil {
+		if err != nil || managedLAN && !rt.validLANClient(claims) {
 			return nil, errors.New("invalid site session version")
 		}
 		return &AccessDetails{
@@ -648,10 +648,10 @@ type TokenDetails struct {
 }
 
 func (rt *Router) createTokens(signingKey, userIdentity string) (*TokenDetails, error) {
-	return rt.createSessionTokens(signingKey, userIdentity, false, 0)
+	return rt.createSessionTokens(signingKey, userIdentity, false, 0, "")
 }
 
-func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLAN bool, sessionVersion uint64) (*TokenDetails, error) {
+func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLAN bool, sessionVersion uint64, binding string) (*TokenDetails, error) {
 	td := &TokenDetails{}
 	td.AtExpires = time.Now().Add(time.Minute * time.Duration(rt.HTTP.JWTAuth.AccessExpired)).Unix()
 	td.AccessUuid = uuid.NewString()
@@ -668,6 +668,9 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	atClaims["exp"] = td.AtExpires
 	if managedLAN {
 		atClaims[managedLANClaim] = true
+		if binding != "" {
+			atClaims[lanClientClaim] = binding
+		}
 		atClaims[lanVersionClaim] = strconv.FormatUint(sessionVersion, 10)
 	}
 	at := jwt.NewWithClaims(jwt.SigningMethodHS256, atClaims)
@@ -683,6 +686,9 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	rtClaims["exp"] = td.RtExpires
 	if managedLAN {
 		rtClaims[managedLANClaim] = true
+		if binding != "" {
+			rtClaims[lanClientClaim] = binding
+		}
 		rtClaims[lanVersionClaim] = strconv.FormatUint(sessionVersion, 10)
 	}
 	jrt := jwt.NewWithClaims(jwt.SigningMethodHS256, rtClaims)

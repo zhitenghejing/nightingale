@@ -60,7 +60,7 @@ func lanOrigin(value string) bool {
 
 func issuerURL(value string) bool {
 	u, err := url.Parse(value)
-	if err != nil || u.Scheme != "https" || normalizeOrigin("https://"+u.Host) == "" || value != "https://"+u.Host+u.Path ||
+	if err != nil || u.Scheme != "https" || sitevpn.NormalizeOrigin("https://"+u.Host) == "" || value != "https://"+u.Host+u.Path ||
 		!strings.HasSuffix(u.Path, "/realms/gva-local") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
 		return false
 	}
@@ -90,11 +90,9 @@ func (v credential) validAccess(vpn *ecdsa.PrivateKey, now time.Time, requireUne
 		return v.AgentKeyPEM == "" && v.IngressKeyPEM == ""
 	}
 	_, err := a.ChannelKeys()
-	if a.Version != 1 || !validUUID(a.SiteID) || !validUUID(a.TenantID) || a.SiteID == v.SiteID ||
-		!lanOrigin(a.LocalOrigin) || a.RemoteOrigin == "" || normalizeOrigin(a.RemoteOrigin) != a.RemoteOrigin ||
-		a.ControlOrigin == "" || normalizeOrigin(a.ControlOrigin) != a.ControlOrigin || !issuerURL(a.Issuer) ||
-		strings.TrimSpace(a.ClientID) == "" || strings.TrimSpace(a.LANClientID) == "" || a.LANClientID == a.ClientID ||
-		strings.TrimSpace(a.ClientSecret) == "" || strings.TrimSpace(a.LANClientSecret) == "" ||
+	if !validVPNRoutes(*a, v.TunnelAddress) || a.Version != 1 || !validUUID(a.SiteID) || !validUUID(a.TenantID) || a.SiteID == v.SiteID ||
+		!lanOrigin(a.LocalOrigin) || a.RemoteOrigin == "" || sitevpn.NormalizeOrigin(a.RemoteOrigin) != a.RemoteOrigin ||
+		a.ControlOrigin == "" || sitevpn.NormalizeOrigin(a.ControlOrigin) != a.ControlOrigin || !issuerURL(a.Issuer) ||
 		err != nil || a.ExpiresAt.After(v.ExpiresAt) || v.AgentKeyPEM == "" || v.IngressKeyPEM == "" ||
 		!now.Before(a.ExpiresAt) && requireUnexpired {
 		return false
@@ -146,7 +144,8 @@ func (v credential) matches(prior credential) bool {
 	}
 	old, next := prior.SiteAccess, v.SiteAccess
 	// A new ingress CA changes browser trust and requires an explicit pairing.
-	return old == nil || next != nil && old.SiteID == next.SiteID && old.TenantID == next.TenantID &&
+	return old == nil || next != nil && old.SiteID == next.SiteID && old.TenantID == next.TenantID && old.Issuer == next.Issuer &&
+		(old.VPNSubnet == "" || next.VPNSubnet != "") &&
 		strings.TrimSpace(old.IngressCAPEM) == strings.TrimSpace(next.IngressCAPEM)
 }
 

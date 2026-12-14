@@ -67,6 +67,13 @@ func (c *connector) routeLAN(client net.Conn) {
 	var target string
 	switch {
 	case auth != nil && name == strings.ToLower(auth.Hostname()):
+		if inst.Access.IssuerTarget == c.routes.issuer {
+			upstream, err := c.dialVPN(ctx, inst.Access, c.routes.issuer)
+			if err == nil {
+				relayHello(ctx, client, upstream, hello)
+			}
+			return
+		}
 		target = c.routes.issuer
 	case app != nil && name == strings.ToLower(app.Hostname()) && c.routes.lanApp != "":
 		target = c.routes.lanApp
@@ -92,6 +99,10 @@ func forwardTLS(ctx context.Context, client net.Conn, target string, hello []byt
 	if err != nil {
 		return
 	}
+	relayHello(ctx, client, upstream, hello)
+}
+
+func relayHello(ctx context.Context, client, upstream net.Conn, hello []byte) {
 	defer upstream.Close()
 	_ = upstream.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	if _, err := upstream.Write(hello); err != nil {

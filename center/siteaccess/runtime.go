@@ -17,24 +17,23 @@ import (
 	"gorm.io/gorm"
 )
 
-// Runtime's single supervisor owns the listeners. Requests load a complete
-// generation atomically, including both clients, without mutating static SSO.
+// Runtime's single supervisor owns the listeners. Pairing never
+// initializes SSO. Remote requests read the current native client on demand.
 type Runtime struct {
-	socket, bind, lanBind, issuerCA string
-	defaults                        Config
-	db                              *gorm.DB
-	cache                           storage.Redis
-	native                          http.Handler
-	useFiles                        bool
-	active                          atomic.Pointer[Managed]
-	state                           atomic.Value
+	socket, bind, lanBind string
+	NativeOIDC            func() *oidcx.SsoClient
+	defaults              Config
+	db                    *gorm.DB
+	cache                 storage.Redis
+	native                http.Handler
+	useFiles              bool
+	active                atomic.Pointer[Managed]
+	state                 atomic.Value
 }
 
-// Managed couples LAN and remote OIDC configuration to one site's permissions.
+// Managed holds the active site and its private listeners.
 type Managed struct {
 	Service                *Service
-	OIDC                   *oidcx.SsoClient
-	LocalOrigin            string
 	revision, ingress, lan string
 	ctx                    context.Context
 	close                  func()
@@ -46,7 +45,7 @@ func NewRuntime(socket string, defaults Config, db *gorm.DB, cache storage.Redis
 		bind = "127.0.0.1:9443"
 	}
 	return &Runtime{socket: socket, defaults: defaults, db: db, cache: cache, bind: bind,
-		lanBind: os.Getenv("N9E_SITE_VPN_LAN_BIND"), issuerCA: os.Getenv("N9E_SITE_VPN_SSO_CA_FILE")}
+		lanBind: os.Getenv("N9E_SITE_VPN_LAN_BIND")}
 }
 
 func (r *Runtime) Current() *Managed {
@@ -136,7 +135,7 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 	a := inst.Access
 	keys, err := a.ChannelKeys()
 	if err != nil || r.db == nil || r.cache == nil || r.native == nil || !validOrigin(a.ControlOrigin) || !validOrigin(a.RemoteOrigin) ||
-		!validOrigin(inst.GVAOrigin) || a.SiteID == "" || a.TenantID == "" || a.ClientID == "" || a.LANClientID == "" || a.ClientID == a.LANClientID {
+		!validOrigin(inst.GVAOrigin) || a.SiteID == "" || a.TenantID == "" || a.Issuer == "" {
 		return "invalid"
 	}
 	controlCA, ingressCA := x509.NewCertPool(), x509.NewCertPool()
@@ -148,15 +147,6 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 	if err != nil {
 		return "invalid"
 	}
-	issuerTLS := &tls.Config{MinVersion: tls.VersionTLS12}
-	if r.issuerCA != "" {
-		pem, err := os.ReadFile(r.issuerCA)
-		issuerTLS.RootCAs = x509.NewCertPool()
-		if err != nil || !issuerTLS.RootCAs.AppendCertsFromPEM(pem) {
-			return "issuer_failed"
-		}
-	}
-	issuer := sitevpn.SiteClient(r.socket, inst.Revision, sitevpn.Issuer, a.Issuer, issuerTLS)
 	hub := sitevpn.SiteClient(r.socket, inst.Revision, sitevpn.Control, a.ControlOrigin, &tls.Config{
 		MinVersion: tls.VersionTLS12, RootCAs: controlCA, Certificates: []tls.Certificate{agent},
 	})
@@ -171,7 +161,6 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 			_ = lan.Close()
 		}
 		hub.CloseIdleConnections()
-		issuer.CloseIdleConnections()
 	}
 	published := false
 	defer func() {
@@ -179,20 +168,8 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 			closeService()
 		}
 	}()
-	newClient := func(id, secret, path string) (*oidcx.SsoClient, error) {
-		return oidcx.NewSite(oidcx.Config{Enable: true, DisplayName: "致慧云端", SsoAddr: a.Issuer, ClientId: id, ClientSecret: secret,
-			RedirectURL: a.RemoteOrigin + path, Scopes: []string{"openid"}}, issuer)
-	}
-	web, err := newClient(a.ClientID, a.ClientSecret, prefix+"/callback")
-	if err != nil {
-		return "issuer_failed"
-	}
-	browser, err := newClient(a.LANClientID, a.LANClientSecret, "/callback")
-	if err != nil {
-		return "issuer_failed"
-	}
 	cfg := Config{Enable: true, SiteID: a.SiteID, TenantID: a.TenantID, SiteName: a.SiteName, ControlOrigin: a.ControlOrigin, RemoteOrigin: a.RemoteOrigin,
-		Issuer: a.Issuer, ClientID: a.ClientID, LANBrandedLogin: true, LANAdminOrigin: a.LocalOrigin, Bind: r.bind,
+		Issuer: a.Issuer, Bind: r.bind,
 		LANEmergencyUsers: r.defaults.LANEmergencyUsers, AllowLANReadonlyGrace: r.defaults.AllowLANReadonlyGrace,
 		AlertPush: len(keys["notify"]) > 0 && r.defaults.AlertPush}
 	if len(keys["mobile"]) > 0 {
@@ -200,7 +177,7 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 		cfg.CustomerMobileRole = r.defaults.CustomerMobileRole
 		cfg.CustomerMobileTeam = r.defaults.CustomerMobileTeam
 	}
-	service := &Service{cfg: cfg, db: r.db, cache: r.cache, keys: keys, client: hub, oidc: web}
+	service := &Service{cfg: cfg, db: r.db, cache: r.cache, keys: keys, client: hub, paired: true, nativeOIDC: r.NativeOIDC}
 	service.BindNative(r.native)
 	// Require a current authenticated snapshot, even after a fast re-pair
 	// where a previous DB projection might still be inside the freshness window.
@@ -211,7 +188,7 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 	if err != nil || changed {
 		return "pending"
 	}
-	managed := &Managed{Service: service, OIDC: browser, LocalOrigin: a.LocalOrigin, revision: inst.Revision, ctx: ctx, close: closeService}
+	managed := &Managed{Service: service, revision: inst.Revision, ctx: ctx, close: closeService}
 	ingress, managed.ingress, err = service.serveIngress(r.useFiles, server, ingressCA)
 	if err != nil {
 		return "ingress_failed"

@@ -257,6 +257,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	centerRouter.Pushgw = config.Pushgw
 	centerRouter.SiteAccess = managedSite
 	if pairedSite != nil {
+		pairedSite.NativeOIDC = sso.CurrentOIDC
 		centerRouter.PairedSite = pairedSite
 	}
 	if config.Center.RemoteDiagnostics.KeyFile != "" {

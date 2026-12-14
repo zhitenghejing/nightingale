@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -38,6 +37,7 @@ type enableChange struct {
 }
 
 type connector struct {
+	customCA                        bool
 	access                          *sitevpn.Installation
 	lanReady                        bool
 	routes                          routes
@@ -67,17 +67,6 @@ func setting(name, fallback string) string {
 	return fallback
 }
 
-func normalizeOrigin(raw string) string {
-	raw = strings.TrimSpace(raw)
-	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 512 || u.Scheme != "https" || u.User != nil || !safeHost(u.Hostname()) ||
-		strings.ContainsAny(raw, "?#%") || (u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") ||
-		(u.Port() != "" && !portOK(u.Port())) {
-		return ""
-	}
-	return "https://" + strings.ToLower(u.Host)
-}
-
 // Page-selected destinations may be private GVA hosts. Check the address
 // supplied by the resolver at dial time, including after a DNS change.
 func checkGVADestination(_, address string, _ syscall.RawConn) error {
@@ -88,8 +77,22 @@ func checkGVADestination(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
+// Explicit local TLS fixtures must use a private CA and a literal loopback
+// address or localhost. A DNS name resolving to loopback is never sufficient.
+func loopbackAddress(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	return err == nil && (host == "localhost" || net.ParseIP(host).IsLoopback())
+}
+
+func onlyLoopback(_, address string, _ syscall.RawConn) error {
+	if !loopbackAddress(address) {
+		return errors.New("expected loopback destination")
+	}
+	return nil
+}
+
 func newConnector(settings connectorSettings) (*connector, error) {
-	origin := normalizeOrigin(settings.origin)
+	origin := sitevpn.NormalizeOrigin(settings.origin)
 	if settings.origin != "" && origin == "" {
 		return nil, errors.New("configure an HTTPS GVA origin")
 	}
@@ -112,7 +115,13 @@ func newConnector(settings connectorSettings) (*connector, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if origin == "" {
 		transport.Proxy = nil
-		transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: checkGVADestination}).DialContext
+	}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		d := net.Dialer{Timeout: 10 * time.Second, Control: checkGVADestination}
+		if settings.caFile != "" && loopbackAddress(address) {
+			d.Control = onlyLoopback
+		}
+		return d.DialContext(ctx, network, address)
 	}
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if settings.caFile != "" {
@@ -127,6 +136,7 @@ func newConnector(settings connectorSettings) (*connector, error) {
 		transport.TLSClientConfig.RootCAs = roots
 	}
 	c := &connector{
+		customCA:  settings.caFile != "",
 		routes:    settings.routes,
 		origin:    origin,
 		target:    settings.target,
@@ -161,11 +171,11 @@ func newConnector(settings connectorSettings) (*connector, error) {
 	if c.credential.GVAOrigin == "" {
 		c.credential.GVAOrigin = origin
 	}
-	if saved := c.credential.GVAOrigin; saved == "" || normalizeOrigin(saved) != saved || (origin != "" && saved != origin) {
+	if saved := c.credential.GVAOrigin; saved == "" || sitevpn.NormalizeOrigin(saved) != saved || (origin != "" && saved != origin) {
 		return nil, errors.New("restore the GVA origin for this VPN pairing")
 	}
 	c.key, err = readOrCreateKey(c.directory)
-	if err != nil || c.credential.validate(c.key, time.Now(), false) != nil {
+	if err != nil || !c.routes.accepts(c.credential.SiteAccess) || c.credential.validate(c.key, time.Now(), false) != nil {
 		return nil, errors.New("stored VPN credentials do not match a valid site key")
 	}
 	c.generation = 1
@@ -284,7 +294,8 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 
 func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string {
 	code := input.Code
-	if !sitevpn.ValidEnrollmentCode(code) {
+	embedded, ok := sitevpn.EnrollmentOrigin(code)
+	if !ok {
 		return "invalid_code"
 	}
 	if !c.operation.TryLock() {
@@ -292,12 +303,18 @@ func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string 
 	}
 	defer c.operation.Unlock()
 	status := c.appliedStatus()
-	if !status.Enabled {
+	if !status.Enabled && embedded == "" {
 		return "connector_disabled"
 	}
 	origin := status.GVAOrigin
 	if input.GVAOrigin != "" {
-		origin = normalizeOrigin(input.GVAOrigin)
+		origin = sitevpn.NormalizeOrigin(input.GVAOrigin)
+	}
+	if embedded != "" {
+		if (input.GVAOrigin != "" && origin != embedded) || (status.GVAOrigin != "" && status.GVAOrigin != embedded) {
+			return "origin_locked"
+		}
+		origin = embedded
 	}
 	if origin == "" {
 		return "invalid_origin"
@@ -316,8 +333,25 @@ func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string 
 	if !c.routes.accepts(value.SiteAccess) || value.validate(key, time.Now(), true) != nil {
 		return "enrollment_rejected"
 	}
+	if embedded != "" && value.SiteAccess == nil {
+		return "enrollment_rejected"
+	}
 	if err := c.publish(value, key); err != nil {
 		return "storage_error"
+	}
+	if !status.Enabled {
+		// The disabled supervisor has no running session. Wake it only after successful publication.
+		if err := writePrivate(c.directory, "enabled.json", []byte("true")); err != nil {
+			return "storage_error"
+		}
+		c.mu.Lock()
+		c.disabled = false
+		c.rotateAccessLocked()
+		c.mu.Unlock()
+		select {
+		case c.wake <- struct{}{}:
+		default:
+		}
 	}
 	return ""
 }

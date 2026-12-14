@@ -2,8 +2,10 @@ package sitevpn
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,4 +25,23 @@ func TestSocketDiagnostics(t *testing.T) {
 	listener.SetUnlinkOnClose(false)
 	listener.Close()
 	check("connector_stopped")
+}
+
+func TestEnrollmentOrigin(t *testing.T) {
+	prefix := strings.Repeat("A", 43) + ".v2."
+	encode := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	good := prefix + encode("https://gva.example.org:443")
+	if got, ok := EnrollmentOrigin(good); !ok || got != "https://gva.example.org:443" {
+		t.Fatal("valid origin rejected")
+	}
+	for _, raw := range []string{"", "http://gva", "https://", "https://-a", "https://a/", "https://x@a", "https://a:0", "https://a:65536", "https://a:", "https://a?", "https://a#", "https://a%20", "https://a\\b", "https://a..b", "https://a\n", "https://a/evil"} {
+		if ValidEnrollmentCode(prefix + encode(raw)) {
+			t.Errorf("accepted invalid origin %q", raw)
+		}
+	}
+	for _, code := range []string{good[1:], good + "=", good + "\n", good + ".x", strings.Repeat("X", 43) + good[43:]} {
+		if ValidEnrollmentCode(code) {
+			t.Error("accepted malformed code")
+		}
+	}
 }

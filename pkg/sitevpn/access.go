@@ -18,26 +18,25 @@ import (
 // Access is the signed-in-place material returned only to the connector's
 // enrollment and renewal requests. Never return this type from the web API.
 type Access struct {
-	MobileKey       string    `json:"mobileKey,omitempty"`
-	NotifyKey       string    `json:"notifyKey,omitempty"`
-	Version         int       `json:"version"`
-	SiteID          string    `json:"siteId"`
-	TenantID        string    `json:"tenantId"`
-	SiteName        string    `json:"siteName"`
-	LocalOrigin     string    `json:"localOrigin"`
-	RemoteOrigin    string    `json:"remoteOrigin"`
-	ControlOrigin   string    `json:"controlOrigin"`
-	ControlCAPEM    string    `json:"controlCaPem"`
-	AgentCertPEM    string    `json:"agentCertPem"`
-	IngressCAPEM    string    `json:"ingressCaPem"`
-	IngressCertPEM  string    `json:"ingressCertPem"`
-	Issuer          string    `json:"issuer"`
-	ClientID        string    `json:"clientId"`
-	ClientSecret    string    `json:"clientSecret"`
-	LANClientID     string    `json:"lanClientId"`
-	LANClientSecret string    `json:"lanClientSecret"`
-	GatewayKey      string    `json:"gatewayKey"`
-	ExpiresAt       time.Time `json:"expiresAt"`
+	VPNSubnet      string    `json:"vpnSubnet,omitempty"`
+	ControlTarget  string    `json:"controlTarget,omitempty"`
+	IssuerTarget   string    `json:"issuerTarget,omitempty"`
+	MobileKey      string    `json:"mobileKey,omitempty"`
+	NotifyKey      string    `json:"notifyKey,omitempty"`
+	Version        int       `json:"version"`
+	SiteID         string    `json:"siteId"`
+	TenantID       string    `json:"tenantId"`
+	SiteName       string    `json:"siteName"`
+	LocalOrigin    string    `json:"localOrigin"`
+	RemoteOrigin   string    `json:"remoteOrigin"`
+	ControlOrigin  string    `json:"controlOrigin"`
+	ControlCAPEM   string    `json:"controlCaPem"`
+	AgentCertPEM   string    `json:"agentCertPem"`
+	IngressCAPEM   string    `json:"ingressCaPem"`
+	IngressCertPEM string    `json:"ingressCertPem"`
+	Issuer         string    `json:"issuer"`
+	GatewayKey     string    `json:"gatewayKey"`
+	ExpiresAt      time.Time `json:"expiresAt"`
 }
 
 // Installation is shared with the center through its private Unix socket only.

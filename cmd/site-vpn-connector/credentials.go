@@ -207,8 +207,13 @@ func vpnProfile(value credential, key *ecdsa.PrivateKey) ([]byte, error) {
 func (c *connector) requestCredential(ctx context.Context, origin, action, secret string, key *ecdsa.PrivateKey) (credential, string) {
 	var result credential
 	var prior credential
-	if action == "renew" {
+	// Only origin-checked v2 enrollment can reuse an existing installation.
+	// Legacy codes retain their explicit site replacement behavior.
+	if action == "renew" || (action == "enroll" && strings.Contains(secret, ".v2.")) {
 		prior, _, _ = c.snapshot()
+		if prior.SiteID != "" && prior.GVAOrigin != origin {
+			return result, "origin_locked"
+		}
 	}
 	agent, agentPEM, err := newSigningKey(prior.AgentKeyPEM)
 	if err != nil {
@@ -235,6 +240,9 @@ func (c *connector) requestCredential(ctx context.Context, origin, action, secre
 	}
 	if action == "enroll" {
 		fields["code"] = secret
+		if prior.SiteID != "" {
+			fields["expectedSiteId"] = prior.SiteID
+		}
 	} else {
 		fields["renewalToken"] = secret
 	}
@@ -267,6 +275,9 @@ func (c *connector) requestCredential(ctx context.Context, origin, action, secre
 	}
 	if *envelope.Code != 0 {
 		return result, "enrollment_rejected"
+	}
+	if action == "enroll" && prior.SiteID != "" && envelope.Data.SiteID != prior.SiteID {
+		return result, "site_mismatch"
 	}
 	// Local keys always take precedence over any similarly named wire fields.
 	envelope.Data.AgentKeyPEM, envelope.Data.IngressKeyPEM = "", ""

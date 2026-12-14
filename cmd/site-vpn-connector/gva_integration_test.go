@@ -27,7 +27,13 @@ func TestIsolatedGVA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := connectorSettings{directory: t.TempDir(), origin: origin, caFile: os.Getenv("N9E_TEST_GVA_CA_FILE"), port: "8443"}
+	if embedded, ok := sitevpn.EnrollmentOrigin(strings.TrimSpace(string(code))); !ok || embedded != origin {
+		t.Fatal("fixture code does not match loopback GVA")
+	}
+	settings := connectorSettings{directory: t.TempDir(), caFile: os.Getenv("N9E_TEST_GVA_CA_FILE"), port: "8443"}
+	if settings.caFile == "" {
+		t.Fatal("requires isolated GVA CA")
+	}
 	c, err := newConnector(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +42,7 @@ func TestIsolatedGVA(t *testing.T) {
 		t.Fatal(problem)
 	}
 	first := c.installed()
-	if first == nil {
+	if first == nil || first.GVAOrigin != origin || first.Access.VPNSubnet == "" {
 		t.Fatal("missing site access")
 	}
 	restarted, err := newConnector(settings)
@@ -47,6 +53,7 @@ func TestIsolatedGVA(t *testing.T) {
 	next := restarted.installed()
 	rotate := os.Getenv("N9E_TEST_GVA_FORCE_ROTATION") == "yes"
 	if next == nil || restarted.appliedStatus().Problem != "" || first.Access.SiteID != next.Access.SiteID ||
+		first.Access.VPNSubnet != next.Access.VPNSubnet || first.Access.ControlTarget != next.Access.ControlTarget || first.Access.IssuerTarget != next.Access.IssuerTarget ||
 		first.Access.TenantID != next.Access.TenantID || first.Access.IngressCAPEM != next.Access.IngressCAPEM || first.AgentKeyPEM != next.AgentKeyPEM ||
 		first.IngressKeyPEM != next.IngressKeyPEM || (first.Access.AgentCertPEM != next.Access.AgentCertPEM) != rotate || (first.Access.IngressCertPEM != next.Access.IngressCertPEM) != rotate {
 		t.Fatal("GVA renewal did not retain site identity and apply the expected certificate lifetime")

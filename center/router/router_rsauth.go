@@ -43,7 +43,8 @@ func (rt *Router) rsAuthEnabled() bool {
 		}
 		return rt.Sso.OAuth2.UserInfoAddr != ""
 	default:
-		return rt.Sso.OIDC != nil && rt.Sso.OIDC.Enable
+		client := rt.Sso.CurrentOIDC()
+		return client != nil && client.Enable
 	}
 }
 
@@ -55,7 +56,11 @@ func (rt *Router) oidcDiscoveryURL() string {
 	if !rt.rsAuthEnabled() || rt.rsAuthProvider() != "oidc" {
 		return ""
 	}
-	return strings.TrimSuffix(rt.Sso.OIDC.SsoAddr, "/") + "/.well-known/openid-configuration"
+	client := rt.Sso.CurrentOIDC()
+	if client == nil || !client.Enable {
+		return ""
+	}
+	return strings.TrimSuffix(client.SsoAddr, "/") + "/.well-known/openid-configuration"
 }
 
 // rsAuthServerAddr returns the trusted authorization server identifier for the
@@ -65,7 +70,11 @@ func (rt *Router) rsAuthServerAddr() string {
 	if rt.rsAuthProvider() == "oauth2" {
 		return rt.Sso.OAuth2.SsoAddr
 	}
-	return rt.Sso.OIDC.SsoAddr
+	client := rt.Sso.CurrentOIDC()
+	if client == nil || !client.Enable {
+		return ""
+	}
+	return client.SsoAddr
 }
 
 // oauthProtectedResource serves the RFC 9728 Protected Resource Metadata so
@@ -257,14 +266,18 @@ func (rt *Router) authByIdPAccessToken(ctx context.Context, rawToken string) (*m
 		defaultRoles = rt.Sso.OAuth2.DefaultRoles
 		defaultTeams = rt.Sso.OAuth2.GetDefaultTeams()
 	default:
-		out, err := rt.Sso.OIDC.VerifyAccessToken(ctx, rawToken, rt.HTTP.RSAuth.Audience)
+		client := rt.Sso.CurrentOIDC()
+		if client == nil || !client.Enable {
+			return nil, fmt.Errorf("OIDC disabled")
+		}
+		out, err := client.VerifyAccessToken(ctx, rawToken, rt.HTTP.RSAuth.Audience)
 		if err != nil {
 			return nil, err
 		}
 		username, nickname, phone, email = out.Username, out.Nickname, out.Phone, out.Email
 		source = "oidc"
-		defaultRoles = rt.Sso.OIDC.DefaultRoles
-		defaultTeams = rt.Sso.OIDC.DefaultTeams
+		defaultRoles = client.DefaultRoles
+		defaultTeams = client.DefaultTeams
 	}
 
 	user, err := models.UserGetByUsername(rt.Ctx, username)

@@ -25,6 +25,7 @@ import (
 )
 
 type SsoClient struct {
+	siteEligible    bool
 	Enable          bool
 	Verifier        *oidc.IDTokenVerifier
 	Config          oauth2.Config
@@ -135,40 +136,53 @@ func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	if err != nil {
 		return err
 	}
-	if managed {
-		var metadata struct {
-			UserInfo string `json:"userinfo_endpoint"`
-			JWKS     string `json:"jwks_uri"`
-		}
-		if err := provider.Claims(&metadata); err != nil {
-			return err
-		}
-		for _, raw := range []string{provider.Endpoint().AuthURL, provider.Endpoint().TokenURL, metadata.JWKS, metadata.UserInfo} {
-			u, err := url.Parse(raw)
-			if err != nil || !strings.HasPrefix(raw, cf.SsoAddr+"/") || u.RawPath != "" || u.User != nil || u.Fragment != "" || path.Clean(u.Path) != u.Path || strings.ContainsAny(u.Path, "\\%") {
-				return errors.New("site SSO endpoint outside configured issuer")
-			}
-		}
+	s.siteEligible = !cf.SkipTlsVerify && strings.HasPrefix(cf.SsoAddr, "https://") && validSiteEndpoints(provider, cf.SsoAddr)
+	if managed && !s.siteEligible {
+		return errors.New("site SSO endpoint outside configured issuer")
 	}
-	oidcConfig := &oidc.Config{
-		ClientID: cf.ClientId,
-	}
-
+	oidcConfig := &oidc.Config{ClientID: cf.ClientId}
 	s.Verifier = provider.Verifier(oidcConfig)
 	s.Provider = provider
 	s.Config = oauth2.Config{
-		ClientID:     cf.ClientId,
-		ClientSecret: cf.ClientSecret,
-		Endpoint:     provider.Endpoint(),
-		RedirectURL:  cf.RedirectURL,
-		Scopes:       cf.Scopes,
+		ClientID: cf.ClientId, ClientSecret: cf.ClientSecret, Endpoint: provider.Endpoint(), RedirectURL: cf.RedirectURL, Scopes: cf.Scopes,
 	}
-
 	if len(s.Config.Scopes) == 0 {
 		s.Config.Scopes = []string{oidc.ScopeOpenID, "profile", "email", "phone"}
 	}
-
 	return nil
+}
+
+// ForSite shares the verified provider and its trusted transport. Only the
+// remote authorization flow uses this separate OAuth configuration.
+func (s *SsoClient) ForSite(issuer, callback string) *SsoClient {
+	if s == nil {
+		return nil
+	}
+	s.RLock()
+	defer s.RUnlock()
+	if !s.Enable || !s.siteEligible || s.SsoAddr != issuer || s.Provider == nil || s.Verifier == nil || s.Config.ClientID == "" || s.Config.ClientSecret == "" {
+		return nil
+	}
+	cfg := s.Config
+	cfg.RedirectURL = callback
+	return &SsoClient{Enable: true, SsoAddr: s.SsoAddr, CallbackAddr: callback, Config: cfg, Attributes: s.Attributes, Provider: s.Provider, Verifier: s.Verifier, Ctx: s.Ctx}
+}
+
+func validSiteEndpoints(provider *oidc.Provider, issuer string) bool {
+	var metadata struct {
+		UserInfo string `json:"userinfo_endpoint"`
+		JWKS     string `json:"jwks_uri"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return false
+	}
+	for _, raw := range []string{provider.Endpoint().AuthURL, provider.Endpoint().TokenURL, metadata.JWKS, metadata.UserInfo} {
+		u, err := url.Parse(raw)
+		if err != nil || !strings.HasPrefix(raw, issuer+"/") || u.RawPath != "" || u.User != nil || u.Fragment != "" || path.Clean(u.Path) != u.Path || strings.ContainsAny(u.Path, "\\%") {
+			return false
+		}
+	}
+	return true
 }
 
 func oidcHTTPClient(cf Config) (*http.Client, error) {

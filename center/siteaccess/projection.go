@@ -90,14 +90,16 @@ type acknowledgment struct {
 }
 
 type Service struct {
-	lastSync atomic.Int64
-	native   atomic.Pointer[http.Handler]
-	cfg      Config
-	db       *gorm.DB
-	cache    storage.Redis
-	client   *http.Client
-	oidc     *oidcx.SsoClient
-	keys     map[string][]byte
+	lastSync   atomic.Int64
+	native     atomic.Pointer[http.Handler]
+	cfg        Config
+	db         *gorm.DB
+	cache      storage.Redis
+	client     *http.Client
+	oidc       *oidcx.SsoClient
+	paired     bool
+	nativeOIDC func() *oidcx.SsoClient
+	keys       map[string][]byte
 }
 
 func validOrigin(origin string) bool {
@@ -791,4 +793,12 @@ func managedLocalLink(db *gorm.DB, id int64, emergencyUsers []string) (*models.S
 func UnmanagedLocal(ctx context.Context, db *gorm.DB, id int64, emergencyUsers []string) bool {
 	link, err := managedLocalLink(db.WithContext(ctx), id, emergencyUsers)
 	return err == nil && link == nil
+}
+
+// UnmanagedSubject prevents a disconnected roster identity from registering
+// again through native OIDC under a different username.
+func UnmanagedSubject(ctx context.Context, db *gorm.DB, issuer, subject string) bool {
+	var count int64
+	err := db.WithContext(ctx).Model(&models.SiteAccessUser{}).Where("issuer = ? AND subject = ?", issuer, subject).Count(&count).Error
+	return err == nil && count == 0
 }

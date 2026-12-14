@@ -1,6 +1,9 @@
 package sso
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -55,5 +58,37 @@ func TestOAuth2DefaultTeams(t *testing.T) {
 	client := oauth2x.New(config)
 	if got := client.GetDefaultTeams(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetDefaultTeams() = %v, want %v", got, want)
+	}
+}
+
+func TestManualOIDCHotSwitch(t *testing.T) {
+	const issuer = "https://id.example.test/realms/gva-local"
+	const callback = "https://site.example.test/site/v17/callback"
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/realms/gva-local/.well-known/openid-configuration" {
+			t.Error("unexpected discovery path")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token", "userinfo_endpoint": issuer + "/user", "jwks_uri": issuer + "/keys"})
+	}))
+	defer provider.Close()
+	var s SsoClient
+	cfg := oidcx.Config{Enable: true, SsoAddr: issuer, BackchannelURL: provider.URL, ClientId: "first", ClientSecret: "fixture", RedirectURL: "http://192.168.1.2/callback"}
+	for _, id := range []string{"first", "second"} {
+		cfg.ClientId = id
+		if err := s.SetOIDC(cfg); err != nil {
+			t.Fatal(err)
+		}
+		manual := s.CurrentOIDC()
+		remote := manual.ForSite(issuer, callback)
+		if remote == nil || remote.Config.RedirectURL != callback || remote.Config.ClientID != id || manual.Config.RedirectURL != cfg.RedirectURL || manual.ForSite(issuer+"-other", callback) != nil {
+			t.Fatal("wrong manual client or callback")
+		}
+	}
+	stale := s.oidcVersion
+	if err := s.SetOIDC(oidcx.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.publishOIDC(cfg, &stale); err != nil || s.CurrentOIDC().ForSite(issuer, callback) != nil || s.CurrentOIDC().Enable {
+		t.Fatal("stale reload re-enabled SSO")
 	}
 }

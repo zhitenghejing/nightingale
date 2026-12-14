@@ -155,7 +155,7 @@ func siteProfile(t *testing.T, f map[string]string, expiry time.Time, root *test
 		"version": 1, "siteId": businessID, "tenantId": "1d2f6422-4a3f-497b-a333-a9b53939e543", "siteName": "Test site",
 		"localOrigin": "http://192.168.0.30:17000", "remoteOrigin": "https://site.example.org", "controlOrigin": "https://control.example.org:30445",
 		"controlCaPem": agentCA, "agentCertPem": agent, "ingressCaPem": ingressCA, "ingressCertPem": ingress,
-		"issuer": "https://auth.example.org/realms/gva-local", "clientId": "test-remote", "clientSecret": "private-remote", "lanClientId": "test-lan", "lanClientSecret": "private-lan",
+		"issuer":     "https://auth.example.org/realms/gva-local",
 		"gatewayKey": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{42}, 32)), "expiresAt": expiry,
 	}
 }
@@ -195,6 +195,11 @@ func TestPairedAccessIsPrivateAndRenewsTogether(t *testing.T) {
 			expiry = now.Add(7 * 24 * time.Hour)
 		}
 		access := siteProfile(t, f, expiry, root)
+		if n == 1 {
+			// Old GVA responses may contain credentials. They must be ignored.
+			access["clientId"], access["clientSecret"] = "old-client", "old-secret"
+			access["lanClientId"], access["lanClientSecret"] = "old-lan", "old-lan-secret"
+		}
 		if n == 2 {
 			access = nil
 		}
@@ -225,6 +230,9 @@ func TestPairedAccessIsPrivateAndRenewsTogether(t *testing.T) {
 	st, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testToken})
 	if err != nil || st.Access == nil || st.Access.SiteID != businessID || st.SiteID != "vpn-a" {
 		t.Fatalf("access status missing, err %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, credentialName)); err != nil || bytes.Contains(raw, []byte("old-secret")) || bytes.Contains(raw, []byte("old-lan-secret")) {
+		t.Fatal("legacy SSO material persisted")
 	}
 	if st.Access.IngressCAState != "renew" || st.Access.IngressCAExpiresAt != root.ca.NotAfter.Format(time.RFC3339) {
 		t.Fatal("no advance warning before root expiry")

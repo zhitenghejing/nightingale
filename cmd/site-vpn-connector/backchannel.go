@@ -91,17 +91,20 @@ func publicSiteAddress(_, address string, _ syscall.RawConn) error {
 }
 
 func (c *connector) dialSite(ctx context.Context, route string, a sitevpn.Access) (net.Conn, error) {
-	var fixed, origin string
+	var fixed, origin, automatic string
 	switch route {
 	case sitevpn.Control:
-		fixed, origin = c.routes.control, a.ControlOrigin
+		fixed, origin, automatic = c.routes.control, a.ControlOrigin, a.ControlTarget
 	case sitevpn.Issuer:
 		if c.routes.trustedIssuer != "" && c.routes.trustedIssuer != a.Issuer {
 			return nil, errors.New("untrusted issuer")
 		}
-		fixed, origin = c.routes.issuer, a.Issuer
+		fixed, origin, automatic = c.routes.issuer, a.Issuer, a.IssuerTarget
 	default:
 		return nil, errors.New("unrecognized site route")
+	}
+	if automatic != "" && (fixed == "" || fixed == automatic) {
+		return c.dialVPN(ctx, a, automatic)
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	if fixed == "" {
@@ -117,6 +120,12 @@ func (c *connector) dialSite(ctx context.Context, route string, a sitevpn.Access
 		dialer.Control = publicSiteAddress
 		if c.origin != "" {
 			dialer.Control = checkGVADestination
+		}
+		if c.customCA && loopbackAddress(fixed) {
+			v, _, _ := c.snapshot()
+			if u, err := url.Parse(v.GVAOrigin); err == nil && loopbackAddress(u.Host) {
+				dialer.Control = onlyLoopback
+			}
 		}
 	}
 	return dialer.DialContext(ctx, "tcp", fixed)

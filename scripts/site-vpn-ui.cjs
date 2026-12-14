@@ -21,6 +21,7 @@ async function main() {
       remoteOrigin: 'https://site.example.test', issuer: 'https://auth.example.test/realms/gva-local',
       expiresAt: '2030-01-01T00:00:00Z', ingressCaFingerprint: 'a'.repeat(64),
     };
+    const code = Buffer.alloc(32, 42).toString('base64url') + '.v2.' + Buffer.from('https://gva.example.test').toString('base64url');
     let paired = false;
     await page.route('**/*', async (route) => {
       const request = route.request();
@@ -37,10 +38,14 @@ async function main() {
         if (p.startsWith('/api/n9e/site-vpn/')) {
           if (p.endsWith('/pair')) {
             const body = request.postDataJSON();
-            expect(body.gvaOrigin).toBe('https://gva.example.test');
-            expect(body.code).toBe('X'.repeat(40));
-            paired = true;
-            status = { ...status, state: 'connected', siteId: 'vpn-1', gvaOrigin: body.gvaOrigin, siteAccess: access };
+            if (body.code === 'X'.repeat(40)) {
+              expect(body.gvaOrigin).toBe('https://gva.example.test');
+              status = { ...status, state: 'connected', siteId: 'vpn-1', gvaOrigin: body.gvaOrigin };
+            } else {
+              expect(body).toEqual({ code });
+              paired = true;
+              status = { ...status, enabled: true, state: 'connected', siteId: 'vpn-1', siteAccess: access };
+            }
           }
           if (p.endsWith('/lan-ca')) {
             expect(url.searchParams.get('fingerprint')).toBe(access.ingressCaFingerprint);
@@ -64,8 +69,13 @@ async function main() {
     const tab = page.getByRole('tab', { name: 'OpenVPN 客户端' });
     await expect(tab).toBeVisible({ timeout: 20000 });
     await tab.click();
+    await expect(page.locator('#gvaOrigin')).toBeHidden();
+    await page.getByText('高级设置（旧版接入码）').click();
     await page.locator('#gvaOrigin').fill('https://gva.example.test');
     await page.locator('#code').fill('X'.repeat(40));
+    await page.getByRole('button', { name: '保存并连接' }).click();
+    await expect(page.getByText(/业务尚未配对/)).toBeVisible();
+    await page.locator('#code').fill(code);
     await page.getByRole('button', { name: '保存并连接' }).click();
     await expect(page.getByText(/正在应用站点配置/)).toBeVisible();
     expect(paired).toBe(true);
@@ -91,6 +101,13 @@ async function main() {
     await page.locator('.ant-popover').getByRole('button', { name: '删除连接' }).click();
     await expect(page.getByText('未配对', { exact: true })).toBeVisible();
     await expect(page.getByText('致慧云端接入')).toHaveCount(0);
+    await page.getByRole('switch', { name: '启用 OpenVPN' }).click();
+    await expect(page.getByRole('switch', { name: '启用 OpenVPN' })).not.toBeChecked();
+    access.state = 'ready';
+    await page.locator('#code').fill(code);
+    await page.getByRole('button', { name: '保存并连接' }).click();
+    await expect(page.getByText(/已同步站点授权/)).toBeVisible();
+    await expect(page.getByRole('switch', { name: '启用 OpenVPN' })).toBeChecked();
     expect(errors).toEqual([]);
     console.log('VPN pairing, status refresh, sync recovery, CA download, disable and deletion passed in Chromium.');
   } finally {

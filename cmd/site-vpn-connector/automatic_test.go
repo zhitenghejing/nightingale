@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
+)
+
+func TestVPNRouteConstraints(t *testing.T) {
+	a := sitevpn.Access{VPNSubnet: "10.10.12.0/24", ControlTarget: "10.10.12.1:1", IssuerTarget: "10.10.12.1:65535"}
+	const client = "10.10.12.2"
+	if !validVPNRoutes(a, client) || !validVPNRoutes(sitevpn.Access{}, client) {
+		t.Fatal("valid route rejected")
+	}
+	for _, ip := range []string{"10.10.12.0", "10.10.12.1", "10.10.12.255", "10.10.13.2"} {
+		if validVPNRoutes(a, ip) {
+			t.Errorf("accepted client %s", ip)
+		}
+	}
+	for _, subnet := range []string{"", "10.10.0.0/15", "10.10.12.0/30", "10.10.12.3/24", "::/24", "8.8.8.0/24"} {
+		v := a
+		v.VPNSubnet = subnet
+		if validVPNRoutes(v, client) {
+			t.Errorf("accepted subnet %s", subnet)
+		}
+	}
+	for _, target := range []string{"", "localhost:1", "10.10.12.1:0", "10.10.12.1:01", "10.10.12.1:65536", "10.10.12.2:1", "10.10.11.1:1", a.IssuerTarget} {
+		v := a
+		v.ControlTarget = target
+		if validVPNRoutes(v, client) {
+			t.Errorf("accepted target %s", target)
+		}
+	}
+}
+
+func TestAutomaticPairUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	root := fiveYearRoot(t, time.Now().AddDate(1, 0, 0))
+	codeFor := func(origin string) string {
+		return strings.Repeat("A", 43) + ".v2." + base64.RawURLEncoding.EncodeToString([]byte(origin))
+	}
+	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var f map[string]string
+		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&f) != nil {
+			t.Error("unexpected pairing payload")
+			return
+		}
+		expected, hasExpected := f["expectedSiteId"]
+		originalCode := codeFor("https://" + r.Host)
+		freshCode := "C" + originalCode[1:]
+		if f["code"] != "" && f["code"] != testToken && f["code"] != freshCode {
+			if len(f) != 5 || expected != "vpn-a" {
+				t.Error("missing previous VPN site ID")
+				return
+			}
+		} else if hasExpected || len(f) != 4 {
+			t.Error("unexpected site constraint")
+			return
+		}
+		expiry := time.Now().UTC().Truncate(time.Second).Add(72 * time.Hour)
+		v := issueTestCredential(t, "vpn-a", f["csrPem"], expiry)
+		var a map[string]any
+		if f["code"] != testToken {
+			switch r.URL.Path {
+			case "/api/site-vpn/enroll":
+				if f["code"] == "B"+originalCode[1:] {
+					v = issueTestCredential(t, "vpn-b", f["csrPem"], expiry)
+				} else if f["code"] != originalCode && f["code"] != freshCode && f["code"] != "D"+originalCode[1:] {
+					t.Error("code changed")
+					return
+				}
+			case "/api/site-vpn/renew":
+				if f["renewalToken"] != testToken {
+					t.Error("missing renewal")
+					return
+				}
+			default:
+				t.Error("unexpected URL")
+				return
+			}
+			a = siteProfile(t, f, expiry, root)
+			a["vpnSubnet"] = "10.253.17.0/24"
+			a["controlTarget"] = "10.253.17.1:443"
+			a["issuerTarget"] = "10.253.17.1:444"
+			if f["renewalToken"] != "" {
+				a["issuerTarget"] = "10.253.17.1:445"
+			}
+		}
+		data := struct {
+			credential
+			Access map[string]any `json:"siteAccess,omitempty"`
+		}{v, a}
+		json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
+	}))
+	defer service.Close()
+	settings := connectorSettings{directory: dir, port: "8443", target: "app:9443"}
+	open := func() *connector {
+		c, err := newConnector(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	req := sitevpn.PairRequest{Code: codeFor(service.URL)}
+	if open().pair(ctx, req) != "gva_unavailable" {
+		t.Fatal("loopback without CA")
+	}
+	settings.caFile = filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(settings.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: service.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := settings
+	fresh.directory = t.TempDir()
+	initial, err := newConnector(fresh)
+	if err != nil || initial.pair(ctx, sitevpn.PairRequest{Code: "C" + req.Code[1:]}) != "" || initial.installed() == nil {
+		t.Fatal("fresh enrollment should omit expectedSiteId")
+	}
+	c := open()
+	if c.pair(ctx, sitevpn.PairRequest{Code: req.Code, GVAOrigin: "https://other.example.org"}) != "origin_locked" {
+		t.Fatal("cross-origin override")
+	}
+	if c.pair(ctx, sitevpn.PairRequest{Code: testToken, GVAOrigin: service.URL}) != "" || c.installed() != nil {
+		t.Fatal("legacy pairing failed")
+	}
+	var current *vpnSession
+	if c.applyEnabled(&current, false) != "" {
+		t.Fatal("disable failed")
+	}
+	if c.pair(ctx, sitevpn.PairRequest{Code: codeFor("https://other.example.org")}) != "origin_locked" || c.appliedStatus().Enabled {
+		t.Fatal("saved origin changed")
+	}
+	if problem := c.pair(ctx, req); problem != "" {
+		t.Fatal(problem)
+	}
+	c = open()
+	if !c.appliedStatus().Enabled || c.installed() == nil || c.installed().Access.ControlTarget != "10.253.17.1:443" {
+		t.Fatal("upgrade not persisted")
+	}
+	before := c.installed()
+	if problem := c.pair(ctx, sitevpn.PairRequest{Code: "B" + req.Code[1:]}); problem != "site_mismatch" || open().installed().Revision != before.Revision {
+		t.Fatal("wrong VPN site replaced existing pairing")
+	}
+	if problem := c.pair(ctx, sitevpn.PairRequest{Code: "D" + req.Code[1:]}); problem != "" {
+		t.Fatal(problem)
+	}
+	c = open()
+	after := c.installed()
+	if after == nil || after.AgentKeyPEM != before.AgentKeyPEM || after.IngressKeyPEM != before.IngressKeyPEM {
+		t.Fatal("same-site pairing rotated business keys")
+	}
+	for _, route := range []string{sitevpn.Control, sitevpn.Issuer} {
+		if _, err := c.dialSite(ctx, route, c.installed().Access); err == nil || err.Error() != "VPN route unavailable" {
+			t.Fatal("disconnected route did not fail closed")
+		}
+	}
+	c.renew(ctx)
+	if open().installed().Access.IssuerTarget != "10.253.17.1:445" {
+		t.Fatal("renewal route not applied")
+	}
+}

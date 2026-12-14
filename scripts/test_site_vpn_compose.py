@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @unittest.skipUnless(shutil.which("docker"), "requires Docker Compose")
 class SiteVPNComposeTests(unittest.TestCase):
-    def render(self, offline, relay):
+    def render(self, offline, relay, automatic=False):
         files = (["docker/offline/compose.yaml"] if offline else
                  ["docker/compose-postgres/docker-compose.yaml", "docker/site-vpn/compose.yaml"])
         if relay:
@@ -26,8 +26,22 @@ class SiteVPNComposeTests(unittest.TestCase):
                    N9E_SITE_VPN_SSO_TARGET="10.10.12.1:30446",
                    N9E_SITE_VPN_SSO_ISSUER="https://auth.example.test/realms/gva-local",
                    N9E_SITE_VPN_GVA_ORIGIN="https://gva.example.test", N9E_SITE_VPN_LAN_IP="192.168.0.30")
+        if automatic:
+            env = {k: v for k, v in env.items() if not k.startswith("N9E_SITE_VPN_")}
         cfg = subprocess.check_output([*args, "config", "--format", "json"], cwd=ROOT, env=env, text=True)
         return json.loads(cfg)["services"]
+
+    def test_default_offline_pairing(self):
+        services = self.render(True, False, automatic=True)
+        app, vpn = services["app"], services["site-vpn"]
+        self.assertTrue(set(app["networks"]) & set(vpn["networks"]))
+        self.assertEqual(app["environment"]["N9E_SITE_VPN_ACCESS_BIND"], "0.0.0.0:9443")
+        self.assertEqual(app["environment"]["N9E_SITE_VPN_SOCKET"], "/run/n9e-site-vpn/control.sock")
+        self.assertEqual(vpn["environment"]["N9E_SITE_VPN_NIGHTINGALE"], "app:9443")
+        for key in ("CONTROL_TARGET", "SSO_TARGET", "SSO_ISSUER", "GVA_ORIGIN"):
+            self.assertFalse(vpn["environment"].get("N9E_SITE_VPN_" + key))
+        self.assertIn("NET_ADMIN", vpn["cap_add"])
+        self.assertFalse(vpn.get("ports"))
 
     def test_internal_only_and_opt_in_lan_relay(self):
         for offline in (True, False):

@@ -33,21 +33,21 @@ func (rt *Router) currentSite() *siteaccess.Service {
 	return rt.SiteAccess
 }
 
-func (rt *Router) lanOIDC(pair *siteaccess.Managed) *oidcx.SsoClient {
-	if pair != nil {
-		return pair.OIDC
-	}
-	if rt.Sso == nil {
-		return nil
-	}
-	return rt.Sso.OIDC
-}
-
-func lanBrowserBinding(pair *siteaccess.Managed, browser string) string {
+func lanBrowserBinding(pair *siteaccess.Managed, client *oidcx.SsoClient, browser string) string {
 	if pair == nil {
 		return browser
 	}
-	return browser + ":" + pair.OIDC.SsoAddr + ":" + pair.OIDC.Config.ClientID
+	return browser + ":" + pair.Service.ClientBinding(client)
+}
+
+const lanClientClaim = "site_lan_client"
+
+func (rt *Router) validLANClient(claims map[string]any) bool {
+	binding, _ := claims[lanClientClaim].(string)
+	if pair := rt.currentPair(); pair != nil {
+		return binding != "" && binding == pair.Service.ClientBinding(rt.Sso.CurrentOIDC())
+	}
+	return binding == "" && rt.Center.SiteAccess.Enable
 }
 
 func (rt *Router) configSiteAccess() {

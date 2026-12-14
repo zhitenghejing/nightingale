@@ -57,8 +57,17 @@ func (rt *Router) siteVPNPair(c *gin.Context) {
 	}
 	var input sitevpn.PairRequest
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, sitevpn.MaxPairBody)
-	if err := c.ShouldBindJSON(&input); err != nil || !sitevpn.ValidEnrollmentCode(input.Code) {
+	if err := c.ShouldBindJSON(&input); err != nil {
 		ginx.NewRender(c).Message("invalid_code")
+		return
+	}
+	origin, ok := sitevpn.EnrollmentOrigin(input.Code)
+	if !ok {
+		ginx.NewRender(c).Message("invalid_code")
+		return
+	}
+	if origin != "" && input.GVAOrigin != "" && origin != sitevpn.NormalizeOrigin(input.GVAOrigin) {
+		ginx.NewRender(c).Message("origin_locked")
 		return
 	}
 	status, err := sitevpn.Call(c.Request.Context(), socket, &input)

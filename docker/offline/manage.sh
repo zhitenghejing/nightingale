@@ -33,6 +33,8 @@ try:
         sys.exit('连接服务状态异常')
     print('site-vpn OK, enabled=%s, state=%s' % (status['enabled'], status['state']))
     access = status.get('siteAccess')
+    if not access and status['state'] == 'connected':
+        print('仅 VPN 已连接，业务尚未配对。请在夜莺站点设置中粘贴新的自动接入码。')
     if access:
         print('Managed site credentials installed, LAN TLS relay=%s. Check sync in Nightingale.' % access['proxy'])
 except (subprocess.CalledProcessError, ValueError, KeyError):

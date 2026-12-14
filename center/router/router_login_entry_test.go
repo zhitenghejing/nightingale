@@ -164,7 +164,7 @@ type linkedSite struct{ current *siteaccess.Managed }
 func (s *linkedSite) Current() *siteaccess.Managed { return s.current }
 func (s *linkedSite) State(string) string          { return "ready" }
 
-func TestPairedLANLoginUsesOnlyCurrentInstallation(t *testing.T) {
+func TestPairedLANLoginKeepsNativeEntry(t *testing.T) {
 	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	defer cache.Close()
 	idp := &oidcx.SsoClient{Enable: true, SsoAddr: "https://auth.example.test/realms/gva-local", CallbackAddr: "https://site.example.test/callback", Provider: &oidc.Provider{}, Config: oauth2.Config{ClientID: "lan", RedirectURL: "https://site.example.test/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://auth.example.test/realms/gva-local/auth"}}}
@@ -185,21 +185,16 @@ func TestPairedLANLoginUsesOnlyCurrentInstallation(t *testing.T) {
 	if visit(lan+"/login").Body.String() != "native" {
 		t.Fatal("unpaired server changed login")
 	}
-	link.current = &siteaccess.Managed{Service: &siteaccess.Service{}, OIDC: idp, LocalOrigin: lan}
-	if !strings.Contains(visit(lan+"/login").Body.String(), "本地管理员登录") || visit(lan+"/login?admin").Body.String() != "native" {
-		t.Fatal("lost native recovery")
+	link.current = &siteaccess.Managed{Service: &siteaccess.Service{}}
+	for _, client := range []*oidcx.SsoClient{nil, {}, idp} {
+		rt.Sso.OIDC = client
+		for _, path := range []string{"/login", "/login?admin", "/login?sso=oidc"} {
+			if rec := visit(lan + path); rec.Body.String() != "native" || rec.Header().Get("Location") != "" {
+				t.Fatal("pairing changed native login")
+			}
+		}
 	}
-	launch := visit(lan + "/login?sso=oidc")
-	if launch.Code != http.StatusFound || !strings.HasPrefix(launch.Header().Get("Location"), "https://site.example.test/login?launch=") {
-		t.Fatal("wrong launch origin")
-	}
-	auth := visit(launch.Header().Get("Location"))
-	u, err := url.Parse(auth.Header().Get("Location"))
-	if err != nil || u.Host != "auth.example.test" || u.Query().Get("client_id") != "lan" || u.Query().Get("redirect_uri") != idp.CallbackAddr || u.Query().Get("prompt") != "" || u.Query().Get("code_challenge_method") != "S256" || rt.Sso.OIDC.Enable {
-		t.Fatal("LAN login did not reuse the approved IdP session or contaminated global OIDC")
-	}
-	link.current = nil
-	if visit(lan+"/login").Body.String() != "native" {
-		t.Fatal("managed login still enabled after disconnect")
+	if rt.validLANClient(map[string]any{}) {
+		t.Fatal("unbound legacy managed session accepted")
 	}
 }

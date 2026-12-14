@@ -27,8 +27,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
+	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt"
 )
 
@@ -87,7 +90,7 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	inst := sitevpn.Installation{Revision: strings.Repeat("a", 64), GVAOrigin: "https://gva.example.test", Access: sitevpn.Access{
 		Version: 1, SiteID: snapshot.SiteID, TenantID: snapshot.TenantID, SiteName: "Fixture site", RemoteOrigin: "https://site.example.test", LocalOrigin: "http://192.168.0.30:17000",
 		ControlOrigin: "https://control.example.test:30445", ControlCAPEM: control.pem, IngressCAPEM: ingress.pem,
-		Issuer: issuer, ClientID: "web", ClientSecret: "s1", LANClientID: "lan", LANClientSecret: "s2", GatewayKey: key(1), MobileKey: key(2), NotifyKey: key(3), ExpiresAt: time.Now().Add(time.Hour),
+		Issuer: issuer, GatewayKey: key(1), MobileKey: key(2), NotifyKey: key(3), ExpiresAt: time.Now().Add(time.Hour),
 	}}
 	inst.Access.AgentCertPEM, inst.AgentKeyPEM, _ = control.leaf(t, "agent", true)
 	inst.Access.IngressCertPEM, inst.IngressKeyPEM, _ = ingress.leaf(t, "site.example.test", false)
@@ -118,6 +121,7 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var discoveries atomic.Int32
 	var transaction atomic.Value
 	idp := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS.ServerName != "auth.example.test" {
@@ -126,6 +130,7 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/realms/gva-local/.well-known/openid-configuration":
+			discoveries.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token", "userinfo_endpoint": issuer + "/info", "jwks_uri": issuer + "/keys"})
 		case "/realms/gva-local/keys":
 			n := base64.RawURLEncoding.EncodeToString(signing.PublicKey.N.Bytes())
@@ -201,7 +206,8 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	runtime := NewRuntime(listener.Addr().String(), Config{LANEmergencyUsers: []string{"local-rescue"}, CustomerMobileRole: "role-from-admin", CustomerMobileTeam: "team-from-admin"}, s.db, s.cache)
 	runtime.bind = "127.0.0.1:0"
 	runtime.lanBind = "127.0.0.1:0"
-	runtime.issuerCA = trustFile
+	var manual *oidcx.SsoClient
+	runtime.NativeOIDC = func() *oidcx.SsoClient { return manual }
 	runtime.native = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201) })
 	runtime.useFiles = true
 	defer runtime.stop()
@@ -218,8 +224,49 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	if managed == nil || runtime.State(snapshot.SiteID) != "ready" || acknowledgments.Load() != 1 {
 		t.Fatalf("site not synchronized: %s", runtime.State(snapshot.SiteID))
 	}
-	if managed.OIDC.Config.ClientID != "lan" || managed.OIDC.CallbackAddr != "https://site.example.test/callback" || managed.Service.oidc.CallbackAddr != "https://site.example.test/site/v17/callback" || managed.Service.cfg.GVALocalMobileIssuer != "https://gva.example.test/api/site-wechat/local" {
-		t.Fatal("SSO configurations mixed")
+	if managed.Service.webClient() != nil || discoveries.Load() != 0 || managed.Service.cfg.GVALocalMobileIssuer != "https://gva.example.test/api/site-wechat/local" {
+		t.Fatal("pairing enabled SSO or lost mobile identity")
+	}
+	manual = fixtureOIDC(t, runtime.socket, &inst, oidcx.Config{Enable: true, SsoAddr: issuer, ClientId: "lan", ClientSecret: "s2", RedirectURL: "http://192.168.0.30:17000/callback", Scopes: []string{"openid"}}, trustFile)
+	remote := managed.Service.webClient()
+	if remote == nil || remote == manual || remote.Config.ClientID != "lan" || remote.Config.RedirectURL != "https://site.example.test/site/v17/callback" || manual.Config.RedirectURL != "http://192.168.0.30:17000/callback" || discoveries.Load() != 1 {
+		t.Fatal("manual and remote clients mixed")
+	}
+	saved := manual
+	manual = &oidcx.SsoClient{}
+	if managed.Service.webClient() != nil {
+		t.Fatal("disabled OIDC still active")
+	}
+	manual = saved
+	if manual.ForSite("https://wrong.example.test", remote.CallbackAddr) != nil {
+		t.Fatal("accepted mismatched issuer")
+	}
+	// A valid gateway signature and grant alone never authenticate a browser.
+	webService, _, actor := fixture(t)
+	webService.paired = true
+	webService.nativeOIDC = runtime.NativeOIDC
+	engine := gin.New()
+	webService.Register(engine, nil)
+	login := func(want int) {
+		t.Helper()
+		serve(t, engine, newRequest(t, webService, actor, "GET", prefix+"/login", "", ""), want)
+	}
+	login(403) // mismatched issuer
+	manual = nil
+	login(403)
+	manual = &oidcx.SsoClient{}
+	login(403)
+	manual = saved
+	original := managed.Service.webBinding(actor, remote)
+	other := &oidcx.SsoClient{Enable: true, SsoAddr: issuer, Config: remote.Config, CallbackAddr: remote.CallbackAddr}
+	other.Config.ClientID = "another-client"
+	if original == "" || original == actorBinding(actor) || original == managed.Service.webBinding(actor, other) {
+		t.Fatal("web session not bound to manual client")
+	}
+	differentSite := &Service{cfg: managed.Service.cfg, paired: true}
+	differentSite.cfg.SiteID = "different"
+	if original == differentSite.webBinding(actor, remote) {
+		t.Fatal("web session not bound to site")
 	}
 	if allowed, _ := managed.Service.LANAccess(ctx, rescueID, false, 0, false); !allowed {
 		t.Fatal("native recovery blocked by managed pairing")
@@ -233,7 +280,7 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	if _, _, err := managed.Service.LocalEmployee(ctx, issuer, "unknown"); err == nil {
 		t.Fatal("unapproved identity allowed")
 	}
-	destination, err := managed.OIDC.AuthorizeBrowser(ctx, s.cache, "/", "fixture-browser")
+	destination, err := manual.AuthorizeBrowser(ctx, s.cache, "/", "fixture-browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,14 +289,17 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 		t.Fatal("invalid LAN authorize URL")
 	}
 	transaction.Store(authURL.Query())
-	identity, err := managed.OIDC.CallbackBrowser(ctx, s.cache, "test-code", authURL.Query().Get("state"), "fixture-browser")
+	identity, err := manual.CallbackBrowser(ctx, s.cache, "test-code", authURL.Query().Get("state"), "fixture-browser")
 	if err != nil || identity.Subject != "approved" || identity.Issuer != issuer || identity.Email != "site@example.test" {
 		t.Fatalf("LAN OIDC exchange failed: %v", err)
 	}
 	if _, _, err := managed.Service.LocalEmployee(ctx, identity.Issuer, identity.Subject); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := managed.OIDC.CallbackBrowser(ctx, s.cache, "test-code", authURL.Query().Get("state"), "fixture-browser"); err == nil {
+	if UnmanagedSubject(ctx, s.db, identity.Issuer, identity.Subject) || !UnmanagedSubject(ctx, s.db, identity.Issuer, "unrelated") {
+		t.Fatal("incorrect disconnected roster identity check")
+	}
+	if _, err := manual.CallbackBrowser(ctx, s.cache, "test-code", authURL.Query().Get("state"), "fixture-browser"); err == nil {
 		t.Fatal("replayed callback accepted")
 	}
 	if managed.Service.cfg.CustomerMobileRole != "role-from-admin" || managed.Service.cfg.CustomerMobileTeam != "team-from-admin" {
@@ -293,7 +343,7 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	next.Access.IngressCertPEM, next.IngressKeyPEM, _ = ingress.leaf(t, "site.example.test", false)
 	installed.Store(&next)
 	runtime.reconcile(ctx)
-	if runtime.Current() == nil || runtime.Current() == managed || acknowledgments.Load() != 2 {
+	if runtime.Current() == nil || runtime.Current() == managed || acknowledgments.Load() != 2 || discoveries.Load() != 1 {
 		t.Fatal("renewed site did not activate")
 	}
 	testHTTPS(managed.ingress, "site.example.test", "/site/v17/health", true, 0)
@@ -308,6 +358,22 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	if !UnmanagedLocal(ctx, s.db, rescueID, runtime.defaults.LANEmergencyUsers) {
 		t.Fatal("native recovery blocked after disconnect")
 	}
+}
+
+func fixtureOIDC(t *testing.T, socket string, inst *sitevpn.Installation, config oidcx.Config, caFile string) *oidcx.SsoClient {
+	t.Helper()
+	trust := x509.NewCertPool()
+	raw, err := os.ReadFile(caFile)
+	if err != nil || !trust.AppendCertsFromPEM(raw) || config.SsoAddr != inst.Access.Issuer {
+		t.Fatal("invalid isolated provider trust")
+	}
+	client := sitevpn.SiteClient(socket, inst.Revision, sitevpn.Issuer, config.SsoAddr, &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS12})
+	t.Cleanup(client.CloseIdleConnections)
+	manual, err := oidcx.NewSite(config, client)
+	if err != nil {
+		t.Fatal("manual OIDC fixture unavailable")
+	}
+	return manual
 }
 
 // TestIsolatedNightingale offers a short-lived loopback-only ingress for the
@@ -336,7 +402,16 @@ func TestIsolatedNightingale(t *testing.T) {
 	runtime := NewRuntime(socket, Config{}, test.db, test.cache)
 	runtime.bind = bind
 	runtime.lanBind = ""
-	runtime.issuerCA = os.Getenv("N9E_TEST_N9E_ISSUER_CA_FILE")
+	if path := os.Getenv("N9E_TEST_N9E_OIDC_FILE"); path != "" {
+		var config oidcx.Config
+		if _, err := toml.DecodeFile(path, &config); err != nil {
+			t.Fatal("invalid manual OIDC fixture")
+		}
+		if config.Enable {
+			manual := fixtureOIDC(t, socket, inst, config, os.Getenv("N9E_TEST_N9E_ISSUER_CA_FILE"))
+			runtime.NativeOIDC = func() *oidcx.SsoClient { return manual }
+		}
+	}
 	runtime.native = http.NotFoundHandler()
 	runtime.useFiles = true
 	defer runtime.stop()

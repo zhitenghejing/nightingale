@@ -66,15 +66,11 @@ func httpLoginOrigin(u *url.URL) string {
 }
 
 func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
-	pair := rt.currentPair()
-	oidc := rt.lanOIDC(pair)
-	if oidc == nil || pair == nil && (!rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || rt.SiteAccess == nil) {
+	oidc := rt.Sso.CurrentOIDC()
+	if oidc == nil || !rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || rt.SiteAccess == nil {
 		return managedOIDCLogin{}, false
 	}
 	localOrigin := rt.Center.SiteAccess.LANAdminOrigin
-	if pair != nil {
-		localOrigin = pair.LocalOrigin
-	}
 	oidc.RLock()
 	enabled, callbackAddr := oidc.Enable, oidc.CallbackAddr
 	oidc.RUnlock()
