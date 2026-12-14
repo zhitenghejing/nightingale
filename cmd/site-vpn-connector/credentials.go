@@ -20,6 +20,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 )
 
 const (
@@ -29,6 +31,11 @@ const (
 )
 
 type credential struct {
+	SiteAccess    *sitevpn.Access `json:"siteAccess,omitempty"`
+	AgentKeyPEM   string          `json:"agentKeyPem,omitempty"`
+	IngressKeyPEM string          `json:"ingressKeyPem,omitempty"`
+	// Bound locally to the issuing origin, never taken from a GVA response.
+	GVAOrigin      string    `json:"gvaOrigin,omitempty"`
 	SiteID         string    `json:"siteId"`
 	SiteName       string    `json:"siteName,omitempty"`
 	CustomerName   string    `json:"customerName,omitempty"`
@@ -168,6 +175,9 @@ func (value credential) validate(key *ecdsa.PrivateKey, now time.Time, requireUn
 	if err != nil || requireUnexpired && !now.Before(value.ExpiresAt) {
 		return errors.New("invalid or expired VPN certificate")
 	}
+	if !value.validAccess(key, now, requireUnexpired) {
+		return errors.New("invalid site access credentials")
+	}
 	return nil
 }
 
@@ -194,13 +204,35 @@ func vpnProfile(value credential, key *ecdsa.PrivateKey) ([]byte, error) {
 	return result.Bytes(), nil
 }
 
-func (c *connector) requestCredential(ctx context.Context, action, secret string, key *ecdsa.PrivateKey) (credential, string) {
+func (c *connector) requestCredential(ctx context.Context, origin, action, secret string, key *ecdsa.PrivateKey) (credential, string) {
 	var result credential
-	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "site-vpn"}}, key)
+	var prior credential
+	if action == "renew" {
+		prior, _, _ = c.snapshot()
+	}
+	agent, agentPEM, err := newSigningKey(prior.AgentKeyPEM)
 	if err != nil {
 		return result, "storage_error"
 	}
-	fields := map[string]string{"csrPem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))}
+	ingress, ingressPEM, err := newSigningKey(prior.IngressKeyPEM)
+	if err != nil {
+		return result, "storage_error"
+	}
+	fields := map[string]string{}
+	for _, request := range []struct {
+		field, name string
+		key         *ecdsa.PrivateKey
+	}{
+		{"csrPem", "site-vpn", key},
+		{"agentCsrPem", "site-agent", agent},
+		{"ingressCsrPem", "site-ingress", ingress},
+	} {
+		csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: request.name}}, request.key)
+		if err != nil {
+			return result, "storage_error"
+		}
+		fields[request.field] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))
+	}
 	if action == "enroll" {
 		fields["code"] = secret
 	} else {
@@ -210,7 +242,7 @@ func (c *connector) requestCredential(ctx context.Context, action, secret string
 	if err != nil {
 		return result, "storage_error"
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+"/api/site-vpn/"+action, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/site-vpn/"+action, bytes.NewReader(body))
 	if err != nil {
 		return result, "gva_unavailable"
 	}
@@ -230,11 +262,17 @@ func (c *connector) requestCredential(ctx context.Context, action, secret string
 		Code *int       `json:"code"`
 		Data credential `json:"data"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 32768)).Decode(&envelope); err != nil || envelope.Code == nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&envelope); err != nil || envelope.Code == nil {
 		return result, "gva_unavailable"
 	}
 	if *envelope.Code != 0 {
 		return result, "enrollment_rejected"
 	}
+	// Local keys always take precedence over any similarly named wire fields.
+	envelope.Data.AgentKeyPEM, envelope.Data.IngressKeyPEM = "", ""
+	if envelope.Data.SiteAccess != nil {
+		envelope.Data.AgentKeyPEM, envelope.Data.IngressKeyPEM = agentPEM, ingressPEM
+	}
+	envelope.Data.GVAOrigin = origin
 	return envelope.Data, ""
 }

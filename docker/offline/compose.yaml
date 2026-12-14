@@ -1,0 +1,130 @@
+x-defaults: &defaults
+  restart: unless-stopped
+  pull_policy: never
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "3"}
+  networks: [backend]
+x-health: &probe
+  interval: 5s
+  timeout: 4s
+  retries: 30
+services:
+  db:
+    <<: *defaults
+    image: local/n9e-pg:${BUILD}
+    mem_limit: 2304m
+    shm_size: 256m
+    command: [postgres, -c, shared_buffers=512MB, -c, max_connections=100]
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN}
+      APP_PASSWORD: ${PG_APP}
+      TZ: Asia/Shanghai
+    volumes:
+      - ${DATA}/pg:/var/lib/postgresql/data:Z
+      - ./db-init.sh:/docker-entrypoint-initdb.d/01-db.sh:ro,Z
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d n9e"]
+  redis:
+    <<: *defaults
+    image: local/n9e-redis:${BUILD}
+    mem_limit: 768m
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASS}
+    command: [redis-server, /run/redis.conf]
+    volumes:
+      - ${DATA}/redis:/data:Z
+      - ${DATA}/config/redis.conf:/run/redis.conf:ro,Z
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+  prometheus:
+    <<: *defaults
+    image: local/n9e-prom:${BUILD}
+    mem_limit: 4096m
+    environment: {GOMAXPROCS: "2", GOMEMLIMIT: 3000MiB}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=30GB
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ${DATA}/prom:/prometheus:Z
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro,Z
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+  site-vpn:
+    <<: *defaults
+    profiles: [vpn]
+    image: local/n9e-site-vpn:${BUILD}
+    user: "0:1000"
+    networks: [ingress, site-access]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      N9E_SITE_VPN_SOCKET_GROUP_ACCESS: "true"
+      N9E_SITE_VPN_NIGHTINGALE: "app:9443"
+      N9E_SITE_VPN_PORT: "${N9E_SITE_VPN_PORT:-8443}"
+      N9E_SITE_VPN_CONTROL_TARGET: "${N9E_SITE_VPN_CONTROL_TARGET:-}"
+      N9E_SITE_VPN_SSO_TARGET: "${N9E_SITE_VPN_SSO_TARGET:-}"
+      N9E_SITE_VPN_SSO_ISSUER: "${N9E_SITE_VPN_SSO_ISSUER:-}"
+      N9E_SITE_VPN_GVA_ORIGIN: "${N9E_SITE_VPN_GVA_ORIGIN:-}"
+    volumes:
+      - ${DATA}/vpn-state:/var/lib/n9e-site-vpn:Z
+      - ${DATA}/vpn-run:/run/n9e-site-vpn:z
+  app:
+    <<: *defaults
+    networks: [backend, site-access]
+    image: local/n9e-app:${BUILD}
+    mem_limit: 4608m
+    environment:
+      GOMAXPROCS: "3"
+      GOMEMLIMIT: 2900MiB
+      N9E_SITE_VPN_SOCKET: /run/n9e-site-vpn/control.sock
+      N9E_SITE_VPN_ACCESS_BIND: "0.0.0.0:9443"
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      prometheus: {condition: service_healthy}
+    volumes:
+      - ${DATA}/vpn-run:/run/n9e-site-vpn:ro,z
+      - ${DATA}/config/config.toml:/app/etc/config.toml:ro,Z
+      - ${DATA}/data:/app/data:Z
+      - ${DATA}/logs:/app/logs:Z
+      - ${DATA}/skill:/app/skill:Z
+      - ${DATA}/code:/app/code:Z
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:17000/api/n9e/version"]
+  collector:
+    <<: *defaults
+    image: local/n9e-collector:${BUILD}
+    mem_limit: 512m
+    depends_on:
+      app: {condition: service_healthy}
+    environment: {HOST_PROC: /host/proc, HOST_SYS: /host/sys, GOMAXPROCS: "1"}
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - ${DATA}/config/collector.toml:/agent/conf/config.toml:ro,Z
+  web:
+    <<: *defaults
+    image: local/n9e-web:${BUILD}
+    mem_limit: 256m
+    environment: {NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: ""}
+    networks: [backend, ingress]
+    depends_on:
+      app: {condition: service_healthy}
+    ports: ["${LISTEN}:${WEB_PORT:-17000}:8080"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro,Z
+networks:
+  backend: {internal: true}
+  ingress: {}
+  site-access: {internal: true}

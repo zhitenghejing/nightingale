@@ -90,13 +90,14 @@ type acknowledgment struct {
 }
 
 type Service struct {
-	native atomic.Pointer[http.Handler]
-	cfg    Config
-	db     *gorm.DB
-	cache  storage.Redis
-	client *http.Client
-	oidc   *oidcx.SsoClient
-	keys   map[string][]byte
+	lastSync atomic.Int64
+	native   atomic.Pointer[http.Handler]
+	cfg      Config
+	db       *gorm.DB
+	cache    storage.Redis
+	client   *http.Client
+	oidc     *oidcx.SsoClient
+	keys     map[string][]byte
 }
 
 func validOrigin(origin string) bool {
@@ -196,6 +197,10 @@ func New(cfg Config, db *gorm.DB, cache storage.Redis) (*Service, error) {
 }
 
 func (s *Service) Start(ctx context.Context) {
+	s.start(ctx, false)
+}
+
+func (s *Service) start(ctx context.Context, synced bool) {
 	if s.cfg.AlertPush {
 		go s.loopEvents(ctx)
 	}
@@ -203,9 +208,12 @@ func (s *Service) Start(ctx context.Context) {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
-			if err := s.sync(ctx); err != nil && ctx.Err() == nil {
-				logger.Warningf("site access synchronization failed: %v", err)
+			if !synced {
+				if err := s.sync(ctx); err != nil && ctx.Err() == nil {
+					logger.Warningf("site access synchronization failed: %v", err)
+				}
 			}
+			synced = false
 			select {
 			case <-ctx.Done():
 				return
@@ -236,7 +244,11 @@ func (s *Service) sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.post(ctx, "/api/site-control/agent/ack", ack)
+	if err := s.post(ctx, "/api/site-control/agent/ack", ack); err != nil {
+		return err
+	}
+	s.lastSync.Store(time.Now().Unix())
+	return nil
 }
 
 func (s *Service) post(ctx context.Context, path string, body any) error {
@@ -311,6 +323,11 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			if !exists || grant.ID == "" || grant.Version == 0 ||
 				(grant.Channel != "web" && grant.Channel != "mobile" && grant.Channel != "notify") {
 				return errors.New("invalid active grant in site snapshot")
+			}
+			// The connector supplies only enabled channels. Manual deployments
+			// also keep entries for channels served by an independent reader.
+			if _, configured := s.keys[grant.Channel]; !configured {
+				continue
 			}
 			if person.Issuer == s.cfg.GVALocalMobileIssuer && grant.Channel != "mobile" {
 				continue

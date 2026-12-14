@@ -171,7 +171,8 @@ I18NHeaderKey = "X-Language"
 # CleanAlertHisEventDay = 365
 
 # Optional GVA-managed site surface. Use a private overlay address for Bind.
-# Certificate and signing files are provisioned independently by the operator.
+# Leave Enable=false for automatic enrollment via SiteVPNSocket.
+# Enable=true keeps the existing manual certificate and key file configuration.
 [Center.SiteAccess]
 Enable = false
 # SiteID = ""
@@ -338,11 +339,11 @@ ForceUseServerTS = true
 Enable = true
 RPCListen = "0.0.0.0:20090"
 
-# Center-owned SNMP devices. Generate and back up a private AES-256 keyring before enabling.
+# Device collection management. Persist the generated keyring alongside database backups.
 [Center.Collection]
-Enable = false
+Enable = true
 ProviderEnable = false
-KeyFile = "etc.local/collection-keys.json"
+KeyFile = "data/collection-keys.json"
 MaxDevices = 1000
 MaxConfigBytes = 8388608
 StaleSeconds = 90

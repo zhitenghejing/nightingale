@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -78,7 +79,24 @@ func New(cf Config) (*SsoClient, error) {
 	return s, err
 }
 
+// NewSite uses the connector's TLS client without changing ordinary SSO or
+// its resource-server configuration. Discovery cannot change the trusted IdP.
+func NewSite(cf Config, client *http.Client) (*SsoClient, error) {
+	if client == nil || cf.SkipTlsVerify || !strings.HasPrefix(cf.SsoAddr, "https://") {
+		return nil, errors.New("site SSO requires a trusted HTTPS issuer")
+	}
+	s := new(SsoClient)
+	if err := s.reload(cf, client); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 func (s *SsoClient) Reload(cf Config) error {
+	return s.reload(cf, nil)
+}
+
+func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	s.Lock()
 	defer s.Unlock()
 	if !cf.Enable {
@@ -102,9 +120,13 @@ func (s *SsoClient) Reload(cf Config) error {
 	s.DisplayName = cf.DisplayName
 	s.DefaultRoles = cf.DefaultRoles
 	s.DefaultTeams = cf.DefaultTeams
-	client, err := oidcHTTPClient(cf)
-	if err != nil {
-		return err
+	managed := client != nil
+	if !managed {
+		var err error
+		client, err = oidcHTTPClient(cf)
+		if err != nil {
+			return err
+		}
 	}
 	// Keep the provider's JWKS context alive after discovery, while still
 	// bounding discovery, key loads, token exchange and userinfo HTTP calls.
@@ -112,6 +134,21 @@ func (s *SsoClient) Reload(cf Config) error {
 	provider, err := oidc.NewProvider(s.Ctx, cf.SsoAddr)
 	if err != nil {
 		return err
+	}
+	if managed {
+		var metadata struct {
+			UserInfo string `json:"userinfo_endpoint"`
+			JWKS     string `json:"jwks_uri"`
+		}
+		if err := provider.Claims(&metadata); err != nil {
+			return err
+		}
+		for _, raw := range []string{provider.Endpoint().AuthURL, provider.Endpoint().TokenURL, metadata.JWKS, metadata.UserInfo} {
+			u, err := url.Parse(raw)
+			if err != nil || !strings.HasPrefix(raw, cf.SsoAddr+"/") || u.RawPath != "" || u.User != nil || u.Fragment != "" || path.Clean(u.Path) != u.Path || strings.ContainsAny(u.Path, "\\%") {
+				return errors.New("site SSO endpoint outside configured issuer")
+			}
+		}
 	}
 	oidcConfig := &oidc.Config{
 		ClientID: cf.ClientId,

@@ -5,9 +5,13 @@ import { CommonStateContext } from '@/App';
 import { managedSiteSession } from '@/utils/managedSite';
 import { RequestMethod } from '@/store/common';
 import request from '@/utils/request';
+import SiteAccessPanel, { SiteAccessStatus } from './SiteAccessPanel';
 
 type Status = {
+  siteAccess?: SiteAccessStatus;
   configured?: boolean;
+  gvaOrigin?: string;
+  originEditable?: boolean;
   enabled: boolean;
   state: string;
   siteId?: string;
@@ -23,7 +27,7 @@ type Status = {
 export default function VPNAccess() {
   const { t } = useTranslation('siteInfo');
   const { profile } = useContext(CommonStateContext);
-  const [form] = Form.useForm<{ code: string }>();
+  const [form] = Form.useForm<{ code: string; gvaOrigin?: string }>();
   const [status, setStatus] = useState<Status>();
   const [toggling, setToggling] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,10 +35,11 @@ export default function VPNAccess() {
   const [testing, setTesting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [testResult, setTestResult] = useState<Status>();
+  const [retry, setRetry] = useState(0);
   const visible = profile?.admin && !managedSiteSession;
 
   useEffect(() => {
-    if (!visible || deleting || toggling) return;
+    if (!visible || deleting || toggling || busy || testing) return;
     let active = true;
     const load = () =>
       request('/api/n9e/site-vpn/status', { method: RequestMethod.Get, silence: true })
@@ -43,7 +48,7 @@ export default function VPNAccess() {
         })
         .catch(() => {
           if (active) {
-            setStatus({ configured: true, enabled: true, state: 'unavailable', problem: 'connector_unavailable' });
+            setStatus({ configured: true, enabled: false, state: 'unavailable', problem: 'status_failed' });
           }
         });
     load();
@@ -52,10 +57,46 @@ export default function VPNAccess() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [visible, deleting, toggling]);
+  }, [visible, deleting, toggling, busy, testing, retry]);
+
+  useEffect(() => {
+    if (status?.originEditable && !form.isFieldTouched('gvaOrigin')) {
+      form.setFieldsValue({ gvaOrigin: status.gvaOrigin || '' });
+    }
+  }, [form, status?.gvaOrigin, status?.originEditable]);
 
   if (!visible) return null;
   if (!status) return <Spin />;
+
+  if (!status.configured || status.state === 'unavailable') {
+    const reason = status.problem || 'connector_unavailable';
+    return (
+      <Card>
+        <Alert
+          type='warning'
+          showIcon
+          message={status.configured ? t('vpn.state.unavailable') : t('vpn.notConfigured')}
+          description={status.configured ? t(`vpn.problem.${reason}`, { defaultValue: t('vpn.problem.connector_unavailable') }) : t('vpn.install')}
+          action={<Button onClick={() => setRetry((count) => count + 1)}>{t('vpn.retry')}</Button>}
+        />
+      </Card>
+    );
+  }
+
+  const downloadCA = async (fingerprint: string) => {
+    setFailure('');
+    try {
+      const blob: Blob = await request(`/api/n9e/site-vpn/lan-ca?fingerprint=${encodeURIComponent(fingerprint)}`, { responseType: 'blob', silence: true });
+      if (!blob.type.startsWith('application/x-pem-file')) throw new Error();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'nightingale-site-ca.crt';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      setFailure('download_failed');
+    }
+  };
 
   const testConnection = async () => {
     setTesting(true);
@@ -89,14 +130,14 @@ export default function VPNAccess() {
 
   return (
     <Card>
-      <Space direction='vertical' style={{ width: '100%' }}>
+      <Space direction='vertical' size='middle' style={{ width: '100%', maxWidth: 760 }}>
         <Space>
           <Typography.Text>{t('vpn.enable')}</Typography.Text>
           <Switch
             aria-label={t('vpn.enable')}
             checked={status.enabled}
             loading={toggling}
-            disabled={!status.configured || busy || testing || deleting || status.state === 'unavailable'}
+            disabled={!status.configured || busy || testing || deleting}
             onChange={async (enabled) => {
               setToggling(true);
               setFailure('');
@@ -114,7 +155,6 @@ export default function VPNAccess() {
             }}
           />
         </Space>
-        {!status.configured && <Alert type='info' showIcon message={t('vpn.notConfigured')} />}
         {status.configured && !status.enabled && <Alert type='info' showIcon message={t('vpn.disabled')} />}
         <Space wrap>
           <Tag color={status.state === 'connected' ? 'success' : 'default'}>{t(`vpn.state.${status.state}`, { defaultValue: t('vpn.state.unavailable') })}</Tag>
@@ -129,25 +169,27 @@ export default function VPNAccess() {
             <Descriptions.Item label={t('vpn.siteId')}>{status.siteId}</Descriptions.Item>
           </Descriptions>
         )}
+        {status.siteAccess && <SiteAccessPanel access={status.siteAccess} download={downloadCA} />}
         {(failure || status.problem) && (
           <Alert type='warning' showIcon message={t(`vpn.problem.${failure || status.problem}`, { defaultValue: t('vpn.problem.enrollment_rejected') })} />
         )}
         <Typography.Text type='secondary'>{t('vpn.description')}</Typography.Text>
         <Form
           form={form}
-          layout='inline'
-          onFinish={async ({ code }) => {
+          layout='vertical'
+          onFinish={async ({ code, gvaOrigin }) => {
             setBusy(true);
             setFailure('');
             setTestResult(undefined);
             try {
               const result = await request('/api/n9e/site-vpn/pair', {
                 method: RequestMethod.Post,
-                data: { code: code.trim() },
+                data: { code: code.trim(), gvaOrigin: status.originEditable ? gvaOrigin?.trim() : undefined },
                 silence: true,
               });
               setStatus(result.dat);
-              form.resetFields();
+              form.resetFields(['code']);
+              if (result.dat.originEditable) form.setFieldsValue({ gvaOrigin: result.dat.gvaOrigin });
             } catch (error) {
               const reason = (error as { message?: string } | undefined)?.message;
               setFailure(reason || 'enrollment_rejected');
@@ -156,15 +198,44 @@ export default function VPNAccess() {
             }
           }}
         >
+          {status.originEditable ? (
+            <Form.Item
+              name='gvaOrigin'
+              label={t('vpn.origin')}
+              extra={t('vpn.originHint')}
+              rules={[
+                {
+                  validator: async (_, value) => {
+                    const input = value?.trim() || '';
+                    if (/^https:\/\/[^/?#@\\\s%]+\/?$/i.test(input)) {
+                      try {
+                        const url = new URL(input);
+                        if (url.hostname && url.port !== '0' && !input.replace(/\/$/, '').endsWith(':')) return;
+                      } catch {
+                        // Show the same validation error for malformed hosts and ports.
+                      }
+                    }
+                    throw new Error(t('vpn.problem.invalid_origin'));
+                  },
+                },
+              ]}
+            >
+              <Input placeholder='https://gva.example.com' maxLength={512} autoComplete='off' disabled={!status.enabled || toggling || busy} />
+            </Form.Item>
+          ) : status.gvaOrigin ? (
+            <Form.Item label={t('vpn.origin')} extra={t('vpn.pinned')}>
+              <Input value={status.gvaOrigin} readOnly />
+            </Form.Item>
+          ) : null}
           <Form.Item name='code' label={t('vpn.code')} rules={[{ required: true, whitespace: true, message: t('vpn.problem.invalid_code') }]}>
-            <Input.Password autoComplete='off' disabled={!status.enabled || toggling} />
+            <Input.Password autoComplete='off' maxLength={2048} disabled={!status.enabled || toggling || busy} />
           </Form.Item>
-          <Button type='primary' htmlType='submit' loading={busy} disabled={!status.enabled || toggling || testing || deleting || status.state === 'unavailable'}>
+          <Button type='primary' htmlType='submit' loading={busy} disabled={!status.enabled || toggling || testing || deleting}>
             {t('vpn.pair')}
           </Button>
         </Form>
         <Space wrap>
-          <Button loading={testing} disabled={!status.enabled || toggling || busy || deleting || !status.siteId || status.state === 'unavailable'} onClick={testConnection}>
+          <Button loading={testing} disabled={!status.enabled || toggling || busy || deleting || !status.siteId} onClick={testConnection}>
             {t('vpn.test')}
           </Button>
           {(status.siteId || status.problem === 'storage_error') && (

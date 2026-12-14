@@ -1,0 +1,15 @@
+# Optional. Publish only the ClientHello relay on a specific LAN interface.
+services:
+  nightingale:
+    environment:
+      N9E_SITE_VPN_LAN_BIND: "0.0.0.0:17443"
+  site-vpn:
+    environment:
+      N9E_SITE_VPN_GVA_ORIGIN: "${N9E_SITE_VPN_GVA_ORIGIN:?Set a trusted GVA HTTPS origin}"
+      N9E_SITE_VPN_SSO_TARGET: "${N9E_SITE_VPN_SSO_TARGET:?Set a fixed Keycloak TLS destination}"
+      N9E_SITE_VPN_SSO_ISSUER: "${N9E_SITE_VPN_SSO_ISSUER:?Set the trusted Keycloak issuer URL}"
+      N9E_SITE_VPN_LAN_TLS_BIND: "0.0.0.0:17444"
+      N9E_SITE_VPN_LAN_IP: "${N9E_SITE_VPN_LAN_IP:?Use a specific private IPv4 address}"
+      N9E_SITE_VPN_LAN_APP: "nightingale:17443"
+    ports:
+      - "${N9E_SITE_VPN_LAN_IP:?Use a specific private IPv4 address}:443:17444"

@@ -143,7 +143,9 @@ func (rt *Router) logoutPost(c *gin.Context) {
 
 	switch user.Belong {
 	case "oidc":
-		logoutAddr = rt.Sso.OIDC.GetSsoLogoutAddr(idToken)
+		if oidc := rt.lanOIDC(rt.currentPair()); oidc != nil {
+			logoutAddr = oidc.GetSsoLogoutAddr(idToken)
+		}
 	case "cas":
 		logoutAddr = rt.Sso.CAS.GetSsoLogoutAddr()
 	case "oauth2":
@@ -290,7 +292,7 @@ func (rt *Router) loginRedirect(c *gin.Context) {
 		}
 	}
 
-	if !rt.Sso.OIDC.Enable {
+	if oidc := rt.lanOIDC(rt.currentPair()); oidc == nil || !oidc.Enable {
 		ginx.NewRender(c).Data("", nil)
 		return
 	}
@@ -324,16 +326,21 @@ func (rt *Router) browserAuthorizationURL(c *gin.Context, redirect string, inter
 	}
 	var destination string
 	var err error
-	if interactive {
-		destination, err = rt.Sso.OIDC.AuthorizeInteractiveBrowser(c.Request.Context(), rt.Redis, redirect, browser)
+	pair := rt.currentPair()
+	oidc := rt.lanOIDC(pair)
+	if oidc == nil {
+		return "", errors.New("OIDC unavailable")
+	}
+	if interactive && pair == nil {
+		destination, err = oidc.AuthorizeInteractiveBrowser(c.Request.Context(), rt.Redis, redirect, browser)
 	} else {
-		destination, err = rt.Sso.OIDC.AuthorizeBrowser(c.Request.Context(), rt.Redis, redirect, browser)
+		destination, err = oidc.AuthorizeBrowser(c.Request.Context(), rt.Redis, redirect, lanBrowserBinding(pair, browser))
 	}
 	if err != nil {
 		return "", err
 	}
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie("n9e_oidc_browser", browser, 600, "/", "", strings.HasPrefix(rt.Sso.OIDC.CallbackAddr, "https://"), true)
+	c.SetCookie("n9e_oidc_browser", browser, 600, "/", "", strings.HasPrefix(oidc.CallbackAddr, "https://"), true)
 	return destination, nil
 }
 
@@ -354,7 +361,13 @@ func (rt *Router) loginCallback(c *gin.Context) {
 		ginx.NewRender(c).Data(CallbackOutput{}, errors.New("invalid OIDC browser state"))
 		return
 	}
-	ret, err := rt.Sso.OIDC.CallbackBrowser(rctx, rt.Redis, code, state, browser)
+	pair := rt.currentPair()
+	oidc := rt.lanOIDC(pair)
+	if oidc == nil {
+		ginx.NewRender(c).Data(CallbackOutput{}, errors.New("OIDC unavailable"))
+		return
+	}
+	ret, err := oidc.CallbackBrowser(rctx, rt.Redis, code, state, lanBrowserBinding(pair, browser))
 	if err != nil {
 		logx.Warningf(rctx, "OIDC callback rejected: %v", err)
 		ginx.NewRender(c).Data(CallbackOutput{}, err)
@@ -363,12 +376,21 @@ func (rt *Router) loginCallback(c *gin.Context) {
 
 	var user *models.User
 	var sessionVersion uint64
-	if rt.Center.SiteAccess.Enable {
-		if rt.SiteAccess == nil {
+	if pair != rt.currentPair() {
+		ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site changed during login"))
+		return
+	}
+	managed := rt.Center.SiteAccess.Enable || pair != nil
+	if managed {
+		access := rt.SiteAccess
+		if pair != nil {
+			access = pair.Service
+		}
+		if access == nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site identity service unavailable"))
 			return
 		}
-		user, sessionVersion, err = rt.SiteAccess.LocalEmployee(rctx, ret.Issuer, ret.Subject)
+		user, sessionVersion, err = access.LocalEmployee(rctx, ret.Issuer, ret.Subject)
 		if err != nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site access not approved"))
 			return
@@ -378,18 +400,18 @@ func (rt *Router) loginCallback(c *gin.Context) {
 		ginx.Dangerous(err)
 
 		if user != nil {
-			if rt.Sso.OIDC.CoverAttributes {
+			if oidc.CoverAttributes {
 				updatedFields := user.UpdateSsoFields("oidc", ret.Nickname, ret.Phone, ret.Email)
 				ginx.Dangerous(user.Update(rt.Ctx, "update_at", updatedFields...))
 			}
 		} else {
 			user = new(models.User)
-			user.FullSsoFields("oidc", ret.Username, ret.Nickname, ret.Phone, ret.Email, rt.Sso.OIDC.DefaultRoles)
+			user.FullSsoFields("oidc", ret.Username, ret.Nickname, ret.Phone, ret.Email, oidc.DefaultRoles)
 			// create user from oidc
 			ginx.Dangerous(user.Add(rt.Ctx))
 
-			joinedTeams := make([]int64, 0, len(rt.Sso.OIDC.DefaultTeams))
-			for _, gid := range rt.Sso.OIDC.DefaultTeams {
+			joinedTeams := make([]int64, 0, len(oidc.DefaultTeams))
+			for _, gid := range oidc.DefaultTeams {
 				if err := models.UserGroupMemberAdd(rt.Ctx, gid, user.Id); err != nil {
 					logx.Errorf(rctx, "user:%v UserGroupMemberAdd: %s", user, err)
 					continue
@@ -411,7 +433,7 @@ func (rt *Router) loginCallback(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, rt.Center.SiteAccess.Enable, sessionVersion)
+	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, managed, sessionVersion)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(rctx, userIdentity, ts))
 
@@ -811,8 +833,8 @@ type SsoConfigOutput struct {
 
 func (rt *Router) ssoConfigNameGet(c *gin.Context) {
 	var oidcDisplayName, casDisplayName, oauthDisplayName, dingTalkDisplayName, feiShuDisplayName string
-	if rt.Sso.OIDC != nil {
-		oidcDisplayName = rt.Sso.OIDC.GetDisplayName()
+	if oidc := rt.lanOIDC(rt.currentPair()); oidc != nil {
+		oidcDisplayName = oidc.GetDisplayName()
 	}
 
 	if rt.Sso.CAS != nil {

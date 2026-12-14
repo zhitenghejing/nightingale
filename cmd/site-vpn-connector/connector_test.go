@@ -205,7 +205,7 @@ func TestEnrollmentNeverFollowsRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reason := c.pair(context.Background(), testToken); reason != "enrollment_rejected" || followed.Load() {
+	if reason := c.pair(context.Background(), sitevpn.PairRequest{Code: testToken}); reason != "enrollment_rejected" || followed.Load() {
 		t.Fatalf("redirect attempt returned %s, forwarded %t", reason, followed.Load())
 	}
 }
@@ -245,7 +245,7 @@ func TestManagementAndRawTCPRelay(t *testing.T) {
 	defer incoming.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go acceptRelay(ctx, incoming.(*net.TCPListener), upstream.Addr().String())
+	go acceptRelay(ctx, incoming.(*net.TCPListener), upstream.Addr().String(), false)
 	go func() {
 		conn, err := upstream.Accept()
 		if err != nil {
@@ -383,7 +383,7 @@ func TestEnableSwitchPreservesPairingAndSurvivesRestart(t *testing.T) {
 	if err != nil || status.Enabled || status.State != "disabled" || !status.Configured {
 		t.Fatalf("disable: %+v %v", status, err)
 	}
-	if problem := c.pair(ctx, testToken); problem != "connector_disabled" {
+	if problem := c.pair(ctx, sitevpn.PairRequest{Code: testToken}); problem != "connector_disabled" {
 		t.Fatalf("disabled pairing: %s", problem)
 	}
 	status, err = sitevpn.Test(ctx, socket)
@@ -435,5 +435,104 @@ func TestDisableWaitsForSessionAndClosesRelay(t *testing.T) {
 	}
 	if session != nil || !relayClosed.Load() || c.appliedStatus().Enabled || c.connected || c.running {
 		t.Fatal("disabled before session and relay stopped")
+	}
+}
+
+func TestUnconfiguredConnectorStartsReadyForEnrollment(t *testing.T) {
+	c, err := newConnector(connectorSettings{directory: t.TempDir(), port: "8443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.appliedStatus(); !s.Enabled || s.State != "unpaired" {
+		t.Fatalf("unexpected first boot: %+v", s)
+	}
+}
+
+func TestPageOriginEnrollment(t *testing.T) {
+	var renewed atomic.Bool
+	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var fields map[string]string
+		if json.NewDecoder(r.Body).Decode(&fields) != nil {
+			t.Error("invalid request")
+			return
+		}
+		switch r.URL.Path {
+		case "/api/site-vpn/enroll":
+			if fields["code"] != testToken {
+				w.WriteHeader(403)
+				return
+			}
+		case "/api/site-vpn/renew":
+			if fields["renewalToken"] != testToken {
+				t.Error("missing renewal token")
+			}
+			renewed.Store(true)
+		default:
+			t.Error("unexpected path")
+			return
+		}
+		value := issueTestCredential(t, "page-site", fields["csrPem"], time.Now().Add(48*time.Hour).Round(time.Second))
+		value.GVAOrigin = "https://untrusted.example"
+		json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": value})
+	}))
+	defer service.Close()
+	settings := connectorSettings{directory: t.TempDir(), port: "8443"}
+	open := func() *connector {
+		c, err := newConnector(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The in-process TLS fixture is on loopback. Only tests allow that destination.
+		c.http = service.Client()
+		return c
+	}
+	c := open()
+	socket := filepath.Join(settings.directory, "control.sock")
+	ln, err := controlListener(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: c.control()}
+	defer server.Close()
+	go server.Serve(ln)
+	pair := func(origin, code string) (sitevpn.Status, error) {
+		return sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{GVAOrigin: origin, Code: code})
+	}
+	for _, invalid := range []string{"", "http://host", "https://user@host", "https://host/api", "https://host?key", "https://host#", "https://host:0", "https://host:65536", "https://host:"} {
+		if _, err := pair(invalid, testToken); err == nil || err.Error() != "invalid_origin" {
+			t.Fatalf("origin %q: %v", invalid, err)
+		}
+	}
+	s, err := pair(service.URL+"/", testToken)
+	if err != nil || s.SiteID != "page-site" || s.GVAOrigin != service.URL || !s.OriginEditable {
+		t.Fatalf("pair: %+v %v", s, err)
+	}
+	if _, err = pair(service.URL, testToken+"bad"); err == nil {
+		t.Fatal("wrong code accepted")
+	}
+	reloaded := open()
+	reloaded.renew(context.Background())
+	if got := open().appliedStatus(); got.GVAOrigin != service.URL || got.SiteID != "page-site" || !renewed.Load() {
+		t.Fatalf("renew: %+v", got)
+	}
+	settings.origin = "https://fixed.example"
+	if _, err := newConnector(settings); err == nil {
+		t.Fatal("would send a saved renewal token to another issuer")
+	}
+	settings.directory = t.TempDir()
+	pinned := open()
+	if pinned.appliedStatus().OriginEditable || pinned.pair(context.Background(), sitevpn.PairRequest{Code: testToken, GVAOrigin: service.URL}) != "origin_locked" {
+		t.Fatal("overrode pinned GVA")
+	}
+}
+
+func TestGVADialRestrictions(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:443", "169.254.169.254:443", "[::1]:443", "[::ffff:127.0.0.1]:443", "0.0.0.0:443"} {
+		if checkGVADestination("tcp", addr, nil) == nil {
+			t.Fatal(addr)
+		}
+	}
+	if checkGVADestination("tcp", "10.1.2.3:443", nil) != nil {
+		t.Fatal("private GVA should work")
 	}
 }

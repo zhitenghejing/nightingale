@@ -43,6 +43,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/siteevent"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 	"github.com/ccfos/nightingale/v6/pkg/topology"
 	"github.com/ccfos/nightingale/v6/pkg/version"
 	"github.com/ccfos/nightingale/v6/prom"
@@ -124,6 +125,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		}
 	}()
 	var managedSite *siteaccess.Service
+	var pairedSite *siteaccess.Runtime
 	if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
 		if err != nil {
@@ -136,6 +138,11 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 				ctx.Ctx = siteevent.WithSink(ctx.Ctx, managedSite.QueueAlert)
 			}
 			managedSite.Start(siteCtx)
+		}
+	} else if socket := sitevpn.Socket(config.Center.SiteVPNSocket); socket != "" {
+		pairedSite = siteaccess.NewRuntime(socket, config.Center.SiteAccess, db, redis)
+		if config.Center.SiteAccess.AlertPush {
+			ctx.Ctx = siteevent.WithSink(ctx.Ctx, pairedSite.QueueAlert)
 		}
 	}
 
@@ -249,6 +256,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	// 加进 New 的参数表，避免动到嵌入方（企业版）调用的函数签名。
 	centerRouter.Pushgw = config.Pushgw
 	centerRouter.SiteAccess = managedSite
+	if pairedSite != nil {
+		centerRouter.PairedSite = pairedSite
+	}
 	if config.Center.RemoteDiagnostics.KeyFile != "" {
 		keys, e := remoteaccess.LoadKeyring(config.Center.RemoteDiagnostics.KeyFile)
 		if e != nil {
@@ -264,12 +274,19 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	pushgwRouter := pushgwrt.New(config.HTTP, config.Pushgw, config.Alert, targetCache, busiGroupCache, idents, metas, writers, ctx)
 	collectionCancel := func() {}
 	collectionWait := func() {}
+	// Template authoring uses the Center database even without managed devices.
+	collectionStore := &collection.Store{DB: db}
 	if config.Center.Collection.Enable {
-		keys, keyErr := collection.LoadKeyring(config.Center.Collection.KeyFile)
+		keys, keyErr := collection.LoadOrCreateKeyring(db, config.Center.Collection.KeyFile)
 		if keyErr != nil {
-			return nil, keyErr
+			return nil, fmt.Errorf("initialize collection keyring %q: %w", config.Center.Collection.KeyFile, keyErr)
 		}
-		collectionStore := &collection.Store{DB: db, Keys: keys, RemoteAccess: centerRouter.RemoteAccess, Writers: map[string]bool{}, MaxDevices: config.Center.Collection.MaxDevices, MaxBytes: config.Center.Collection.MaxConfigBytes, FutureSeconds: config.Center.Collection.FutureSeconds}
+		collectionStore.Keys = keys
+		collectionStore.RemoteAccess = centerRouter.RemoteAccess
+		collectionStore.Writers = map[string]bool{}
+		collectionStore.MaxDevices = config.Center.Collection.MaxDevices
+		collectionStore.MaxBytes = config.Center.Collection.MaxConfigBytes
+		collectionStore.FutureSeconds = config.Center.Collection.FutureSeconds
 		for username := range config.HTTP.APIForAgent.BasicAuth {
 			if _, sharedServiceIdentity := config.HTTP.APIForService.BasicAuth[username]; !sharedServiceIdentity {
 				collectionStore.Writers[username] = true
@@ -278,9 +295,12 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		if err = collectionStore.Migrate(); err != nil {
 			return nil, fmt.Errorf("initialize collection schema: %w", err)
 		}
-		if err = collectionStore.EnsureBuiltinCatalog(); err != nil {
-			return nil, fmt.Errorf("initialize bundled collection templates: %w", err)
-		}
+	}
+	if err = collectionStore.EnsureBuiltinCatalog(); err != nil {
+		return nil, fmt.Errorf("initialize bundled collection templates: %w", err)
+	}
+	centerRouter.TemplateCatalog = collectionStore
+	if config.Center.Collection.Enable {
 		if !config.Center.Collection.BackgroundDisabled {
 			if err = collectionStore.SyncReachability(); err != nil {
 				return nil, fmt.Errorf("initialize default ICMP collection: %w", err)
@@ -322,6 +342,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		ibex.ServerStart(true, db, redis, config.HTTP.APIForService.BasicAuth, config.Alert.Heartbeat, &config.CenterApi, r, centerRouter, config.Ibex, config.HTTP.Port)
 	}
 
+	if pairedSite != nil {
+		pairedSite.Start(siteCtx, r, config.Center.UseFileAssets)
+	}
 	externalPushClean := externalpush.StartWithKeys(ctx.Ctx, db, externalpush.NewFileKeys(config.Center.ExternalPushKeyFiles))
 	httpClean := httpx.Init(config.HTTP, r)
 	opsContext, opsCancel := context.WithCancel(ctx.Ctx)

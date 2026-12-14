@@ -3,6 +3,7 @@ services:
     image: ${N9E_SITE_VPN_NIGHTINGALE_IMAGE:?Set the Nightingale release image with OpenVPN client support}
     environment:
       N9E_SITE_VPN_SOCKET: /run/n9e-site-vpn/control.sock
+      N9E_SITE_VPN_ACCESS_BIND: "0.0.0.0:9443"
     volumes:
       - site-vpn-socket:/run/n9e-site-vpn:ro
 
@@ -19,7 +20,10 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      N9E_SITE_VPN_GVA_ORIGIN: ${N9E_SITE_VPN_GVA_ORIGIN:?Set the approved GVA HTTPS origin}
+      N9E_SITE_VPN_CONTROL_TARGET: "${N9E_SITE_VPN_CONTROL_TARGET:-}"
+      N9E_SITE_VPN_SSO_TARGET: "${N9E_SITE_VPN_SSO_TARGET:-}"
+      N9E_SITE_VPN_SSO_ISSUER: "${N9E_SITE_VPN_SSO_ISSUER:-}"
+      N9E_SITE_VPN_GVA_ORIGIN: ${N9E_SITE_VPN_GVA_ORIGIN:-}
       N9E_SITE_VPN_NIGHTINGALE: ${N9E_SITE_VPN_NIGHTINGALE-nightingale:9443}
       N9E_SITE_VPN_PORT: ${N9E_SITE_VPN_PORT:-8443}
     volumes:

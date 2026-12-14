@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -27,6 +28,7 @@ import (
 const tunnelDevice = "n9evpn0"
 
 type connectorSettings struct {
+	routes                                  routes
 	origin, target, directory, port, caFile string
 }
 
@@ -36,6 +38,11 @@ type enableChange struct {
 }
 
 type connector struct {
+	access                          *sitevpn.Installation
+	lanReady                        bool
+	routes                          routes
+	accessCtx                       context.Context
+	stopAccess                      context.CancelFunc
 	disabled                        bool
 	enable                          chan enableChange
 	origin, target, directory, port string
@@ -60,15 +67,38 @@ func setting(name, fallback string) string {
 	return fallback
 }
 
+func normalizeOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 512 || u.Scheme != "https" || u.User != nil || !safeHost(u.Hostname()) ||
+		strings.ContainsAny(raw, "?#%") || (u.Path != "" && u.Path != "/") || strings.HasSuffix(u.Host, ":") ||
+		(u.Port() != "" && !portOK(u.Port())) {
+		return ""
+	}
+	return "https://" + strings.ToLower(u.Host)
+}
+
+// Page-selected destinations may be private GVA hosts. Check the address
+// supplied by the resolver at dial time, including after a DNS change.
+func checkGVADestination(_, address string, _ syscall.RawConn) error {
+	addr, err := netip.ParseAddrPort(address)
+	if err != nil || !addr.Addr().Unmap().IsGlobalUnicast() {
+		return errors.New("invalid GVA destination")
+	}
+	return nil
+}
+
 func newConnector(settings connectorSettings) (*connector, error) {
-	parsed, err := url.Parse(settings.origin)
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil ||
-		(parsed.Path != "" && parsed.Path != "/") || parsed.Fragment != "" || parsed.RawQuery != "" || parsed.ForceQuery {
+	origin := normalizeOrigin(settings.origin)
+	if settings.origin != "" && origin == "" {
 		return nil, errors.New("configure an HTTPS GVA origin")
 	}
 	host, targetPort, err := net.SplitHostPort(settings.target)
 	if settings.target != "" && (err != nil || !safeHost(host) || !portOK(targetPort)) {
 		return nil, errors.New("configure a fixed Nightingale host:port for the optional relay")
+	}
+	if err := settings.routes.validate(origin); err != nil {
+		return nil, err
 	}
 	if !portOK(settings.port) || !filepath.IsAbs(settings.directory) {
 		return nil, errors.New("configure a tunnel port and absolute state directory")
@@ -80,6 +110,10 @@ func newConnector(settings connectorSettings) (*connector, error) {
 		return nil, err
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if origin == "" {
+		transport.Proxy = nil
+		transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: checkGVADestination}).DialContext
+	}
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if settings.caFile != "" {
 		raw, err := os.ReadFile(settings.caFile)
@@ -93,7 +127,8 @@ func newConnector(settings connectorSettings) (*connector, error) {
 		transport.TLSClientConfig.RootCAs = roots
 	}
 	c := &connector{
-		origin:    "https://" + parsed.Host,
+		routes:    settings.routes,
+		origin:    origin,
 		target:    settings.target,
 		directory: settings.directory,
 		port:      settings.port,
@@ -122,11 +157,19 @@ func newConnector(settings connectorSettings) (*connector, error) {
 	if err != nil || json.Unmarshal(raw, &c.credential) != nil {
 		return nil, errors.New("invalid stored VPN credentials")
 	}
+	// Migrate legacy credentials only with their original deployment setting.
+	if c.credential.GVAOrigin == "" {
+		c.credential.GVAOrigin = origin
+	}
+	if saved := c.credential.GVAOrigin; saved == "" || normalizeOrigin(saved) != saved || (origin != "" && saved != origin) {
+		return nil, errors.New("restore the GVA origin for this VPN pairing")
+	}
 	c.key, err = readOrCreateKey(c.directory)
 	if err != nil || c.credential.validate(c.key, time.Now(), false) != nil {
 		return nil, errors.New("stored VPN credentials do not match a valid site key")
 	}
 	c.generation = 1
+	c.rotateAccessLocked()
 	return c, nil
 }
 
@@ -149,12 +192,43 @@ func (c *connector) appliedStatus() sitevpn.Status {
 
 func (c *connector) statusLocked() sitevpn.Status {
 	result := sitevpn.Status{Configured: true, Enabled: !c.disabled, State: "unpaired", Problem: c.problem}
+	result.GVAOrigin, result.OriginEditable = c.origin, c.origin == ""
+	if c.credential.GVAOrigin != "" {
+		result.GVAOrigin = c.credential.GVAOrigin
+	}
 	if c.disabled {
 		result.State = "disabled"
 		result.Problem = ""
 	}
 	if c.credential.SiteID == "" {
 		return result
+	}
+	if a := c.credential.SiteAccess; a != nil {
+		result.Access = &sitevpn.AccessStatus{SiteID: a.SiteID, LocalOrigin: a.LocalOrigin, RemoteOrigin: a.RemoteOrigin, Issuer: a.Issuer, ExpiresAt: a.ExpiresAt.Format(time.RFC3339), Proxy: "disabled", State: "pending"}
+		now := time.Now()
+		_, fingerprint, expiry := a.PublicCA()
+		result.Access.IngressCAFingerprint = fingerprint
+		result.Access.IngressCAExpiresAt = expiry.UTC().Format(time.RFC3339)
+		switch {
+		case !now.Before(expiry):
+			result.Access.IngressCAState = "expired"
+		case !now.Add(90 * 24 * time.Hour).Before(expiry):
+			result.Access.IngressCAState = "renew"
+		}
+		if c.routes.lanBind != "" && !c.disabled && now.Before(a.ExpiresAt) {
+			result.Access.Proxy = "unavailable"
+			if c.lanReady {
+				result.Access.Proxy = "ready"
+			}
+		}
+		if c.disabled {
+			result.Access.State = "disabled"
+		} else if !now.Before(a.ExpiresAt) {
+			result.Access.State = "expired"
+			if result.Access.IngressCAState == "expired" {
+				result.Problem = "certificate_expired"
+			}
+		}
 	}
 	result.SiteID = c.credential.SiteID
 	result.CustomerName = c.credential.CustomerName
@@ -191,7 +265,7 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 		return err
 	}
 	c.mu.Lock()
-	if c.credential.SiteID != value.SiteID || c.credential.CertificatePEM != value.CertificatePEM || c.credential.RemoteHost != value.RemoteHost ||
+	if (c.credential.SiteAccess == nil) != (value.SiteAccess == nil) || c.credential.SiteID != value.SiteID || c.credential.CertificatePEM != value.CertificatePEM || c.credential.RemoteHost != value.RemoteHost ||
 		c.credential.RemotePort != value.RemotePort || c.credential.TunnelAddress != value.TunnelAddress ||
 		c.credential.ServerName != value.ServerName || c.credential.Protocol != value.Protocol ||
 		c.credential.CAPEM != value.CAPEM || c.credential.TLSCryptKey != value.TLSCryptKey {
@@ -199,6 +273,7 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 		c.connected, c.running, c.problem = false, false, ""
 	}
 	c.credential, c.key, c.renewProblem = value, key, ""
+	c.rotateAccessLocked()
 	c.mu.Unlock()
 	select {
 	case c.wake <- struct{}{}:
@@ -207,7 +282,8 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 	return nil
 }
 
-func (c *connector) pair(ctx context.Context, code string) string {
+func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string {
+	code := input.Code
 	if !sitevpn.ValidEnrollmentCode(code) {
 		return "invalid_code"
 	}
@@ -215,18 +291,29 @@ func (c *connector) pair(ctx context.Context, code string) string {
 		return "operation_pending"
 	}
 	defer c.operation.Unlock()
-	if !c.appliedStatus().Enabled {
+	status := c.appliedStatus()
+	if !status.Enabled {
 		return "connector_disabled"
+	}
+	origin := status.GVAOrigin
+	if input.GVAOrigin != "" {
+		origin = normalizeOrigin(input.GVAOrigin)
+	}
+	if origin == "" {
+		return "invalid_origin"
+	}
+	if c.origin != "" && origin != c.origin {
+		return "origin_locked"
 	}
 	key, err := readOrCreateKey(c.directory)
 	if err != nil {
 		return "storage_error"
 	}
-	value, problem := c.requestCredential(ctx, "enroll", code, key)
+	value, problem := c.requestCredential(ctx, origin, "enroll", code, key)
 	if problem != "" {
 		return problem
 	}
-	if value.validate(key, time.Now(), true) != nil {
+	if !c.routes.accepts(value.SiteAccess) || value.validate(key, time.Now(), true) != nil {
 		return "enrollment_rejected"
 	}
 	if err := c.publish(value, key); err != nil {
@@ -236,6 +323,10 @@ func (c *connector) pair(ctx context.Context, code string) string {
 }
 
 func (c *connector) renew(ctx context.Context) {
+	c.renewIfDue(ctx, time.Now())
+}
+
+func (c *connector) renewIfDue(ctx context.Context, now time.Time) {
 	if !c.operation.TryLock() {
 		return
 	}
@@ -244,10 +335,10 @@ func (c *connector) renew(ctx context.Context) {
 		return
 	}
 	prior, key, _ := c.snapshot()
-	if key == nil || time.Until(prior.ExpiresAt) > 14*24*time.Hour {
+	if key == nil || now.Before(prior.renewAt()) || prior.expiredRoot(now) {
 		return
 	}
-	value, problem := c.requestCredential(ctx, "renew", prior.RenewalToken, key)
+	value, problem := c.requestCredential(ctx, prior.GVAOrigin, "renew", prior.RenewalToken, key)
 	if value.SiteName == "" {
 		value.SiteName = prior.SiteName
 	}
@@ -257,7 +348,7 @@ func (c *connector) renew(ctx context.Context) {
 	if value.RenewalToken == "" {
 		value.RenewalToken = prior.RenewalToken
 	}
-	if problem == "" && (value.SiteID != prior.SiteID || value.validate(key, time.Now(), true) != nil) {
+	if problem == "" && (!c.routes.accepts(value.SiteAccess) || !value.matches(prior) || value.validate(key, time.Now(), true) != nil) {
 		problem = "renewal_rejected"
 	}
 	if problem == "" && c.publish(value, key) != nil {
@@ -326,6 +417,8 @@ func (c *connector) setEnabled(ctx context.Context, enabled bool) string {
 
 func (c *connector) control() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /site-access", c.siteAccess)
+	mux.HandleFunc("GET /site-access/{route}", c.backchannel)
 	send := func(w http.ResponseWriter, status int, problem string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -370,7 +463,7 @@ func (c *connector) control() http.Handler {
 			send(w, http.StatusBadRequest, "invalid_code")
 			return
 		}
-		switch problem := c.pair(r.Context(), input.Code); problem {
+		switch problem := c.pair(r.Context(), input); problem {
 		case "":
 			send(w, http.StatusOK, "")
 		case "operation_pending":
@@ -423,6 +516,14 @@ func run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c, err := newConnector(connectorSettings{
+		routes: routes{
+			control:       os.Getenv("N9E_SITE_VPN_CONTROL_TARGET"),
+			issuer:        os.Getenv("N9E_SITE_VPN_SSO_TARGET"),
+			trustedIssuer: os.Getenv("N9E_SITE_VPN_SSO_ISSUER"),
+			lanBind:       os.Getenv("N9E_SITE_VPN_LAN_TLS_BIND"),
+			lanIP:         os.Getenv("N9E_SITE_VPN_LAN_IP"),
+			lanApp:        os.Getenv("N9E_SITE_VPN_LAN_APP"),
+		},
 		origin:    os.Getenv("N9E_SITE_VPN_GVA_ORIGIN"),
 		target:    os.Getenv("N9E_SITE_VPN_NIGHTINGALE"),
 		directory: setting("N9E_SITE_VPN_STATE_DIR", "/var/lib/n9e-site-vpn"),

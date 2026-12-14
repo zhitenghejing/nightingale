@@ -1,0 +1,15 @@
+[Unit]
+Description=Nightingale offline Docker Engine
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=notify
+Environment="PATH=/opt/n9e-engine/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ExecStart=/opt/n9e-engine/bin/dockerd --group=root
+Restart=on-failure
+RestartSec=5
+Delegate=yes
+KillMode=process
+TimeoutStartSec=180
+[Install]
+WantedBy=multi-user.target

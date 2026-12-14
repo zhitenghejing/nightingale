@@ -470,7 +470,12 @@ func (rt *Router) targetUpdateNote(c *gin.Context) {
 
 	rt.checkTargetPerm(c, f.Idents)
 	if managedWeb(c) {
-		ginx.NewRender(c).Data(failedResults, rt.SiteAccess.UpdateNativeNotes(c.Request.Context(), f.Idents, f.Note))
+		site := rt.currentSite()
+		if site == nil {
+			ginx.Bomb(http.StatusForbidden, "site access unavailable")
+			return
+		}
+		ginx.NewRender(c).Data(failedResults, site.UpdateNativeNotes(c.Request.Context(), f.Idents, f.Note))
 		return
 	}
 

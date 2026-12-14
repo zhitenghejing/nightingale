@@ -33,35 +33,10 @@ func (s *Service) Serve(ctx context.Context, useFileAssets bool) error {
 	if err != nil || !pool.AppendCertsFromPEM(ca) {
 		return errors.New("load site ingress trust roots")
 	}
-	var assets http.FileSystem = http.Dir(filepath.Join(runner.Cwd, "pub"))
-	if !useFileAssets {
-		assets, err = statik.FileSystem()
-		if err != nil {
-			return fmt.Errorf("load site frontend: %w", err)
-		}
-	}
-	listener, err := net.Listen("tcp", s.cfg.Bind)
+	server, _, err := s.serveIngress(useFileAssets, certificate, pool)
 	if err != nil {
-		return fmt.Errorf("bind managed site listener: %w", err)
+		return err
 	}
-	router := gin.New()
-	router.Use(gin.Recovery())
-	s.Register(router, assets)
-	server := &http.Server{
-		Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second,
-		TLSConfig: &tls.Config{
-			MinVersion:   tls.VersionTLS12,
-			Certificates: []tls.Certificate{certificate},
-			ClientAuth:   tls.RequireAndVerifyClientCert,
-			ClientCAs:    pool,
-		},
-	}
-	go func() {
-		if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Errorf("managed site ingress stopped: %v", err)
-		}
-	}()
 	go func() {
 		<-ctx.Done()
 		deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -69,4 +44,37 @@ func (s *Service) Serve(ctx context.Context, useFileAssets bool) error {
 		_ = server.Shutdown(deadline)
 	}()
 	return nil
+}
+
+func (s *Service) serveIngress(useFileAssets bool, certificate tls.Certificate, pool *x509.CertPool) (*http.Server, string, error) {
+	var err error
+	var assets http.FileSystem = http.Dir(filepath.Join(runner.Cwd, "pub"))
+	if !useFileAssets {
+		assets, err = statik.FileSystem()
+		if err != nil {
+			return nil, "", fmt.Errorf("load site frontend: %w", err)
+		}
+	}
+	router := gin.New()
+	router.Use(gin.Recovery())
+	s.Register(router, assets)
+	return serveTLS(s.cfg.Bind, router, &tls.Config{
+		MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate},
+		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool,
+	})
+}
+
+func serveTLS(bind string, handler http.Handler, config *tls.Config) (*http.Server, string, error) {
+	listener, err := net.Listen("tcp", bind)
+	if err != nil {
+		return nil, "", fmt.Errorf("bind managed site listener: %w", err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 45 * time.Second, IdleTimeout: 60 * time.Second, TLSConfig: config}
+	go func() {
+		if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Errorf("managed site ingress stopped: %v", err)
+		}
+	}()
+	return server, listener.Addr().String(), nil
 }

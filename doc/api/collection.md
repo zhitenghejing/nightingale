@@ -6,15 +6,25 @@ Provider snapshots. The UI stays under Infrastructure → Targets.
 
 ## Deployment
 
-`Center.Collection.Enable` defaults to false. Set `KeyFile` to a private (`0600`)
-JSON AES-256 keyring before enabling it:
+`Center.Collection.Enable` defaults to true. Authorized users can add devices,
+manage collection and filter by collection method or collector. An explicit
+`Enable = false` still disables managed collection. When upgrading a configuration
+that contains the previous default `false`, set it to `true` to enable these features.
+
+The shipped configuration stores the AES-256 keyring in `data/collection-keys.json`.
+If `KeyFile` is omitted, Center uses `secrets/collection-keys.json` under the
+configuration directory. On first use, Center creates a private (`0600`) file with
+a random key. It reuses existing files and refuses to generate a replacement
+when encrypted credentials, publications or probes exist. Persist this path
+across redeployments. Multiple Centers sharing a database must use the same
+keyring. The JSON format is
 
 ```json
 {"active":"key-v1","keys":{"key-v1":"BASE64_ENCODED_32_RANDOM_BYTES"}}
 ```
 
-Generate random key material locally, retain it with the controlled database backup,
-and never commit it. To rotate encryption, retain the previous key entries and select
+Retain the keyring with the controlled database backup and never commit it.
+To rotate encryption, retain the previous key entries and select
 a new active key. Existing encrypted publications still need their original key.
 Credentials, snapshots and temporary probe TOML are AES-GCM sealed with object-bound
 associated data. Missing keys and authentication failures never produce empty snapshots.
@@ -224,9 +234,10 @@ N9E_TEST_MYSQL_DSN=... N9E_TEST_POSTGRES_DSN=... \
 make verify
 ```
 
-For a worktree preview, create private `collection.json` containing `{"enable":true}`
-in its instance directory. Refresh retains `collection-keys.json`; destroy removes
-that instance's private key with its data. A private `collector.json` and the existing
+Worktree previews enable management by default with background workers and the
+Provider disabled. To run workers, create private `collection.json` containing
+`{"enable":true}` in the instance directory. Refresh retains `collection-keys.json`;
+destroy removes that instance's private key with its data. A private `collector.json` and the existing
 host-owned shared-Prometheus write opt-in are also required for real collection.
 Stable previews reject this development override. Never replace stable credentials
 or migrate Dev01 merely to run fixture tests.
@@ -319,6 +330,10 @@ alerts until a pack is selected explicitly.
 
 
 ## 分类模板与完整监控包
+
+Center 默认启用新版模板中心。即使 `Center.Collection.Enable=false`，登录后也可以浏览分类、查看模板和图标，管理员可以按权限编辑并发布监控包。仅使用模板中心无需配置采集密钥。设备管理、采集任务与 Provider 仍由采集配置控制。
+
+`GET /api/n9e/collection/features` 返回的 `catalog_enabled` 表示新版模板中心可用，`enabled` 表示托管采集可用。连接未返回 `catalog_enabled` 的旧版 Center 时，前端沿用 `enabled` 选择模板界面。
 
 `/components` 的白色卡片只显示图标、名称。悬停铅笔编辑名称、图标、三级分类和启停；卡片本体进入完整监控包编辑器。卡片/列表切换、分类全部展开/折叠保留筛选状态。图标沿用原生图库、URL/Base64、本地 PNG/JPG/SVG/WebP，原图上限 2 MiB。模板中心没有新增设备入口。
 

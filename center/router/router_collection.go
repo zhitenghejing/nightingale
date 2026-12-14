@@ -115,16 +115,25 @@ func collectionView(d models.MonitorDevice, state collection.State) collectionDe
 	return v
 }
 func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
-	pages.GET("/collection/features", rt.auth(), rt.user(), func(c *gin.Context) { collectionReply(c, gin.H{"enabled": rt.Collection != nil}, nil) })
+	catalog := rt.TemplateCatalog
+	if catalog == nil {
+		// Embedders that only set Collection already provide a catalog store.
+		catalog = rt.Collection
+	}
+	group := pages.Group("/collection", rt.auth(), rt.user())
+	group.GET("/features", func(c *gin.Context) {
+		collectionReply(c, gin.H{"enabled": rt.Collection != nil, "catalog_enabled": catalog != nil}, nil)
+	})
+	if catalog != nil {
+		rt.configCollectionIcons(pages, group, catalog)
+		rt.configCollectionCatalog(group, catalog)
+	}
 	if rt.Collection == nil {
 		return
 	}
 	if rt.Center.Collection.ProviderEnable && rt.HTTP.APIForAgent.Enable {
 		r.GET("/v1/n9e/collection/configs", rt.collectionConfigs)
 	}
-	group := pages.Group("/collection", rt.auth(), rt.user())
-	rt.configCollectionIcons(pages, group)
-	rt.configCollectionCatalog(group)
 	read := rt.perm("/collection/read")
 	write := rt.perm("/collection/write")
 	remove := rt.perm("/collection/delete")
