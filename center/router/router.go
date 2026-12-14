@@ -73,6 +73,7 @@ type Router struct {
 	archivesService   *archives.Service
 	// CMDB is initialized by center before Config; nil disables the optional routes for embedders.
 	CMDB             *cmdb.API
+	TemplateCatalog  *collection.Store
 	Collection       *collection.Store
 	CollectionStatus *collection.StatusService
 	Ops              *ops.Service
