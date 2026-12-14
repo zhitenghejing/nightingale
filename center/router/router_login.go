@@ -19,7 +19,6 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/ldapx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/oauth2x"
-	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/ccfos/nightingale/v6/pkg/secu"
 
 	"github.com/dgrijalva/jwt-go"
@@ -142,8 +141,10 @@ func (rt *Router) logoutPost(c *gin.Context) {
 	rt.deleteIdToken(c.Request.Context(), user.Id)
 
 	switch user.Belong {
-	case "oidc":
-		logoutAddr = rt.Sso.OIDC.GetSsoLogoutAddr(idToken)
+	case "oidc", models.ManagedOIDCSource:
+		if rt.Sso != nil && rt.Sso.OIDC != nil {
+			logoutAddr = rt.Sso.OIDC.GetSsoLogoutAddr(idToken)
+		}
 	case "cas":
 		logoutAddr = rt.Sso.CAS.GetSsoLogoutAddr()
 	case "oauth2":
@@ -290,7 +291,7 @@ func (rt *Router) loginRedirect(c *gin.Context) {
 		}
 	}
 
-	if !rt.Sso.OIDC.Enable {
+	if !rt.browserOIDCEnabled() {
 		ginx.NewRender(c).Data("", nil)
 		return
 	}
@@ -345,6 +346,10 @@ type CallbackOutput struct {
 }
 
 func (rt *Router) loginCallback(c *gin.Context) {
+	if !rt.browserOIDCEnabled() {
+		ginx.NewRender(c).Data(CallbackOutput{}, errors.New("OIDC login unavailable"))
+		return
+	}
 	rctx := c.Request.Context()
 	code := ginx.QueryStr(c, "code", "")
 	state := ginx.QueryStr(c, "state", "")
@@ -364,11 +369,7 @@ func (rt *Router) loginCallback(c *gin.Context) {
 	var user *models.User
 	var sessionVersion uint64
 	if rt.Center.SiteAccess.Enable {
-		if rt.SiteAccess == nil {
-			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site identity service unavailable"))
-			return
-		}
-		user, sessionVersion, err = rt.SiteAccess.LocalEmployee(rctx, ret.Issuer, ret.Subject)
+		user, sessionVersion, err = rt.SiteAccess.LoginEmployee(rctx, ret.Issuer, ret.Subject, ret.Username)
 		if err != nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site access not approved"))
 			return
@@ -811,7 +812,7 @@ type SsoConfigOutput struct {
 
 func (rt *Router) ssoConfigNameGet(c *gin.Context) {
 	var oidcDisplayName, casDisplayName, oauthDisplayName, dingTalkDisplayName, feiShuDisplayName string
-	if rt.Sso.OIDC != nil {
+	if rt.browserOIDCEnabled() {
 		oidcDisplayName = rt.Sso.OIDC.GetDisplayName()
 	}
 
@@ -942,11 +943,7 @@ func (rt *Router) ssoConfigUpdate(c *gin.Context) {
 		ginx.Dangerous(err)
 		rt.Sso.LDAP.Reload(config)
 	case "OIDC":
-		var config oidcx.Config
-		err := toml.Unmarshal([]byte(f.Content), &config)
-		ginx.Dangerous(err)
-		rt.Sso.OIDC, err = oidcx.New(config)
-		ginx.Dangerous(err)
+		ginx.Dangerous(rt.Sso.ReloadOIDC(f.Content))
 	case "CAS":
 		var config cas.Config
 		err := toml.Unmarshal([]byte(f.Content), &config)

@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import EnvironmentRelations from '@/components/EnvironmentRelations';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Input, Space, Table, Tabs, Tag, message } from 'antd';
@@ -35,6 +36,7 @@ export function LibraryStatus({ item }: { item?: LibraryDocument }) {
   );
 }
 export default function LibraryDocuments() {
+  const can = useCanOperate();
   const [items, setItems] = useState<LibraryDocument[]>([]);
   const [error, setError] = useState('');
   const [reading, setReading] = useState<LibraryDocument>();
@@ -83,7 +85,7 @@ export default function LibraryDocuments() {
   return (
     <div className='ops-page'>
       <Space wrap style={{ marginBottom: 16 }}>
-        <Link to='/archives'>到档案管理上传资料</Link>
+        {can('/archives/upload') && <Link to='/archives'>到档案管理上传资料</Link>}
         <Button onClick={load}>刷新</Button>
         <Input.Search
           placeholder='搜索资料内容'
@@ -130,14 +132,18 @@ export default function LibraryDocuments() {
               </Button>
             ),
           },
-          { title: '来源版本', render: (_, r) => <Link to={`/archives/${r.archive_id}/documents/${r.document_id}?version=${r.source_version_id}`}>档案文档 V{r.sequence}</Link> },
+          {
+            title: '来源版本',
+            render: (_, r) =>
+              !can('/archives') ? '—' : <Link to={`/archives/${r.archive_id}/documents/${r.document_id}?version=${r.source_version_id}`}>档案文档 V{r.sequence}</Link>,
+          },
           { title: '处理状态', render: (_, r) => <LibraryStatus item={r} /> },
           { title: '说明', dataIndex: 'error' },
           {
             title: '操作',
             render: (_, r) => (
               <Button
-                disabled={r.state === 'empty'}
+                disabled={r.state === 'empty' || !can('/ops/knowledge/retry')}
                 onClick={async () => {
                   try {
                     await libraryAPI(`/${r.id}/retry?mode=${r.summary_state === 'ready' ? 'regenerate' : 'unfinished'}`, 'POST');
@@ -154,10 +160,22 @@ export default function LibraryDocuments() {
           },
         ]}
       />
-      <Drawer width='min(900px, 96vw)' title={reading ? `${reading.title} · V${reading.sequence}` : ''} visible={!!reading} onClose={() => { readGeneration.current += 1; readingId.current = undefined; setReading(undefined); }}>
+      <Drawer
+        width='min(900px, 96vw)'
+        title={reading ? `${reading.title} · V${reading.sequence}` : ''}
+        visible={!!reading}
+        onClose={() => {
+          readGeneration.current += 1;
+          readingId.current = undefined;
+          setReading(undefined);
+        }}
+      >
         {reading && (
           <>
-            <Space wrap><LibraryStatus item={reading} /><EnvironmentRelations objectRef={`document:${reading.id}`} /></Space>
+            <Space wrap>
+              <LibraryStatus item={reading} />
+              <EnvironmentRelations objectRef={`document:${reading.id}`} />
+            </Space>
             <Tabs defaultActiveKey='markdown'>
               <Tabs.TabPane tab='Markdown 原文' key='markdown'>
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{reading.markdown || '原文尚未解析，请查看处理状态。'}</ReactMarkdown>

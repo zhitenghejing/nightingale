@@ -1,4 +1,3 @@
-import { managedSiteSession } from '@/utils/managedSite';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -17,6 +16,7 @@ import { managedSiteSession } from '@/utils/managedSite';
  */
 import _ from 'lodash';
 
+import { managedSiteSession, executionListPath } from '@/utils/managedSite';
 import { N9E_PATHNAME } from '@/utils/constant';
 import request from '@/utils/request';
 import { RequestMethod } from '@/store/common';
@@ -61,12 +61,13 @@ export function getMenuPerm() {
   return request(`/api/${N9E_PATHNAME}/self/perms`, {
     method: RequestMethod.Get,
   }).then((res) => {
-    // TODO 这里是为了处理一些菜单地址不便设置为权限点，但是又希望走统一的权限控制逻辑
-    const whitelist = managedSiteSession ? [] : ['/event-pipelines-executions'];
-    let perms = _.concat(res.dat || [], whitelist);
+    let perms: string[] = res.dat || [];
     // 如果存在 /embedded-products 权限点时就插入 /embedded-product 权限点，确保集成系统的详情页权限控制正常
     if (_.includes(perms, '/embedded-products')) {
       perms = _.concat(perms, ['/embedded-product']);
+    }
+    if (managedSiteSession && perms.includes('/event-pipelines-executions')) {
+      perms = _.concat(perms, [executionListPath]);
     }
     return {
       ...(res || {}),

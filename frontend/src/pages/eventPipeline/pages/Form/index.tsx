@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Form, Input, Card, Space, Row, Col, Select, Switch, Button, Alert } from 'antd';
 import { PlusOutlined, HolderOutlined } from '@ant-design/icons';
@@ -51,6 +52,7 @@ const SortableList = SortableContainer(({ children }: { children: React.ReactNod
 const hasKey = (items?: { key?: string }[]) => _.filter(items, (i) => !!i?.key).length;
 
 export default function index(props: Props) {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation(NS);
   const { disabled, initialValues, showScenarioTips, onOk, onCancel, onDirtyChange } = props;
   const [form] = Form.useForm();
@@ -100,7 +102,14 @@ export default function index(props: Props) {
 
   const sections = useMemo<Record<string, SectionItem>>(
     () => ({
-      filter: { key: 'filter', title: t('form_section.filter.title'), description: t('form_section.filter.desc'), tag: 'core', icon: <ListFilter size={14} />, helpDoc: { documentPath: DOC_URL } },
+      filter: {
+        key: 'filter',
+        title: t('form_section.filter.title'),
+        description: t('form_section.filter.desc'),
+        tag: 'core',
+        icon: <ListFilter size={14} />,
+        helpDoc: { documentPath: DOC_URL },
+      },
       processor: { key: 'processor', title: t('form_section.processor.title'), description: t('form_section.processor.desc'), tag: 'core', icon: <WorkflowIcon size={14} /> },
       basic: { key: 'basic', title: t('form_section.basic.title'), description: t('form_section.basic.desc'), tag: 'default', icon: <FileText size={14} /> },
     }),
@@ -153,7 +162,13 @@ export default function index(props: Props) {
   const expandErrorSections = (errorFields?: { name: (string | number)[] }[]) => {
     const keys = _.compact(_.map(errorFields, ({ name }) => FIELD_SECTION_MAP[_.toString(name?.[0])]));
     if (keys.length) {
-      setSectionCollapsed((prev) => ({ ...prev, ..._.zipObject(keys, _.map(keys, () => false)) }));
+      setSectionCollapsed((prev) => ({
+        ...prev,
+        ..._.zipObject(
+          keys,
+          _.map(keys, () => false),
+        ),
+      }));
     }
     // 出错字段在某个处理器内时 name 形如 ['processors', 0, 'config', 'url']，取下标展开对应卡片。
     // 不能用 _.compact 过滤：它会把下标 0（最常见的那张卡片）一起丢掉。
@@ -332,7 +347,7 @@ export default function index(props: Props) {
               >
                 {t('common:btn.save')}
               </Button>
-              <TestModal type='pipeline' config={formValues} onBeforeOpen={() => validateForTest()} />
+              {can('/event-pipelines/execute') && <TestModal type='pipeline' config={formValues} onBeforeOpen={() => validateForTest()} />}
               {onCancel ? (
                 <Button onClick={onCancel}>{t('common:btn.cancel')}</Button>
               ) : (

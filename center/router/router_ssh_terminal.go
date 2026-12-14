@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/gin-gonic/gin"
@@ -19,12 +21,13 @@ import (
 )
 
 const (
-	terminalProtocol  = "n9e-terminal-v1"
-	terminalTicketKey = "n9e:ssh-terminal:"
-	terminalTicketTTL = 30 * time.Second
-	terminalLifetime  = 30 * time.Minute
-	terminalIdleTime  = 10 * time.Minute
-	terminalPingEvery = 20 * time.Second
+	terminalProtocol          = "n9e-terminal-v1"
+	terminalTicketKey         = "n9e:ssh-terminal:"
+	terminalTicketTTL         = 30 * time.Second
+	terminalLifetime          = 30 * time.Minute
+	terminalIdleTime          = 10 * time.Minute
+	terminalPingEvery         = 20 * time.Second
+	managedTerminalCheckEvery = 5 * time.Second
 )
 
 // Consume the one-time ticket atomically on all supported Redis versions.
@@ -35,10 +38,11 @@ return ticket
 `
 
 type terminalTicket struct {
-	Actor    int64  `json:"actor"`
-	Ident    string `json:"ident"`
-	Origin   string `json:"origin"`
-	Protocol string `json:"protocol,omitempty"`
+	Actor        int64  `json:"actor"`
+	Ident        string `json:"ident"`
+	Origin       string `json:"origin"`
+	Protocol     string `json:"protocol,omitempty"`
+	GrantBinding string `json:"grant_binding,omitempty"`
 }
 
 type terminalSlots struct {
@@ -74,6 +78,11 @@ func (rt *Router) sshTerminalEnabled() bool {
 }
 
 func sshTerminalRequestOrigin(r *http.Request) string {
+	if identity, ok := siteaccess.ManagedIdentity(r.Context()); ok && identity.LocalWeb {
+		// The managed ingress has already compared this header to the fixed
+		// public origin. The private mTLS Host is different.
+		return r.Header.Get("Origin")
+	}
 	if r.TLS != nil {
 		return "https://" + r.Host
 	}
@@ -86,7 +95,57 @@ func sshTerminalRequestOrigin(r *http.Request) string {
 }
 
 func sshTerminalOrigin(r *http.Request) bool {
-	return strings.EqualFold(r.Header.Get("Origin"), sshTerminalRequestOrigin(r))
+	origin := r.Header.Get("Origin")
+	return origin != "" && strings.EqualFold(origin, sshTerminalRequestOrigin(r))
+}
+
+func (rt *Router) checkManagedTerminalScope(ctx context.Context, identity siteaccess.NativeIdentity, ident string) error {
+	fresh, err := identity.Refresh(ctx)
+	if err != nil {
+		return err
+	}
+	db := models.DB(rt.Ctx).WithContext(ctx)
+	if _, err := remoteaccess.Permission(db, fresh.UserID, remoteaccess.PermTerminal); err != nil {
+		return err
+	}
+	var targetGroups []int64
+	if err := db.Model(&models.TargetBusiGroup{}).Where("target_ident = ?", ident).Pluck("group_id", &targetGroups).Error; err != nil {
+		return err
+	}
+	if !managedTerminalGroupsAllowed(targetGroups, fresh.WriteGroups) {
+		return &remoteaccess.Error{Code: http.StatusForbidden, Message: "forbidden"}
+	}
+	return nil
+}
+
+func managedTerminalGroupsAllowed(targetGroups, writeGroups []int64) bool {
+	if len(targetGroups) == 0 {
+		return false
+	}
+	for _, groupID := range targetGroups {
+		if groupID <= 0 || !slices.Contains(writeGroups, groupID) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rt *Router) managedTerminalRecheck(ctx context.Context, ticket terminalTicket) error {
+	if ticket.GrantBinding == "" {
+		return nil
+	}
+	identity, ok := siteaccess.ManagedIdentity(ctx)
+	if !ok || !identity.LocalWeb || identity.Binding() != ticket.GrantBinding || identity.UserID != ticket.Actor {
+		return &remoteaccess.Error{Code: http.StatusForbidden, Message: "forbidden"}
+	}
+	return rt.checkManagedTerminalScope(ctx, identity, ticket.Ident)
+}
+
+func (ticket terminalTicket) checkInterval() time.Duration {
+	if ticket.GrantBinding != "" {
+		return managedTerminalCheckEvery
+	}
+	return terminalPingEvery
 }
 
 func (rt *Router) sshTerminalTicket(c *gin.Context) {
@@ -105,6 +164,18 @@ func (rt *Router) sshTerminalTicket(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
 	actor := c.MustGet("user").(*models.User).Id
+	ticket := terminalTicket{Actor: actor, Ident: f.Ident, Origin: sshTerminalRequestOrigin(c.Request)}
+	if identity, ok := siteaccess.ManagedIdentity(ctx); ok {
+		if !identity.LocalWeb || identity.Binding() == "" || actor != identity.UserID || ticket.Origin == "" {
+			c.Status(http.StatusForbidden)
+			return
+		}
+		ticket.GrantBinding = identity.Binding()
+		if err := rt.managedTerminalRecheck(ctx, ticket); err != nil {
+			c.Status(http.StatusForbidden)
+			return
+		}
+	}
 	var err error
 	switch f.Protocol {
 	case "", remoteaccess.ProtocolSSH:
@@ -133,7 +204,8 @@ func (rt *Router) sshTerminalTicket(c *gin.Context) {
 		return
 	}
 	token := hex.EncodeToString(random)
-	value, _ := json.Marshal(terminalTicket{Actor: actor, Ident: f.Ident, Origin: sshTerminalRequestOrigin(c.Request), Protocol: f.Protocol})
+	ticket.Protocol = f.Protocol
+	value, _ := json.Marshal(ticket)
 	if err := rt.Redis.Set(ctx, terminalTicketKey+token, value, terminalTicketTTL).Err(); err != nil {
 		remoteAccessReply(c, nil, err)
 		return
@@ -168,6 +240,20 @@ func (rt *Router) sshTerminalSocket(c *gin.Context) {
 	if err != nil || json.Unmarshal([]byte(value), &ticket) != nil || !strings.EqualFold(ticket.Origin, sshTerminalRequestOrigin(r)) {
 		c.Status(http.StatusUnauthorized)
 		return
+	}
+	_, managed := siteaccess.ManagedIdentity(r.Context())
+	if managed != (ticket.GrantBinding != "") {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	if managed {
+		check, stop := context.WithTimeout(r.Context(), 5*time.Second)
+		err := rt.managedTerminalRecheck(check, ticket)
+		stop()
+		if err != nil {
+			c.Status(http.StatusForbidden)
+			return
+		}
 	}
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 5 * time.Second,
@@ -259,7 +345,7 @@ func (rt *Router) serveSSHTerminal(parent context.Context, ticket terminalTicket
 		defer close(readDone)
 		terminalReadLoop(conn, term, &lastInput)
 	}()
-	ticker := time.NewTicker(terminalPingEvery)
+	ticker := time.NewTicker(ticket.checkInterval())
 	defer ticker.Stop()
 	for {
 		select {
@@ -277,7 +363,10 @@ func (rt *Router) serveSSHTerminal(parent context.Context, ticket terminalTicket
 				return
 			}
 			checkCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-			err := term.CheckAccess(checkCtx)
+			err := rt.managedTerminalRecheck(checkCtx, ticket)
+			if err == nil {
+				err = term.CheckAccess(checkCtx)
+			}
 			stop()
 			if err != nil {
 				output.status("closed", "SSH terminal access or connection changed")

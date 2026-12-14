@@ -7,6 +7,7 @@ import moment from 'moment';
 import { useLocation, useHistory } from 'react-router-dom';
 import queryString from 'query-string';
 
+import { executionListPath } from '@/utils/managedSite';
 import PageLayout from '@/components/pageLayout';
 import AutoRefresh from '@/components/TimeRangePicker/AutoRefresh';
 import TimeRangePicker, { IRawTimeRange, parseRange } from '@/components/TimeRangePicker';
@@ -127,10 +128,10 @@ export default function index() {
             </Space>
             {pipelineId !== undefined && (
               <Space>
-                <Tag closable onClose={() => history.push('/event-pipelines-executions')}>
+                <Tag closable onClose={() => history.push(executionListPath)}>
                   {t('executions.filtered_by', { name: pipelineName })}
                 </Tag>
-                <a onClick={() => history.push('/event-pipelines-executions')}>{t('executions.view_all')}</a>
+                <a onClick={() => history.push(executionListPath)}>{t('executions.view_all')}</a>
               </Space>
             )}
           </div>

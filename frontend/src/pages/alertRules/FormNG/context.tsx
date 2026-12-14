@@ -120,7 +120,7 @@ export function FormNGDataProvider(props: { children: React.ReactNode; configure
     () => ({
       notificationRules: _.includes(perms, '/notification-rules'),
       notificationChannels: _.includes(perms, '/notification-channels'),
-      userGroups: _.includes(perms, '/user-groups'),
+      userGroups: _.includes(perms, '/user-groups') || _.includes(perms, '/alert-rules'),
       eventPipelines: _.includes(perms, '/event-pipelines'),
       serviceCalendar: _.includes(perms, '/service-calendar'),
       notificationSettings: _.includes(perms, '/help/notification-settings'),

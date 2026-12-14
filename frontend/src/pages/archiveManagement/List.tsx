@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Space, Tabs, Tag, Select, Modal, message, DatePicker, Popover, Tooltip } from 'antd';
 import { PlusOutlined, ReloadOutlined, DeleteOutlined, FilterOutlined } from '@ant-design/icons';
@@ -10,6 +11,7 @@ import { api, createArchive, errorText, listArchives } from './services';
 import MetadataForm from './MetadataForm';
 const levelLabel = (v?: string) => ({ I: 'Ⅰ', II: 'Ⅱ', III: 'Ⅲ', IV: 'Ⅳ' }[v || ''] || '—');
 export default function List() {
+  const can = useCanOperate();
   const history = useHistory();
   const location = useLocation();
   const query = new URLSearchParams(location.search);
@@ -147,26 +149,28 @@ export default function List() {
       render: (_: any, r: Archive) => (
         <Space>
           <Link to={`/archives/${r.id}`}>查看</Link>
-          {trash ? (
-            <Button
-              type='link'
-              size='small'
-              onClick={async () => {
-                try {
-                  await api(`/${r.id}/restore`, 'POST', { revision: r.revision });
-                  load();
-                } catch (e) {
-                  message.error(errorText(e));
-                }
-              }}
-            >
-              恢复
-            </Button>
-          ) : (
-            <Button danger type='link' size='small' onClick={() => remove([r])}>
-              删除
-            </Button>
-          )}
+          {trash
+            ? can('/archives/restore') && (
+                <Button
+                  type='link'
+                  size='small'
+                  onClick={async () => {
+                    try {
+                      await api(`/${r.id}/restore`, 'POST', { revision: r.revision });
+                      load();
+                    } catch (e) {
+                      message.error(errorText(e));
+                    }
+                  }}
+                >
+                  恢复
+                </Button>
+              )
+            : can('/archives/del') && (
+                <Button danger type='link' size='small' onClick={() => remove([r])}>
+                  删除
+                </Button>
+              )}
         </Space>
       ),
     },
@@ -289,7 +293,7 @@ export default function List() {
                 </Button>
               </Popover>
               <Space className='archive-list-actions'>
-                {selected.length > 0 && (
+                {can('/archives/del') && selected.length > 0 && (
                   <>
                     <span className='archive-selection-count'>已选 {selected.length} 条</span>
                     <Button danger onClick={() => remove(data.filter((r) => selected.includes(r.id)))}>
@@ -298,7 +302,7 @@ export default function List() {
                     <Button onClick={() => setSelected([])}>取消选择</Button>
                   </>
                 )}
-                {!trash && (
+                {!trash && can('/archives/add') && (
                   <Button type='primary' icon={<PlusOutlined />} onClick={() => setAdding(true)}>
                     新建档案
                   </Button>
@@ -324,7 +328,7 @@ export default function List() {
               loading={loading}
               autoSortColumns={false}
               scroll={{ x: 'max-content' }}
-              rowSelection={trash ? undefined : { selectedRowKeys: selected, onChange: setSelected }}
+              rowSelection={trash || !can('/archives/del') ? undefined : { selectedRowKeys: selected, onChange: setSelected }}
               pagination={{
                 total,
                 current: page,

@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState } from 'react';
 import { Button, Form, Input, Space, Typography } from 'antd';
 import type { FormInstance, InputProps } from 'antd';
@@ -5,6 +6,7 @@ import { collectionRequest, Probe } from '@/services/collection';
 import { RequestMethod } from '@/store/common';
 
 export default function SSHHostKeyField({ deviceForm, ...input }: InputProps & { deviceForm: FormInstance }) {
+  const can = useCanOperate();
   const address = Form.useWatch('address', deviceForm);
   const port = Form.useWatch('port', deviceForm);
   const group = Form.useWatch('group_id', deviceForm);
@@ -53,32 +55,39 @@ export default function SSHHostKeyField({ deviceForm, ...input }: InputProps & {
         collector_id: collector,
         template_version_id: template,
       });
-      setLookup((previous) => previous?.endpoint === endpoint ? { endpoint, probe: result } : previous);
+      setLookup((previous) => (previous?.endpoint === endpoint ? { endpoint, probe: result } : previous));
     } catch (error) {
-      setLookup((previous) => previous?.endpoint === endpoint ? { endpoint, message: error instanceof Error ? error.message : '获取指纹失败，请重试。' } : previous);
+      setLookup((previous) => (previous?.endpoint === endpoint ? { endpoint, message: error instanceof Error ? error.message : '获取指纹失败，请重试。' } : previous));
     }
   }
 
   return (
     <>
-      <Input {...input} addonAfter={
-        <Button
-          type='link'
-          size='small'
-          loading={waiting}
-          disabled={input.disabled || !address || !port || !group || !collector || !template}
-          onClick={discover}
-        >
-          获取指纹
-        </Button>
-      } />
+      <Input
+        {...input}
+        addonAfter={
+          can('/collection/probe') ? (
+            <Button type='link' size='small' loading={waiting} disabled={input.disabled || !address || !port || !group || !collector || !template} onClick={discover}>
+              获取指纹
+            </Button>
+          ) : null
+        }
+      />
       {fingerprint && (
         <Space wrap style={{ maxWidth: '100%' }}>
-          <Typography.Text code style={{ overflowWrap: 'anywhere' }}>{fingerprint}</Typography.Text>
-          <Button size='small' disabled={input.disabled} onClick={() => {
-            deviceForm.setFields([{ name: ['parameters', 'host_key'], value: fingerprint, errors: [] }]);
-            setLookup(undefined);
-          }}>接受</Button>
+          <Typography.Text code style={{ overflowWrap: 'anywhere' }}>
+            {fingerprint}
+          </Typography.Text>
+          <Button
+            size='small'
+            disabled={input.disabled}
+            onClick={() => {
+              deviceForm.setFields([{ name: ['parameters', 'host_key'], value: fingerprint, errors: [] }]);
+              setLookup(undefined);
+            }}
+          >
+            接受
+          </Button>
           <Typography.Text type='secondary'>请核对目标主机的指纹后接受。</Typography.Text>
         </Space>
       )}

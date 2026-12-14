@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect } from 'react';
 import { Space, Row, Col, Form, Checkbox, Tooltip, TimePicker, Select } from 'antd';
 import { MinusCircleOutlined, PlusCircleOutlined, QuestionCircleOutlined, CopyOutlined, UpCircleOutlined, DownCircleOutlined, DownOutlined } from '@ant-design/icons';
@@ -40,6 +41,7 @@ function hasCustomFilters(config: any) {
 }
 
 export default function NotifyConfig(props: Props) {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { disabled, fields, field, activeIndex, setActiveIndex, add, remove, move, eventKeys, expandFiltersSignal } = props;
   const [channelItem, setChannelItem] = useState<ChannelItem>();
@@ -280,7 +282,7 @@ export default function NotifyConfig(props: Props) {
             </div>
           </div>
         </div>
-        {!disabled && channelItem?.request_type !== 'external_push' && <TestButton field={field} channelItem={channelItem} />}
+        {!disabled && channelItem?.request_type !== 'external_push' && (can('/notification-rules/test') ? <TestButton field={field} channelItem={channelItem} /> : null)}
       </div>
     </div>
   );

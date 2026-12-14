@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Space, Button, Switch, Modal, Input } from 'antd';
 import { NotificationOutlined, SearchOutlined } from '@ant-design/icons';
@@ -25,6 +26,7 @@ interface Filter {
 }
 
 export default function List() {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const history = useHistory();
   const location = useLocation();
@@ -120,9 +122,11 @@ export default function List() {
             />
           </Space>
           <Space>
-            <Link to={`/${NS}/add`}>
-              <Button type='primary'>{t('common:btn.add')}</Button>
-            </Link>
+            {can('/notification-rules/add') && (
+              <Link to={`/${NS}/add`}>
+                <Button type='primary'>{t('common:btn.add')}</Button>
+              </Link>
+            )}
           </Space>
         </div>
         <EnhancedTable
@@ -140,10 +144,12 @@ export default function List() {
                       description={t('empty_guide.desc')}
                       actions={
                         <>
-                          <Button type='primary' onClick={() => history.push(`/${NS}/add`)}>
-                            {t('common:btn.add')}
-                          </Button>
-                          <a onClick={() => history.push('/notification-channels')}>{t('empty_guide.config_channel')}</a>
+                          {can('/notification-rules/add') && (
+                            <Button type='primary' onClick={() => history.push(`/${NS}/add`)}>
+                              {t('common:btn.add')}
+                            </Button>
+                          )}
+                          {can('/notification-channels/add') && <a onClick={() => history.push('/notification-channels')}>{t('empty_guide.config_channel')}</a>}
                         </>
                       }
                     />
@@ -161,7 +167,7 @@ export default function List() {
               title: t('common:table.name'),
               dataIndex: 'name',
               render: (val, record) => {
-                return (
+                return IS_PLUS || can('/notification-rules/put') ? (
                   <Link
                     to={{
                       pathname: IS_PLUS ? `/${NS}/detail/${record.id}` : `/${NS}/edit/${record.id}`,
@@ -170,6 +176,8 @@ export default function List() {
                   >
                     {val}
                   </Link>
+                ) : (
+                  val
                 );
               },
             },
@@ -225,6 +233,7 @@ export default function List() {
               width: 100,
               render: (val, record) => (
                 <Switch
+                  disabled={!can('/notification-rules/put')}
                   checked={val}
                   size='small'
                   onChange={(checked) => {
@@ -250,9 +259,22 @@ export default function List() {
           ]}
           rowActions={(record) => ({
             inline: [
-              { key: 'edit', icon: 'edit', text: t('common:btn.edit'), onClick: () => history.push({ pathname: `/${NS}/edit/${record.id}`, search: `?page=${current}` }) },
-              { key: 'clone', icon: 'copy', text: t('common:btn.clone'), onClick: () => window.open(`/${NS}/edit/${record.id}?mode=clone`) },
               {
+                visible: can('/notification-rules/put'),
+                key: 'edit',
+                icon: 'edit',
+                text: t('common:btn.edit'),
+                onClick: () => history.push({ pathname: `/${NS}/edit/${record.id}`, search: `?page=${current}` }),
+              },
+              {
+                visible: can('/notification-rules/add'),
+                key: 'clone',
+                icon: 'copy',
+                text: t('common:btn.clone'),
+                onClick: () => window.open(`/${NS}/edit/${record.id}?mode=clone`),
+              },
+              {
+                visible: can('/notification-rules/del'),
                 key: 'delete',
                 icon: 'delete',
                 text: t('common:btn.delete'),

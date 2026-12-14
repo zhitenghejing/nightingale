@@ -115,7 +115,8 @@ func health(base string, m manifest) error {
 	}
 	probes := [][2]string{
 		{"/api/n9e/version", version},
-		{"/login", "<html"},
+		// The managed /login entry redirects to an external identity provider.
+		{"/login?admin", "<html"},
 	}
 	if m.DatabaseDSN != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

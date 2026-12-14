@@ -21,6 +21,7 @@ interface IProps {
   error?: AppError;
   /** 5xx 的重试动作，不传则不显示重试按钮 */
   onRetry?: () => void;
+  skipAdminLookup?: boolean;
 }
 
 /** 自定义插画：明暗共用透明底 WebP；未知/其它 5xx 统一走 500 */
@@ -64,7 +65,7 @@ export default function PageError(props: IProps) {
   useEffect(() => {
     // 后端没在 403 响应里带 owners 时，回退到查管理员列表。
     // 这个接口不一定存在（开源版就没有），失败了就再退一档到纯文案，不打扰用户。
-    if (!isForbidden || !_.isEmpty(error?.owners)) return;
+    if (!isForbidden || props.skipAdminLookup || !_.isEmpty(error?.owners)) return;
     let cancelled = false;
     getAdminList()
       .then((names) => {
@@ -74,7 +75,7 @@ export default function PageError(props: IProps) {
     return () => {
       cancelled = true;
     };
-  }, [isForbidden, error?.owners]);
+  }, [isForbidden, error?.owners, props.skipAdminLookup]);
 
   const subTitle = useMemo(() => {
     if (isServerError) return t('500.desc');

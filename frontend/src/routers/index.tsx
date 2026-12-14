@@ -24,7 +24,7 @@ import { IS_ENT } from '@/utils/constant';
 import { CommonStateContext } from '@/App';
 import i18next from 'i18next';
 import { normalizeError } from '@/utils/appError';
-import { clearPageError, markInAppNavigation, reportPageError, usePageError } from '@/utils/pageError';
+import { clearPageError, markInAppNavigation, usePageError } from '@/utils/pageError';
 import { useAiChatShareFallback } from '@/components/AiChatNG/useShareFallback';
 // 路由页面统一懒加载：避免任意一个页面（如登录页）就把整棵页面依赖图 eager 拉起
 const Page403 = React.lazy(() => import('@/pages/notFound/Page403'));
@@ -104,6 +104,7 @@ import plusLoader from 'plus:/utils/loader';
 // @ts-ignore
 import useIsPlus from 'plus:/components/useIsPlus';
 import { spaceIdRoutes } from './config';
+import { canVisit } from './permissions';
 
 const Packages = dynamicPackages();
 let lazyRoutes = Packages.reduce((result: any, module: Entry) => {
@@ -135,7 +136,10 @@ export default function Content() {
   const history = useHistory();
   const isPlus = useIsPlus();
   const { profile, siteInfo, perms } = useContext(CommonStateContext);
-  const pageError = usePageError();
+  const requestError = usePageError();
+  const managed = profile?.person_type === 'employee' || profile?.person_type === 'engineer';
+  const denied = !!profile?.id && !profile?.roles?.includes('Admin') && !canVisit(location.pathname, perms || [], managed, location.search);
+  const pageError = denied ? normalizeError({ status: 403, message: i18next.t('common:auth.403'), action: 'route.guard' }) : requestError;
   // 分享链接落到没权限的原页面时，先降级到 FlashAI 会话，不直接画错误页
   const fallingBackToAiChat = useAiChatShareFallback(pageError);
 
@@ -144,45 +148,6 @@ export default function Content() {
     markInAppNavigation();
     clearPageError();
   }, [location.pathname]);
-
-  useEffect(() => {
-    /**
-     * 这里是一个很脆弱的权限控制，期望的效果是菜单配置的路径和权限点匹配，如果没有权限则重定向到 403 页面
-     * 但是目前无法把菜单配置和perms权限点一一对应
-     * 所以这里现在只能通过白名单的方式来单独处理个别未配置权限点的路径
-     */
-    if (
-      profile?.roles?.length > 0 &&
-      !_.includes(['/', '/account/profile/info', '/account/profile/pwd', '/account/profile/token', '/alert-aggr-events', '/oauth-consent'], location.pathname) &&
-      !location.pathname.includes('/settings/datasource/edit/') &&
-      !location.pathname.includes('/settings/infrastructure/add') &&
-      !location.pathname.includes('/settings/source/') &&
-      !location.pathname.startsWith('/nightingale-ai') &&
-      !(location.pathname === '/archives' || location.pathname.startsWith('/archives/')) &&
-      !location.pathname.startsWith('/ops/') &&
-      !['/targets/cmdb', '/targets/racks'].includes(location.pathname) &&
-      !location.pathname.includes('/403')
-    ) {
-      if (profile?.roles.indexOf('Admin') === -1) {
-        // 如果没有权限则重定向到 403 页面
-        if (
-          _.every(perms, (item) => {
-            return location.pathname.indexOf(item) === -1;
-          })
-        ) {
-          // 就地渲染无权限，不再 push('/403')：跳走会丢掉当前 URL，
-          // 用户既说不清要哪个页面的权限，后退也会被再次弹回来
-          reportPageError(
-            normalizeError({
-              status: 403,
-              message: i18next.t('common:auth.403'),
-              action: 'route.guard',
-            }),
-          );
-        }
-      }
-    }
-  }, []);
 
   useEffect(() => {
     if (import.meta.env.VITE_IS_ENT === 'true') {
@@ -194,11 +159,11 @@ export default function Content() {
   }, [location.pathname]);
 
   // 出错时整个内容区就是错误页：不换路由，URL 原样留着
-  if (pageError && !fallingBackToAiChat) {
+  if (pageError && (denied || !fallingBackToAiChat)) {
     return (
       <div className='content'>
         <React.Suspense fallback={null}>
-          <PageError error={pageError} />
+          <PageError error={pageError} skipAdminLookup={managed || !isPlus} />
         </React.Suspense>
       </div>
     );

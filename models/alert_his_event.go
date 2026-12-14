@@ -283,7 +283,23 @@ func AlertHisEventHashScope(hash string) func(*gorm.DB) *gorm.DB {
 // 返回本批候选数 fetched（< limit 表示已扫完）、实际删除数 deleted、本批最大 id（下一批游标）。
 func AlertHisEventBatchDelete(ctx *ctx.Context, timestamp int64, severities []int,
 	minId int64, limit int, activeIds map[int64]struct{}) (fetched int, deleted int64, maxId int64, err error) {
+	return alertHisEventBatchDelete(ctx, timestamp, severities, minId, limit, activeIds, nil)
+}
+
+func AlertHisEventBatchDeleteInGroups(ctx *ctx.Context, timestamp int64, severities []int,
+	minID int64, limit int, activeIDs map[int64]struct{}, groups []int64) (int, int64, int64, error) {
+	if len(groups) == 0 {
+		return 0, 0, minID, nil
+	}
+	return alertHisEventBatchDelete(ctx, timestamp, severities, minID, limit, activeIDs, groups)
+}
+
+func alertHisEventBatchDelete(ctx *ctx.Context, timestamp int64, severities []int,
+	minId int64, limit int, activeIds map[int64]struct{}, groups []int64) (fetched int, deleted int64, maxId int64, err error) {
 	session := DB(ctx).Model(&AlertHisEvent{}).Where("last_eval_time < ? and id > ?", timestamp, minId)
+	if len(groups) > 0 {
+		session = session.Where("group_id IN ?", groups)
+	}
 	if len(severities) > 0 {
 		session = session.Where("severity IN (?)", severities)
 	}
@@ -309,7 +325,11 @@ func AlertHisEventBatchDelete(ctx *ctx.Context, timestamp int64, severities []in
 		return len(ids), 0, maxId, nil
 	}
 
-	res := DB(ctx).Where("id in ?", toDelete).Delete(&AlertHisEvent{})
+	deletion := DB(ctx).Where("id in ?", toDelete)
+	if len(groups) > 0 {
+		deletion = deletion.Where("group_id IN ?", groups)
+	}
+	res := deletion.Delete(&AlertHisEvent{})
 	return len(ids), res.RowsAffected, maxId, res.Error
 }
 

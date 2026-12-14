@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,4 +150,55 @@ func testBrowserFlowBindsStatePKCEAndNonce(t *testing.T, useBackchannel bool) {
 		t.Fatal("discarded state was accepted by the success callback")
 	}
 
+}
+
+func TestSlowRetryDoesNotBlockOrUndoDisable(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var wait atomic.Bool
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !wait.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		close(started)
+		<-release
+		fmt.Fprintf(w, `{"issuer":"http://%s","authorization_endpoint":"http://%s/auth"}`, r.Host, r.Host)
+	}))
+	defer idp.Close()
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	client, err := New(Config{Enable: true, SsoAddr: idp.URL, DisplayName: "managed"})
+	if err == nil || !client.DiscoveryPending() {
+		t.Fatal("expected pending discovery")
+	}
+	wait.Store(true)
+	finished := make(chan error, 1)
+	go func() { finished <- client.RetryDiscovery() }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("discovery did not start")
+	}
+	disabled := make(chan error, 1)
+	go func() { disabled <- client.Reload(Config{}) }()
+	select {
+	case err := <-disabled:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("provider I/O blocked an administrator disabling login")
+	}
+	close(release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if client.DiscoveryPending() || client.GetDisplayName() != "" {
+		t.Fatal("late discovery overrode disabled login")
+	}
 }

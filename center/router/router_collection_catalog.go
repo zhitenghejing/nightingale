@@ -24,7 +24,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup, catalog *colle
 	})
 	// Catalog authors reuse the existing component permissions; device writers
 	// may read published definitions but cannot publish or alter global templates.
-	admin := rt.admin()
+	admin := rt.siteMaintenance()
 	group.PUT("/categories/:id/move", rt.perm("/components/put"), admin, func(c *gin.Context) {
 		var f collection.CategoryMoveInput
 		if err := collectionBody(c, &f); err != nil {

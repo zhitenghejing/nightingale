@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useContext, useEffect } from 'react';
 import { Link, useHistory, useLocation } from 'react-router-dom';
 import { Modal, Row, Col, Button, Dropdown, Menu, message, Space } from 'antd';
@@ -62,6 +63,7 @@ function getTableData(options: any, gids: string | undefined, query: string) {
 }
 
 const index = (_props: any) => {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation('common');
   const history = useHistory();
   const location = useLocation();
@@ -184,41 +186,45 @@ const index = (_props: any) => {
               </Col>
               {businessGroup.isLeaf && gids !== '-2' && (
                 <Col span={10} className='textAlignRight'>
-                  <Link to={{ pathname: `/job-tpls/add`, search: `gid=${gids}` }}>
-                    <Button style={{ marginRight: 10 }} type='primary'>
-                      {t('tpl.create')}
-                    </Button>
-                  </Link>
-                  <Dropdown
-                    overlay={
-                      <Menu>
-                        <Menu.Item>
-                          <Button
-                            type='link'
-                            disabled={selectedIds.length === 0}
-                            onClick={() => {
-                              handleBatchBindTags();
-                            }}
-                          >
-                            {t('tpl.tag.bind')}
-                          </Button>
-                        </Menu.Item>
-                        <Menu.Item>
-                          <Button
-                            type='link'
-                            disabled={selectedIds.length === 0}
-                            onClick={() => {
-                              handleBatchUnBindTags();
-                            }}
-                          >
-                            {t('tpl.tag.unbind')}
-                          </Button>
-                        </Menu.Item>
-                      </Menu>
-                    }
-                  >
-                    <Button icon={<DownOutlined />}>{t('btn.batch_operations')}</Button>
-                  </Dropdown>
+                  {can('/job-tpls/add') && (
+                    <Link to={{ pathname: `/job-tpls/add`, search: `gid=${gids}` }}>
+                      <Button style={{ marginRight: 10 }} type='primary'>
+                        {t('tpl.create')}
+                      </Button>
+                    </Link>
+                  )}
+                  {can('/job-tpls/put') && (
+                    <Dropdown
+                      overlay={
+                        <Menu>
+                          <Menu.Item>
+                            <Button
+                              type='link'
+                              disabled={selectedIds.length === 0}
+                              onClick={() => {
+                                handleBatchBindTags();
+                              }}
+                            >
+                              {t('tpl.tag.bind')}
+                            </Button>
+                          </Menu.Item>
+                          <Menu.Item>
+                            <Button
+                              type='link'
+                              disabled={selectedIds.length === 0}
+                              onClick={() => {
+                                handleBatchUnBindTags();
+                              }}
+                            >
+                              {t('tpl.tag.unbind')}
+                            </Button>
+                          </Menu.Item>
+                        </Menu>
+                      }
+                    >
+                      <Button icon={<DownOutlined />}>{t('btn.batch_operations')}</Button>
+                    </Dropdown>
+                  )}
                 </Col>
               )}
             </Row>
@@ -230,23 +236,27 @@ const index = (_props: any) => {
               rowActions={(record) => ({
                 inline: [
                   {
+                    visible: can('/job-tasks/add'),
                     key: 'create',
                     text: t('task.create'),
                     onClick: () => history.push({ pathname: `/job-tpls/add/task`, search: `tpl=${record.id}&gid=${record.group_id}&page=${tableProps.pagination?.current || 1}` }),
                   },
                   {
+                    visible: can('/job-tpls/put'),
                     key: 'edit',
                     icon: 'edit',
                     text: t('common:btn.edit'),
                     onClick: () => history.push({ pathname: `/job-tpls/${record.id}/modify`, search: `gid=${record.group_id}&page=${tableProps.pagination?.current || 1}` }),
                   },
                   {
+                    visible: can('/job-tpls/add'),
                     key: 'clone',
                     icon: 'copy',
                     text: t('common:btn.clone'),
                     onClick: () => history.push({ pathname: `/job-tpls/${record.id}/clone`, search: `gid=${record.group_id}&page=${tableProps.pagination?.current || 1}` }),
                   },
                   {
+                    visible: can('/job-tpls/del'),
                     key: 'delete',
                     icon: 'delete',
                     text: t('common:btn.delete'),

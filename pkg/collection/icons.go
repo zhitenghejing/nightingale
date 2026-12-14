@@ -106,7 +106,7 @@ func decodeIcon(value string) ([]byte, string, error) {
 }
 
 func (s *Store) AddIcon(scope Scope, input IconInput) (Icon, error) {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return Icon{}, denied()
 	}
 	name := strings.TrimSpace(input.Name)

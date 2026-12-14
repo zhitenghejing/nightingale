@@ -21,6 +21,7 @@ import (
 // discovery helpers/handlers, which only read HTTP.RSAuth and Sso.OIDC.
 func newRSRouter(enable bool) *Router {
 	rt := &Router{}
+	rt.Center.SiteAccess.AllowStandaloneOIDC = true
 	rt.HTTP.RSAuth = httpx.RSAuth{Enable: enable, Audience: "n9e-a2a-rs"}
 	rt.Sso = &sso.SsoClient{OIDC: &oidcx.SsoClient{Enable: enable, SsoAddr: "https://idp.example.com/realms/x"}}
 	return rt

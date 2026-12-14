@@ -5,7 +5,7 @@ import Administration from './Administration';
 
 jest.mock('./api', () => ({ api: jest.fn() }));
 const request: jest.Mock = jest.requireMock('./api').api;
-const access = { admin: false, permissions: { userId: 1, read: true, create: false, edit: false, delete: true, import: false, export: false } };
+const access = { admin: false, permissions: { userId: 1, read: true, create: false, edit: false, delete: true, purge: true, import: false, export: false } };
 let rows: { id: string; version: number; hostname: string; serial: string }[];
 beforeAll(() => {
   window.matchMedia = jest.fn().mockImplementation(() => ({ matches: false, addListener: jest.fn(), removeListener: jest.fn() }));
@@ -78,8 +78,8 @@ it('preserves the data and displays a failed purge so cancellation and refresh r
   fireEvent.click(screen.getByRole('button', { name: '刷新回收站' }));
   await waitFor(() => expect(request.mock.calls.filter(([path]) => path === 'devices?deleted=true')).toHaveLength(2));
 });
-it('requires delete permission independently of edit permission', async () => {
-  render(<Administration access={{ ...access, permissions: { ...access.permissions, edit: true, delete: false } }} onChanged={async () => {}} />);
+it('requires purge permission independently of restore permission', async () => {
+  render(<Administration access={{ ...access, permissions: { ...access.permissions, edit: true, delete: false, restore: true, purge: false } }} onChanged={async () => {}} />);
   const dialog = await open();
   expect(within(dialog).getByRole('button', { name: '一键清空' })).toBeDisabled();
   for (const button of within(dialog).getAllByRole('button', { name: '彻底删除' })) expect(button).toBeDisabled();
@@ -95,4 +95,11 @@ it('disables empty or failed-to-load clearing', async () => {
   fireEvent.click(screen.getByRole('button', { name: '刷新回收站' }));
   await screen.findByText('共 0 台设备');
   expect(screen.getByRole('button', { name: '一键清空' })).toBeDisabled();
+});
+
+it('separates moving to the recycle bin from permanent deletion and recovery', async () => {
+  render(<Administration access={{ ...access, permissions: { ...access.permissions, edit: true, purge: false, restore: false } }} onChanged={jest.fn()} />);
+  const dialog = await open();
+  expect(within(dialog).getAllByRole('button', { name: '彻底删除' })[0]).toBeDisabled();
+  expect(within(dialog).getAllByRole('button', { name: /恢\s*复/ })[0]).toBeDisabled();
 });

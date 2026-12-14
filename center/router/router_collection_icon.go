@@ -10,7 +10,7 @@ func (rt *Router) configCollectionIcons(pages, group *gin.RouterGroup, catalog *
 		icons, err := catalog.Icons()
 		collectionReply(c, icons, err)
 	})
-	group.POST("/icons", rt.perm("/components/put"), rt.admin(), func(c *gin.Context) {
+	group.POST("/icons", rt.perm("/components/put"), rt.siteMaintenance(), func(c *gin.Context) {
 		var input collection.IconInput
 		if err := catalogBody(c, &input); err != nil {
 			collectionReply(c, nil, err)

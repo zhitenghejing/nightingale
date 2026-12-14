@@ -3,6 +3,8 @@ package cconf
 import (
 	"fmt"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/toolkits/pkg/file"
 	"gopkg.in/yaml.v2"
@@ -22,8 +24,10 @@ type Ops struct {
 
 // SingleOp Name 为 op 名称；Cname 为展示名称，默认英文
 type SingleOp struct {
-	Name  string `yaml:"name" json:"name"`
-	Cname string `yaml:"cname" json:"cname"`
+	Name     string `yaml:"name" json:"name"`
+	Cname    string `yaml:"cname" json:"cname"`
+	Level    string `yaml:"-" json:"level,omitempty"`
+	Business bool   `yaml:"-" json:"business"`
 }
 
 func TransformNames(name []string, nameToName map[string]string) []string {
@@ -63,20 +67,112 @@ func GetAllOps(ops []Ops) []SingleOp {
 	return ret
 }
 
+const (
+	MaintainerRole    = "ZT-maintainer"
+	EmployeeRole      = "员工只读"
+	EmployeeTeam      = "员工团队"
+	EmployeeTeamOwner = "n9e:employee-team"
+)
+
+// Explicit allowlist: a new business operation does not automatically
+// become available to employees when added to the catalog.
+func EmployeeOperations() []string {
+	return []string{
+		"/archives", "/ops/knowledge", "/ops/cases", "/nightingale-ai",
+		"/metric/explorer", "/object/explorer", "/log/explorer", "/metrics-built-in",
+		"/site-data/query", "/log/index-patterns", "/recording-rules", "/dashboards", "/public-dashboards",
+		"/alert-rules", "/alert-mutes", "/alert-subscribes", "/alert-cur-events", "/alert-his-events",
+		"/notification-rules", "/notification-channels", "/notification-templates",
+		"/event-pipelines", "/event-pipelines-executions", "/job-tpls", "/job-tasks",
+		"/targets", "/targets/cmdb", "/targets/racks", "/targets/topology", "/collection/read",
+		"/datasources", "/components", "/embedded-products",
+	}
+}
+
+func IsSiteRole(name string) bool {
+	return name == MaintainerRole || name == EmployeeRole
+}
+
+// MaintainerOperations returns the seed from the shipped catalog. A site's
+// custom catalog cannot add privileges to this preset.
+func MaintainerOperations() (map[string]struct{}, error) {
+	var builtIn Operation
+	if err := yaml.Unmarshal([]byte(builtInOps), &builtIn); err != nil {
+		return nil, err
+	}
+	operations := make(map[string]struct{})
+	for _, group := range builtIn.Ops {
+		if group.Name == "Organization" || group.Name == "System Settings" {
+			continue
+		}
+		for _, op := range group.Ops {
+			operations[op.Name] = struct{}{}
+		}
+	}
+	return operations, nil
+}
+
+// OperationLevel is presentation metadata, never an authorization rule.
+// The employee preset and the HTTP handlers still name each grant explicitly.
+func OperationLevel(name string, business bool) string {
+	if !business {
+		return "administration"
+	}
+	if slices.Contains(EmployeeOperations(), name) {
+		return "view"
+	}
+	switch name {
+	case "/job-tasks/add", "/remote-access/terminal", "/ops/knowledge/retry", "/ops/knowledge/publish", "/ops/knowledge/withdraw", "/components/publish", "/ops/cases/approve", "/collection/probe":
+		return "execute"
+	case "/archives/restore", "/archives/finalize":
+		return "edit"
+	case "/collection/site", "/ops/cases/policy", "/datasources/manage", "/remote-access/credentials/write", "/remote-access/connections/write":
+		return "manage"
+	}
+	switch path.Base(name) {
+	case "del", "delete", "purge":
+		return "delete"
+	case "add":
+		return "create"
+	case "export", "download", "print", "share":
+		return "export"
+	case "import", "upload":
+		return "import"
+	case "execute", "test":
+		return "execute"
+	}
+	if strings.HasPrefix(name, "/help/") {
+		return "view"
+	}
+	return "edit"
+}
+
 func MergeOperationConf() error {
 	var opsBuiltIn Operation
 	err := yaml.Unmarshal([]byte(builtInOps), &opsBuiltIn)
 	if err != nil {
 		return fmt.Errorf("cannot parse builtInOps: %s", err.Error())
 	}
-	configOpsMap := make(map[string]struct{})
-	for _, op := range Operations.Ops {
-		configOpsMap[op.Name] = struct{}{}
+	groups := make(map[string]int)
+	known := make(map[string]bool)
+	for i, group := range Operations.Ops {
+		groups[group.Name] = i
+		for _, op := range group.Ops {
+			known[op.Name] = true
+		}
 	}
-	//If the opBu.Name is not a constant in the target (Operations.Ops), add Ops from the built-in options
-	for _, opBu := range opsBuiltIn.Ops {
-		if _, has := configOpsMap[opBu.Name]; !has {
-			Operations.Ops = append(Operations.Ops, opBu)
+	// A locally customized category must not hide new checkboxes.
+	for _, builtIn := range opsBuiltIn.Ops {
+		index, has := groups[builtIn.Name]
+		if !has {
+			index = len(Operations.Ops)
+			Operations.Ops = append(Operations.Ops, Ops{Name: builtIn.Name, Cname: builtIn.Cname})
+		}
+		for _, op := range builtIn.Ops {
+			if !known[op.Name] {
+				Operations.Ops[index].Ops = append(Operations.Ops[index].Ops, op)
+				known[op.Name] = true
+			}
 		}
 	}
 	return nil
@@ -112,9 +208,13 @@ ops:
   cname: Topology Maps
   ops:
     - name: /targets/topology
-      cname: Topology Maps - View and Download
+      cname: Topology Maps - View
+    - name: /targets/topology/download
+      cname: Topology Maps - Download
     - name: /targets/topology/manage
       cname: Topology Maps - Upload and Manage
+    - name: /targets/topology/del
+      cname: Topology Maps - Delete
 
 - name: Explorer
   cname: Explorer
@@ -131,6 +231,8 @@ ops:
       cname: Built-in Metric - Modify
     - name: /builtin-metrics/del
       cname: Built-in Metric - Delete
+    - name: /builtin-metrics/export
+      cname: Built-in Metric - Export
     - name: /recording-rules
       cname: Recording Rule - View
     - name: /recording-rules/add
@@ -139,6 +241,8 @@ ops:
       cname: Recording Rule - Modify
     - name: /recording-rules/del
       cname: Recording Rule - Delete
+    - name: /recording-rules/export
+      cname: Recording Rule - Export
     - name: /log/explorer
       cname: Logs Explorer
     - name: /log/index-patterns # 前端有个管理索引模式的页面，所以需要一个权限点来控制，后面应该改成侧拉板
@@ -157,8 +261,18 @@ ops:
       cname: Dashboard - Modify
     - name: /dashboards/del
       cname: Dashboard - Delete
+    - name: /dashboards/export
+      cname: Dashboard - Export
     - name: /public-dashboards
       cname: Dashboard - View Public
+    - name: /site-data/query
+      cname: Site Data Sources - Query
+    - name: /metric-views/put
+      cname: Metric Views - Manage
+    - name: /saved-views/put
+      cname: Saved Views - Manage
+    - name: /dashboards/share
+      cname: Dashboard - Share
 
 - name: alerting
   cname: Alerting
@@ -169,8 +283,14 @@ ops:
       cname: Alerting Rule - Add
     - name: /alert-rules/put
       cname: Alerting Rule - Modify
+    - name: /alert-rules/test
+      cname: Alert Rule - Test and preview delivery
     - name: /alert-rules/del
       cname: Alerting Rule - Delete
+    - name: /alert-rules/import
+      cname: Alerting Rule - Import
+    - name: /alert-rules/export
+      cname: Alerting Rule - Export
     - name: /alert-mutes
       cname: Mutting Rule - View
     - name: /alert-mutes/add
@@ -179,6 +299,8 @@ ops:
       cname: Mutting Rule - Modify
     - name: /alert-mutes/del
       cname: Mutting Rule - Delete
+    - name: /alert-mutes/test
+      cname: Mutting Rule - Test
     - name: /alert-subscribes
       cname: Subscribing Rule - View
     - name: /alert-subscribes/add
@@ -187,6 +309,8 @@ ops:
       cname: Subscribing Rule - Modify
     - name: /alert-subscribes/del
       cname: Subscribing Rule - Delete
+    - name: /alert-subscribes/test
+      cname: Subscription Rule - Test
     - name: /job-tpls
       cname: Self-healing-Script - View
     - name: /job-tpls/add
@@ -207,6 +331,16 @@ ops:
       cname: Active Event - Delete
     - name: /alert-his-events
       cname: Historical Event - View
+    - name: /alert-his-events/del
+      cname: Historical Event - Delete
+    - name: /alert-his-events/export
+      cname: Historical Event - Export
+    - name: /event-pipelines/execute
+      cname: Event Pipeline - Execute
+    - name: /event-pipelines-executions
+      cname: Event Pipeline - View executions
+    - name: /alert-aggr-views/put
+      cname: Alert aggregate views - Manage
 
 - name: Notification
   cname: Notification
@@ -227,6 +361,12 @@ ops:
       cname: Media Type - Modify
     - name: /notification-channels/del
       cname: Media Type - Delete
+    - name: /notification-channels/export
+      cname: Notification Channel - Export
+    - name: /notification-channels/test
+      cname: Notification Channel - Test
+    - name: /notification-rules/test
+      cname: Notification Rule - Test
     - name: /notification-templates
       cname: Message Template - View
     - name: /notification-templates/add
@@ -243,24 +383,34 @@ ops:
       cname: Event Pipeline - Modify
     - name: /event-pipelines/del
       cname: Event Pipeline - Delete
-    - name: /help/notification-settings # 用于控制老版本的通知设置菜单是否展示
-      cname: Notification Settings - View
+    - name: /event-pipelines/export
+      cname: Event Pipeline - Export
     - name: /help/notification-tpls # 用于控制老版本的通知模板菜单是否展示
       cname: Notification Templates - View
 
 - name: Integrations
   cname: Integrations
   ops:
-    - name: /datasources # 用于控制能否看到数据源列表页面的菜单。只有 Admin 才能修改、删除数据源
+    - name: /datasources
       cname: Data Source - View
+    - name: /datasources/manage
+      cname: Site Data Sources - Manage
+    - name: /datasources/del
+      cname: Site Data Sources - Delete
+    - name: /datasources/purge
+      cname: Site Data Sources - Delete Time Series
     - name: /components
       cname: Component - View
     - name: /components/add
       cname: Component - Add
     - name: /components/put
       cname: Component - Modify
+    - name: /components/publish
+      cname: Collection templates - Publish
     - name: /components/del
       cname: Component - Delete
+    - name: /components/export
+      cname: Components - Export templates
     - name: /embedded-products
       cname: Embedded Product - View
     - name: /embedded-product/add
@@ -313,12 +463,98 @@ ops:
       cname: Collection - View
     - name: /collection/write
       cname: Collection - Manage
+    - name: /collection/probe
+      cname: Collection - Test connection and run probes
     - name: /collection/delete
       cname: Collection - Delete
+    - name: /collection/site
+      cname: Shared Collectors - Manage
+
+- name: Inventory
+  cname: CMDB and Rack Management
+  ops:
+    - name: /targets/cmdb
+      cname: CMDB - View
+    - name: /targets/cmdb/add
+      cname: CMDB - Add
+    - name: /targets/cmdb/put
+      cname: CMDB - Modify
+    - name: /targets/cmdb/restore
+      cname: CMDB - Restore
+    - name: /targets/cmdb/del
+      cname: CMDB - Delete
+    - name: /targets/cmdb/purge
+      cname: CMDB - Permanently delete
+    - name: /targets/cmdb/import
+      cname: CMDB - Import
+    - name: /targets/cmdb/export
+      cname: CMDB - Export
+    - name: /targets/racks
+      cname: Racks - View
+
+- name: Archives
+  cname: Archives
+  ops:
+    - name: /archives
+      cname: Archive - View
+    - name: /archives/add
+      cname: Archive - Add
+    - name: /archives/put
+      cname: Archive - Modify
+    - name: /archives/del
+      cname: Archive - Delete
+    - name: /archives/export
+      cname: Archive - Export
+    - name: /archives/download
+      cname: Archive - Download
+    - name: /archives/print
+      cname: Archive - Print
+    - name: /archives/upload
+      cname: Archive - Upload attachments
+    - name: /archives/restore
+      cname: Archive - Restore or roll back
+    - name: /archives/finalize
+      cname: Archive - Finalize
+
+- name: Operations
+  cname: Knowledge and AI Operations
+  ops:
+    - name: /ops/knowledge
+      cname: Knowledge - View
+    - name: /ops/knowledge/add
+      cname: Knowledge - Create
+    - name: /ops/knowledge/import
+      cname: Knowledge - Import
+    - name: /ops/knowledge/export
+      cname: Knowledge - Download source
+    - name: /ops/knowledge/retry
+      cname: Knowledge - Retry processing
+    - name: /ops/knowledge/put
+      cname: Knowledge - Modify
+    - name: /ops/knowledge/publish
+      cname: Knowledge - Publish
+    - name: /ops/knowledge/withdraw
+      cname: Knowledge - Withdraw
+    - name: /ops/cases
+      cname: Cases and Environment - View
+    - name: /ops/cases/add
+      cname: Cases - Create
+    - name: /ops/cases/put
+      cname: Cases and Environment - Modify
+    - name: /ops/cases/execute
+      cname: Operations - Execute
+    - name: /ops/cases/approve
+      cname: Cases - Review proposed actions
+    - name: /ops/cases/policy
+      cname: Cases - Manage automatic investigation
+    - name: /nightingale-ai
+      cname: AI Assistant - Use
 
 - name: System Settings
   cname: System Settings
   ops:
+    - name: /help/notification-settings # Legacy local SMTP, webhook and script configuration
+      cname: Notification Settings - View
     - name: /system/site-settings # 仅用于控制能否展示菜单，只有 Admin 才能修改、删除
       cname: View Site Settings
     - name: /system/variable-settings

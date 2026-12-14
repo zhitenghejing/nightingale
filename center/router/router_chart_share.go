@@ -1,11 +1,12 @@
 package router
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/models"
-	"github.com/ccfos/nightingale/v6/pkg/strx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
+	"github.com/ccfos/nightingale/v6/pkg/strx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -13,6 +14,13 @@ import (
 func (rt *Router) chartShareGets(c *gin.Context) {
 	ids := ginx.QueryStr(c, "ids", "")
 	lst, err := models.ChartShareGetsByIds(rt.Ctx, strx.IdsInt64ForAPI(ids, ","))
+	if managedWeb(c) {
+		for _, chart := range lst {
+			if !CheckDsPerm(c, chart.DatasourceId, "", chart.Configs) {
+				ginx.Bomb(http.StatusForbidden, "forbidden")
+			}
+		}
+	}
 	ginx.NewRender(c).Data(lst, err)
 }
 
@@ -27,6 +35,13 @@ func (rt *Router) chartShareAdd(c *gin.Context) {
 	var forms []chartShareForm
 	ginx.BindJSON(c, &forms)
 
+	if managedWeb(c) {
+		for _, chart := range forms {
+			if !CheckDsPerm(c, chart.DatasourceId, "", chart.Configs) {
+				ginx.Bomb(http.StatusForbidden, "forbidden")
+			}
+		}
+	}
 	ids := []int64{}
 	now := time.Now().Unix()
 

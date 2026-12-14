@@ -1,6 +1,10 @@
 const pt_BR = {
   "delete_confirm": "Deseja realmente excluir?",
   "user": {
+    "person_type": "Tipo de usuário",
+    "engineer": "Engenheiro ZT",
+    "employee": "Funcionário",
+    "local_admin": "Administrador local",
     "title": "Gerenciamento de usuários",
     "search_placeholder": "Nome de usuário, e-mail ou telefone",
     "create": "Criar usuário",

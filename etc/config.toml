@@ -66,7 +66,8 @@ RedisKeyPrefix = "/jwt/"
 Enable = false
 # username key in http proxy header
 HeaderUserNameKey = "X-User-Name"
-DefaultRoles = ["Standard"]
+# Choose existing site roles explicitly for new proxy users.
+DefaultRoles = []
 
 [HTTP.TokenAuth]
 Enable = true
@@ -170,10 +171,13 @@ I18NHeaderKey = "X-Language"
 # <= 0 means keep forever (default)
 # CleanAlertHisEventDay = 365
 
-# Optional GVA-managed site surface. Use a private overlay address for Bind.
-# Certificate and signing files are provisioned independently by the operator.
+# Managed login is the default. Until enrollment, local recovery remains available.
+# Supply this site's own certificates, signing keys and private listener address.
 [Center.SiteAccess]
-Enable = false
+Enable = true
+LANBrandedLogin = true
+# Username-based OIDC requires Enable = false AND an explicit opt-in here.
+AllowStandaloneOIDC = false
 # SiteID = ""
 # TenantID = ""
 # SiteName = ""
@@ -192,10 +196,11 @@ Enable = false
 # Issuer = ""
 # ClientID = ""
 # OIDCSecretFile = ""
+# Optional server-side Keycloak origin. Keep Issuer and browser redirects on HTTPS.
+# OIDCBackchannelURL = ""
 # AlertPush = false
 # AllowLANReadonlyGrace = false
-# Enable only after installing the Nightingale login theme on this LAN OIDC client.
-# LANBrandedLogin = false
+# Install the nightingale-ops theme on the separate LAN OIDC client.
 # Optional fixed local browser origin for the Keycloak administrator recovery link.
 # LANAdminOrigin = "http://192.168.1.10:30301"
 # LANEmergencyUsers = ["emergency-admin"]

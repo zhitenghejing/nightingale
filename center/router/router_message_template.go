@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/slice"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
 	"github.com/ccfos/nightingale/v6/pkg/tplx"
-	"github.com/ccfos/nightingale/v6/pkg/ginx"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -235,6 +235,9 @@ func (rt *Router) eventsMessage(c *gin.Context) {
 
 		events = make([]*models.AlertCurEvent, len(hisEvents))
 		for i, he := range hisEvents {
+			if managedWeb(c) {
+				rt.bgroCheck(c, he.GroupId)
+			}
 			events[i] = he.ToCur()
 			events[i].SetTagsMap()
 		}

@@ -22,16 +22,14 @@ export default function index() {
   const { t } = useTranslation('datasourceManage');
   const history = useHistory();
   const location = useLocation<{ openAddModal?: boolean } | undefined>();
-  const { profile } = useContext(CommonStateContext);
-  // 数据源的新增/导入/管理均为 admin 操作(后端 upsert/import 走 rt.admin())，非 admin 隐藏入口。
-  const isAdmin = !!profile.roles?.includes('Admin');
+  const { profile, perms } = useContext(CommonStateContext);
+  const canManage = !!profile.roles?.includes('Admin') || !!perms?.includes('/datasources/manage');
   const [pluginList, setPluginList] = useState<any[]>();
   const [detailVisible, setDetailVisible] = useState(false);
   const [detailData, setDetailData] = useState();
   const [searchVal, setSearchVal] = useState<string>('');
   const debouncedSearchValue = useDebounce(searchVal, { wait: 500 });
-  // 新增入口本身是 admin 专属，带回来的意图也只对 admin 生效
-  const [chooseDataSourceTypeModalVisible, setChooseDataSourceTypeModalVisible] = useState(isAdmin && !!location.state?.openAddModal);
+  const [chooseDataSourceTypeModalVisible, setChooseDataSourceTypeModalVisible] = useState(canManage && !!location.state?.openAddModal);
   const [grafanaImportVisible, setGrafanaImportVisible] = useState(false);
   const [listRefreshKey, setListRefreshKey] = useState(0);
 
@@ -85,7 +83,7 @@ export default function index() {
               }}
             />
             <Space>
-              {isAdmin && (
+              {canManage && (
                 <Button
                   type='primary'
                   onClick={() => {
@@ -95,7 +93,7 @@ export default function index() {
                   {t('common:btn.add')}
                 </Button>
               )}
-              {isAdmin && <Button onClick={() => setGrafanaImportVisible(true)}>{t('import_grafana.entry')}</Button>}
+              {canManage && <Button onClick={() => setGrafanaImportVisible(true)}>{t('import_grafana.entry')}</Button>}
             </Space>
           </div>
           {pluginList && (
@@ -107,8 +105,8 @@ export default function index() {
                 setDetailVisible(true);
                 setDetailData(record);
               }}
-              onAdd={isAdmin ? () => setChooseDataSourceTypeModalVisible(true) : undefined}
-              onImportGrafana={isAdmin ? () => setGrafanaImportVisible(true) : undefined}
+              onAdd={canManage ? () => setChooseDataSourceTypeModalVisible(true) : undefined}
+              onImportGrafana={canManage ? () => setGrafanaImportVisible(true) : undefined}
             />
           )}
           {detailVisible && (

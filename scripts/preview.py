@@ -371,17 +371,15 @@ def site_access_preview(binding):
         "OIDCSecretFile", "Bind", "ServerCertFile", "ServerKeyFile", "IngressCAFile",
     }
     gateway_keys = {"siteGatewayAddress", "siteGatewayCAFile", "oidcHTTPSProxy"}
-    branded_login = site.get("LANBrandedLogin", False) if isinstance(site, dict) else False
+    branded_login = site.get("LANBrandedLogin", True) if isinstance(site, dict) else False
     if type(branded_login) is not bool:
         raise ValueError("LANBrandedLogin must be a boolean")
     if isinstance(site, dict) and "LANBrandedLogin" in site:
         site = {key: value for key, value in site.items() if key != "LANBrandedLogin"}
-    if isinstance(site, dict) and "LANAdminOrigin" in site:
-        site_keys.add("LANAdminOrigin")
-    if isinstance(site, dict) and "GVALocalMobileIssuer" in site:
-        site_keys.add("GVALocalMobileIssuer")
-    if isinstance(site, dict) and "CustomerMobileRole" in site:
-        site_keys.update({"CustomerMobileRole", "CustomerMobileTeam"})
+    if isinstance(site, dict):
+        site_keys.update({"LANAdminOrigin", "OIDCBackchannelURL", "GVALocalMobileIssuer"}.intersection(site))
+        if "CustomerMobileRole" in site:
+            site_keys.update({"CustomerMobileRole", "CustomerMobileTeam"})
     for settings, keys in ((site, site_keys), (gateway, gateway_keys)):
         if (not isinstance(settings, dict) or set(settings) != keys
                 or not all(isinstance(value, str) and value and "\x00" not in value for value in settings.values())):
@@ -413,6 +411,10 @@ def site_access_preview(binding):
 
     network_address(site["Bind"])
     network_address(site["ControlOrigin"], "https", loopback=True)
+    if "OIDCBackchannelURL" in site:
+        backend = network_address(site["OIDCBackchannelURL"], "http", loopback=True)
+        if site["OIDCBackchannelURL"] != f"http://{backend.hostname}:{backend.port}":
+            raise ValueError("OIDCBackchannelURL must be a loopback HTTP origin")
     network_address(gateway["siteGatewayAddress"], loopback=True)
     network_address(gateway["oidcHTTPSProxy"], "http", loopback=True)
     browser = urlsplit(site["RemoteOrigin"])
@@ -432,8 +434,7 @@ def site_access_preview(binding):
         if (not file.is_absolute() or not file.is_file()
                 or (name in private_keys and (file.stat().st_uid != os.getuid() or file.stat().st_mode & 0o077))):
             raise ValueError("managed preview requires existing TLS and identity files")
-    if branded_login:
-        site["LANBrandedLogin"] = True
+    site["LANBrandedLogin"] = branded_login
     return site, {**gateway, "siteGatewayHost": browser.hostname}
 
 
@@ -445,7 +446,7 @@ def app_config(binding, backend_port, site_settings=None):
     site_config = ""
     if site_settings:
         site_config = ("EventHistoryGroupView = true\n[Center.SiteAccess]\n"
-                       "Enable = true\nAllowLANReadonlyGrace = true\n"
+                       "Enable = true\nAllowStandaloneOIDC = false\nAllowLANReadonlyGrace = true\n"
                        + "".join(f"{key} = {json.dumps(value)}\n" for key, value in site_settings.items()))
     collector_file = directory / "collector.json"
     collector = json.loads(collector_file.read_text()) if collector_file.exists() else None

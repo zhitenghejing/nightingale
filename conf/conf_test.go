@@ -9,6 +9,63 @@ import (
 	"github.com/ccfos/nightingale/v6/tsdb/tconf"
 )
 
+func TestCenterManagedLoginDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, site       string
+		enabled, branded bool
+	}{
+		{"no section", "", true, true},
+		{"credentials only", "[Center.SiteAccess]\nSiteID = 'customer'", true, true},
+		{"no branding", "[Center.SiteAccess]\nLANBrandedLogin = false", true, false},
+		{"explicit opt out", "[Center.SiteAccess]\nEnable = false\nLANBrandedLogin = false", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[Alert.Heartbeat]\nIP = '127.0.0.1'\n"+tc.site), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := c.Center.SiteAccess
+			if site.Enable != tc.enabled || site.LANBrandedLogin != tc.branded || site.AllowStandaloneOIDC {
+				t.Fatalf("managed = %v, branded = %v, standalone = %v", site.Enable, site.LANBrandedLogin, site.AllowStandaloneOIDC)
+			}
+		})
+	}
+}
+
+func TestShippedCenterLoginPolicy(t *testing.T) {
+	files, err := filepath.Glob("../docker/compose*/*/config.toml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find bundled configs: %v", err)
+	}
+	for _, file := range append(files, "../etc/config.toml") {
+		t.Run(file, func(t *testing.T) {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := cfg.Center.SiteAccess
+			if roles := cfg.HTTP.ProxyAuth.DefaultRoles; len(roles) != 0 {
+				t.Errorf("proxy auth should require an explicit role selection, got %v", roles)
+			}
+			if !site.Enable || !site.LANBrandedLogin || site.AllowStandaloneOIDC || site.SiteID != "" {
+				t.Fatal("expected unprovisioned managed site with standalone login off")
+			}
+		})
+	}
+}
+
 func TestCenterCollectionDefaults(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct {

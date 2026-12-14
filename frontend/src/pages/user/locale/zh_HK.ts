@@ -1,6 +1,10 @@
 const zh_HK = {
   delete_confirm: '確定要刪除麼？',
   user: {
+    person_type: '人員類型',
+    engineer: 'ZT工程師',
+    employee: '員工',
+    local_admin: '本地管理員',
     title: '使用者管理',
     search_placeholder: '使用者名稱、郵箱或手機',
     create: '創建使用者',

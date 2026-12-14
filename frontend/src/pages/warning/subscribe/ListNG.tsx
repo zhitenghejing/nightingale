@@ -24,7 +24,7 @@ import TableColumnSelect, { getDefaultColumnsConfigs, setDefaultColumnsConfigs, 
 import usePagination from '@/components/usePagination';
 import { NS as notificationRulesNS, PERM as notificationRulesPerm } from '@/pages/notificationRules/constants';
 import { getItems as getNotificationRules, RuleItem as NotificationRuleItem } from '@/pages/notificationRules/services';
-import { useIsAuthorized } from '@/components/AuthorizationWrapper';
+import { useCanOperate, useIsAuthorized } from '@/components/AuthorizationWrapper';
 
 import { defaultColumnsConfigs, LOCAL_STORAGE_KEY, DOC_URL } from './constants';
 import { getPageFromSearch, setPageInSearch, removePageFromSearch } from '@/utils/urlPage';
@@ -60,6 +60,7 @@ interface Props {
 }
 
 const Subscribe = (props: Props) => {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation('alertSubscribes');
   const history = useHistory();
   const location = useLocation();
@@ -102,16 +103,20 @@ const Subscribe = (props: Props) => {
           const groupName = _.find(busiGroups, { id: record.group_id })?.name;
           return (
             <div className='flex flex-col gap-0.5'>
-              <Link
-                to={{
-                  pathname: `/alert-subscribes/edit/${record.id}`,
-                  search: `?page=${current}`,
-                  state: record,
-                }}
-                target={linkTarget}
-              >
-                {data}
-              </Link>
+              {can('/alert-subscribes/put') ? (
+                <Link
+                  to={{
+                    pathname: `/alert-subscribes/edit/${record.id}`,
+                    search: `?page=${current}`,
+                    state: record,
+                  }}
+                  target={linkTarget}
+                >
+                  {data}
+                </Link>
+              ) : (
+                data
+              )}
               {!hideBusinessGroupColumn && groupName && <span className='text-soft text-xs'>{groupName}</span>}
             </div>
           );
@@ -287,6 +292,7 @@ const Subscribe = (props: Props) => {
             width: 80,
             render: (disabled, record: any) => (
               <Switch
+                disabled={!can('/alert-subscribes/put')}
                 checked={disabled === strategyStatus.Enable}
                 size='small'
                 onChange={() => {
@@ -458,11 +464,12 @@ const Subscribe = (props: Props) => {
                     }
                     actions={
                       <>
-                        {canCreate && (
-                          <Button type='primary' onClick={() => history.push('/alert-subscribes/add')}>
-                            {t('common:btn.add')}
-                          </Button>
-                        )}
+                        {canCreate &&
+                          (can('/alert-subscribes/add') ? (
+                            <Button type='primary' onClick={() => history.push('/alert-subscribes/add')}>
+                              {t('common:btn.add')}
+                            </Button>
+                          ) : null)}
                         <a
                           onClick={() => {
                             DocumentDrawer({
@@ -495,18 +502,21 @@ const Subscribe = (props: Props) => {
             : (record: subscribeItem) => ({
                 inline: [
                   {
+                    visible: can('/alert-subscribes/put'),
                     key: 'edit',
                     icon: 'edit',
                     text: t('common:btn.edit'),
                     onClick: () => history.push({ pathname: `/alert-subscribes/edit/${record.id}`, search: `?page=${current}` }),
                   },
                   {
+                    visible: can('/alert-subscribes/add'),
                     key: 'clone',
                     icon: 'copy',
                     text: t('common:btn.clone'),
                     onClick: () => history.push({ pathname: `/alert-subscribes/edit/${record.id}`, search: `mode=clone&page=${current}` }),
                   },
                   {
+                    visible: can('/alert-subscribes/del'),
                     key: 'delete',
                     icon: 'delete',
                     text: t('common:btn.delete'),

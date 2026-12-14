@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/collection"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -25,6 +26,20 @@ import (
 func (rt *Router) collectionScope(c *gin.Context) (collection.Scope, error) {
 	me := c.MustGet("user").(*models.User)
 	scope := collection.Scope{ActorID: me.Id, Admin: me.IsAdmin()}
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		scope.Admin = false
+		scope.ReadGroups = identity.Groups
+		scope.WriteGroups = identity.WriteGroups
+		// Delegate only the operation the auth middleware has checked on this
+		// request. Neither flag grants unrestricted access to device groups.
+		switch c.GetString(checkedOperation) {
+		case "/components/add", "/components/put", "/components/del", "/components/publish":
+			scope.CatalogWrite = true
+		case "/collection/site":
+			scope.CollectorAdmin = true
+		}
+		return scope, nil
+	}
 	if scope.Admin {
 		return scope, nil
 	}
@@ -137,12 +152,13 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 	read := rt.perm("/collection/read")
 	write := rt.perm("/collection/write")
 	remove := rt.perm("/collection/delete")
+	site := rt.perm("/collection/site")
 	group.GET("/collectors", read, rt.collectionCollectors)
 	group.GET("/collector-options", read, rt.collectionCollectorOptions)
-	group.POST("/collectors", write, rt.collectionCollectorCreate)
-	group.PUT("/collectors/:id", write, rt.collectionCollectorUpdate)
-	group.POST("/collectors/:id/rotate", write, rt.collectionCollectorRotate)
-	group.DELETE("/collectors/:id", remove, rt.collectionCollectorDelete)
+	group.POST("/collectors", site, rt.collectionCollectorCreate)
+	group.PUT("/collectors/:id", site, rt.collectionCollectorUpdate)
+	group.POST("/collectors/:id/rotate", site, rt.collectionCollectorRotate)
+	group.DELETE("/collectors/:id", site, rt.collectionCollectorDelete)
 	group.GET("/profiles", read, func(c *gin.Context) {
 		out, err := rt.Collection.Profiles()
 		collectionReply(c, out, err)
@@ -151,7 +167,7 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 		out, err := rt.Collection.Templates()
 		collectionReply(c, out, err)
 	})
-	group.POST("/templates", write, func(c *gin.Context) {
+	group.POST("/templates", rt.perm("/components/add"), func(c *gin.Context) {
 		var f collection.TemplateInput
 		if err := collectionBody(c, &f); err != nil {
 			collectionReply(c, nil, err)
@@ -187,8 +203,8 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 	group.POST("/devices/:id/enable", write, rt.collectionDeviceState)
 	group.POST("/devices/:id/disable", write, rt.collectionDeviceState)
 	group.DELETE("/devices/:id", remove, rt.collectionDeviceState)
-	group.POST("/probes", write, rt.collectionProbeCreate)
-	group.POST("/probes/ssh-host-key", write, func(c *gin.Context) {
+	group.POST("/probes", rt.perm("/collection/probe"), rt.collectionProbeCreate)
+	group.POST("/probes/ssh-host-key", rt.perm("/collection/probe"), func(c *gin.Context) {
 		var f collection.SSHHostKeyProbeInput
 		if err := collectionBody(c, &f); err != nil {
 			collectionReply(c, nil, err)
@@ -203,10 +219,10 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 		collectionReply(c, out, err)
 	})
 	group.GET("/probes/:id", read, rt.collectionProbe)
-	group.DELETE("/probes/:id", write, rt.collectionProbeCancel)
+	group.DELETE("/probes/:id", rt.perm("/collection/probe"), rt.collectionProbeCancel)
 	group.GET("/publications", read, rt.collectionPublications)
 	group.GET("/audits", read, rt.collectionAudits)
-	group.POST("/publications/:id/rollback", write, rt.collectionRollback)
+	group.POST("/publications/:id/rollback", site, rt.collectionRollback)
 }
 func (rt *Router) collectionConfigs(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")

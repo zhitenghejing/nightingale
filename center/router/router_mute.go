@@ -8,6 +8,7 @@ import (
 	"github.com/ccfos/nightingale/v6/alert/common"
 	"github.com/ccfos/nightingale/v6/alert/mute"
 	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
 
@@ -31,7 +32,13 @@ func (rt *Router) alertMuteGetsByBG(c *gin.Context) {
 
 func (rt *Router) alertMuteGetsByGids(c *gin.Context) {
 	gids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "gids", ""), ",")
-	if len(gids) > 0 {
+	if managedWeb(c) {
+		gids = rt.managedWebGroups(c, "/alert-mutes", gids)
+		if len(gids) == 0 {
+			ginx.NewRender(c).Data([]int{}, nil)
+			return
+		}
+	} else if len(gids) > 0 {
 		for _, gid := range gids {
 			rt.bgroCheck(c, gid)
 		}
@@ -108,6 +115,8 @@ func (rt *Router) alertMuteTryRun(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "event not found")
 	}
 
+	rt.bgroCheckAllowMissing(c, hisEvent.GroupId)
+	rt.requireOperation(c.MustGet("user").(*models.User), "/alert-his-events")
 	curEvent := *hisEvent.ToCur()
 	curEvent.SetTagsMap()
 
@@ -172,14 +181,18 @@ func (rt *Router) alertMuteDel(c *gin.Context) {
 	var f idsForm
 	ginx.BindJSON(c, &f)
 	f.Verify()
-
-	ginx.NewRender(c).Message(models.AlertMuteDel(rt.Ctx, f.Ids))
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.AlertMute{}, f.Ids, func(ctx *nctx.Context) error {
+		return models.AlertMuteDel(ctx, f.Ids)
+	}))
 }
 
 // alertMuteGet returns the alert mute by ID
 func (rt *Router) alertMuteGet(c *gin.Context) {
 	amid := ginx.UrlParamInt64(c, "amid")
 	am, err := models.AlertMuteGetById(rt.Ctx, amid)
+	if am == nil || am.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
 	am.DB2FE()
 	ginx.NewRender(c).Data(am, err)
 }
@@ -197,6 +210,9 @@ func (rt *Router) alertMutePutByFE(c *gin.Context) {
 		return
 	}
 
+	if am.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
 	rt.bgrwCheck(c, am.GroupId)
 
 	f.UpdateBy = c.MustGet("username").(string)
@@ -248,6 +264,7 @@ func (rt *Router) alertMuteBatchDelete(c *gin.Context) {
 func (rt *Router) alertMutePutFields(c *gin.Context) {
 	var f alertMuteFieldForm
 	ginx.BindJSON(c, &f)
+	checkManagedFields(c, f.Fields, "disabled", "note", "prod", "severities", "datasource_ids", "cause", "tags")
 
 	if len(f.Fields) == 0 {
 		ginx.Bomb(http.StatusBadRequest, "fields empty")
@@ -256,17 +273,19 @@ func (rt *Router) alertMutePutFields(c *gin.Context) {
 	f.Fields["update_by"] = c.MustGet("username").(string)
 	f.Fields["update_at"] = time.Now().Unix()
 
-	for i := 0; i < len(f.Ids); i++ {
-		am, err := models.AlertMuteGetById(rt.Ctx, f.Ids[i])
-		ginx.Dangerous(err)
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.AlertMute{}, f.Ids, func(ctx *nctx.Context) error {
+		for i := 0; i < len(f.Ids); i++ {
+			am, err := models.AlertMuteGetById(ctx, f.Ids[i])
+			ginx.Dangerous(err)
 
-		if am == nil {
-			continue
+			if am == nil {
+				continue
+			}
+
+			am.FE2DB()
+			ginx.Dangerous(am.UpdateFieldsMap(ctx, f.Fields))
 		}
 
-		am.FE2DB()
-		ginx.Dangerous(am.UpdateFieldsMap(rt.Ctx, f.Fields))
-	}
-
-	ginx.NewRender(c).Message(nil)
+		return nil
+	}))
 }

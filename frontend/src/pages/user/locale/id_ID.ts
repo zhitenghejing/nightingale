@@ -1,6 +1,10 @@
 const id_ID = {
   "delete_confirm": "Yakin ingin menghapus?",
   "user": {
+    "person_type": "Jenis pengguna",
+    "engineer": "Teknisi ZT",
+    "employee": "Karyawan",
+    "local_admin": "Administrator lokal",
     "title": "Manajemen pengguna",
     "search_placeholder": "Nama pengguna, email, atau nomor telepon",
     "create": "Buat pengguna",

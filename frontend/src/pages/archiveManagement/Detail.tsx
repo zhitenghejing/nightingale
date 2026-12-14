@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, Dropdown, Empty, Form, Grid, Input, Menu, Modal, Select, Space, Spin, Tag, Tooltip, Upload, message } from 'antd';
 import {
@@ -23,6 +24,7 @@ import MetadataForm, { categoryFields, getFieldLabel } from './MetadataForm';
 import HistoryPanel from './HistoryPanel';
 import { LibraryStatus, libraryAPI, LibraryDocument } from '../opsKnowledge/LibraryDocuments';
 export default function Detail() {
+  const can = useCanOperate();
   const { id } = useParams<{ id: string }>();
   const history = useHistory();
   const [a, setA] = useState<Archive>();
@@ -232,22 +234,26 @@ export default function Detail() {
                     <Menu.Item key='logs' onClick={() => setPanel({ kind: 'logs' })}>
                       操作日志
                     </Menu.Item>
-                    <Menu.Item key='print' icon={<PrinterOutlined />} disabled={busy} onClick={printInformation}>
-                      打印档案信息
-                    </Menu.Item>
-                    <Menu.Item
-                      key='export'
-                      icon={<DownloadOutlined />}
-                      disabled={busy}
-                      onClick={() => {
-                        setDownloadSelection(a);
-                        setDownloadIDs([]);
-                        setDownloadFormats(Object.fromEntries((a.documents || []).map((d) => [d.id, d.kind === 'online' ? 'pdf' : 'original'])));
-                        setDownloadError('');
-                      }}
-                    >
-                      下载文档
-                    </Menu.Item>
+                    {can('/archives/print') && can('/archives/export') && (
+                      <Menu.Item key='print' icon={<PrinterOutlined />} disabled={busy} onClick={printInformation}>
+                        打印档案信息
+                      </Menu.Item>
+                    )}
+                    {can('/archives/download') && (
+                      <Menu.Item
+                        key='export'
+                        icon={<DownloadOutlined />}
+                        disabled={busy}
+                        onClick={() => {
+                          setDownloadSelection(a);
+                          setDownloadIDs([]);
+                          setDownloadFormats(Object.fromEntries((a.documents || []).map((d) => [d.id, d.kind === 'online' ? 'pdf' : 'original'])));
+                          setDownloadError('');
+                        }}
+                      >
+                        下载文档
+                      </Menu.Item>
+                    )}
                   </Menu>
                 }
               >
@@ -256,15 +262,19 @@ export default function Detail() {
                 </Button>
               </Dropdown>
               {a.deleted ? (
-                <Button type='primary' onClick={() => perform(() => api(`/${a.id}/restore`, 'POST', { revision: a.revision }), '已恢复')}>
-                  恢复档案
-                </Button>
+                can('/archives/restore') && (
+                  <Button type='primary' onClick={() => perform(() => api(`/${a.id}/restore`, 'POST', { revision: a.revision }), '已恢复')}>
+                    恢复档案
+                  </Button>
+                )
               ) : (
                 <>
-                  <Button icon={<EditOutlined />} onClick={() => setEditing(a)}>
-                    编辑信息
-                  </Button>
-                  {a.state === 'draft' && (
+                  {can('/archives/put') && (
+                    <Button icon={<EditOutlined />} onClick={() => setEditing(a)}>
+                      编辑信息
+                    </Button>
+                  )}
+                  {can('/archives/finalize') && a.state === 'draft' && (
                     <Button type='primary' loading={busy} onClick={() => perform(() => api(`/${a.id}/archive`, 'POST', { revision: a.revision }), '已归档')}>
                       归档
                     </Button>
@@ -336,37 +346,41 @@ export default function Detail() {
                   : '至少提供一份有内容的文档或上传资料'}
               </div>
             </div>
-            {!a.deleted && (
+            {!a.deleted && (can('/archives/upload') || can('/archives/add')) && (
               <Space className='archive-upload-actions' size={8}>
                 <Select value={purpose} onChange={setPurpose} options={purposes[a.category]} style={{ width: 128 }} />
-                <Upload
-                  accept='.xlsx,.docx,.pdf,.png,.jpg,.jpeg'
-                  multiple
-                  showUploadList={false}
-                  beforeUpload={(file) => {
-                    if (file.size > 50 * 1048576) {
-                      message.error('单份文件不能超过 50 MB');
+                {can('/archives/upload') && (
+                  <Upload
+                    accept='.xlsx,.docx,.pdf,.png,.jpg,.jpeg'
+                    multiple
+                    showUploadList={false}
+                    beforeUpload={(file) => {
+                      if (file.size > 50 * 1048576) {
+                        message.error('单份文件不能超过 50 MB');
+                        return false;
+                      }
+                      perform(() => upload(a.id, file, purpose), '上传成功');
                       return false;
-                    }
-                    perform(() => upload(a.id, file, purpose), '上传成功');
-                    return false;
-                  }}
-                >
-                  <Button icon={<UploadOutlined />} loading={busy}>
-                    上传文件
+                    }}
+                  >
+                    <Button icon={<UploadOutlined />} loading={busy}>
+                      上传文件
+                    </Button>
+                  </Upload>
+                )}
+                {can('/archives/add') && (
+                  <Button
+                    type='primary'
+                    icon={<FileAddOutlined />}
+                    onClick={() => {
+                      form.resetFields();
+                      form.setFieldsValue({ purpose: purpose === 'attendance' ? 'training_material' : purpose });
+                      setNewDoc(true);
+                    }}
+                  >
+                    在线新建文档
                   </Button>
-                </Upload>
-                <Button
-                  type='primary'
-                  icon={<FileAddOutlined />}
-                  onClick={() => {
-                    form.resetFields();
-                    form.setFieldsValue({ purpose: purpose === 'attendance' ? 'training_material' : purpose });
-                    setNewDoc(true);
-                  }}
-                >
-                  在线新建文档
-                </Button>
+                )}
               </Space>
             )}
           </div>
@@ -387,14 +401,14 @@ export default function Detail() {
                     key: 'edit',
                     text: d.kind === 'docx' ? '转在线编辑' : d.kind === 'pdf' ? '批注' : d.kind === 'image' ? '查看' : '编辑',
                     icon: d.kind === 'image' ? 'open' : 'edit',
-                    visible: !a.deleted && d.kind !== 'xlsx',
+                    visible: can('/archives/put') && !a.deleted && d.kind !== 'xlsx',
                     onClick: () => openDoc(d, true),
                   },
                 ],
                 menu: [
                   {
                     key: 'replace',
-                    visible: !a.deleted && d.kind !== 'online',
+                    visible: can('/archives/put') && can('/archives/upload') && !a.deleted && d.kind !== 'online',
                     node: (
                       <Upload
                         accept='.xlsx,.docx,.pdf,.png,.jpg,.jpeg'
@@ -410,10 +424,10 @@ export default function Detail() {
                       </Upload>
                     ),
                   },
-                  { key: 'download', text: '下载原件', icon: 'offline', visible: !!d.file, onClick: () => download(d) },
+                  { key: 'download', text: '下载原件', icon: 'offline', visible: can('/archives/download') && !!d.file, onClick: () => download(d) },
                   { key: 'history', text: '历史', icon: 'refresh', onClick: () => setPanel({ kind: 'versions', documentID: d.id }) },
-                  { key: 'settings', text: '设置', icon: 'settings', visible: !a.deleted, onClick: () => editDocument(d) },
-                  { key: 'remove', text: '移除', icon: 'delete', visible: !a.deleted, danger: true, onClick: () => removeDoc(d) },
+                  { key: 'settings', text: '设置', icon: 'settings', visible: can('/archives/put') && !a.deleted, onClick: () => editDocument(d) },
+                  { key: 'remove', text: '移除', icon: 'delete', visible: can('/archives/del') && !a.deleted, danger: true, onClick: () => removeDoc(d) },
                 ],
               })}
               locale={{ emptyText: <Empty description='暂无文档，请上传资料或在线新建' image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
@@ -440,7 +454,7 @@ export default function Detail() {
                   render: (_, d) =>
                     a.primary_document_id === d.id ? (
                       <Tag color='blue'>主文档</Tag>
-                    ) : !a.deleted ? (
+                    ) : !a.deleted && can('/archives/put') ? (
                       <Button
                         type='link'
                         size='small'
@@ -484,7 +498,7 @@ export default function Detail() {
             autoSortColumns={false}
             pagination={false}
             dataSource={downloadSelection?.documents || []}
-            rowSelection={{ selectedRowKeys: downloadIDs, onChange: setDownloadIDs, getCheckboxProps: () => ({ disabled: downloading }) }}
+            rowSelection={{ selectedRowKeys: downloadIDs, onChange: setDownloadIDs, getCheckboxProps: (d) => ({ disabled: downloading || (d.kind === 'online' && !can('/archives/export')) }) }}
             columns={[
               { title: '文档名称', dataIndex: 'title' },
               { title: '格式', dataIndex: 'kind', render: (v) => (v === 'online' ? '在线文档' : v === 'image' ? '图片' : v.toUpperCase()) },
@@ -495,7 +509,7 @@ export default function Detail() {
                   <Select<DownloadFormat>
                     aria-label={`下载格式：${d.title}`}
                     value={downloadFormats[d.id]}
-                    disabled={downloading || !['online', 'pdf'].includes(d.kind)}
+                    disabled={downloading || !can('/archives/export') || !['online', 'pdf'].includes(d.kind)}
                     style={{ width: '100%' }}
                     onChange={(format) => setDownloadFormats((v) => ({ ...v, [d.id]: format }))}
                     options={

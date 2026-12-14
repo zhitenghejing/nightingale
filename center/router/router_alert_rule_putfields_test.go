@@ -60,6 +60,7 @@ func callPutFields(t *testing.T, rt *Router, form alertRuleFieldForm) {
 	}
 	c.Request = httptest.NewRequest("PUT", "/", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{{Key: "id", Value: "1"}}
 	c.Set("username", "editor")
 
 	defer func() {

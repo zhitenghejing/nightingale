@@ -85,7 +85,19 @@ func judgeBoardToken(st *models.SourceToken, boardId int64) boardTokenVerdict {
 	return boardTokenAllow
 }
 
+// Resolve local employee sessions before inspecting the board, event or
+// notification. Ordinary deployments keep their public-link policy.
+func (rt *Router) sharedView(view gin.HandlerFunc) []gin.HandlerFunc {
+	if rt.Center.SiteAccess.Enable {
+		return []gin.HandlerFunc{rt.auth(), rt.user(), view}
+	}
+	return []gin.HandlerFunc{view}
+}
+
 func (rt *Router) boardTokenDetect() gin.HandlerFunc {
+	if rt.Center.SiteAccess.Enable {
+		return func(c *gin.Context) { c.Next() }
+	}
 	return BoardTokenDetect(rt.Ctx)
 }
 

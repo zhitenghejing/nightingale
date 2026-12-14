@@ -3,8 +3,10 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
@@ -62,6 +64,15 @@ func (rt *Router) boardGet(c *gin.Context) {
 
 	if board == nil {
 		ginx.Bomb(http.StatusNotFound, "No such dashboard")
+	}
+
+	if managedWeb(c) {
+		rt.auth()(c)
+		rt.user()(c)
+		rt.perm("/dashboards")(c)
+		rt.bgroCheck(c, board.GroupId)
+		ginx.NewRender(c).Data(board, nil)
+		return
 	}
 
 	// 限时分享令牌：绑定本板的有效令牌直接匿名返回（含 Configs）。
@@ -130,6 +141,13 @@ func (rt *Router) boardGetsByBids(c *gin.Context) {
 	bids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "bids", ""), ",")
 	boards, err := models.BoardGetsByBids(rt.Ctx, bids)
 	ginx.Dangerous(err)
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
+		rt.perm("/dashboards")(c)
+		boards = slices.DeleteFunc(boards, func(board map[string]interface{}) bool {
+			id, valid := board["busi_group_id"].(int64)
+			return !valid || !slices.Contains(identity.Groups, id)
+		})
+	}
 	ginx.NewRender(c).Data(boards, err)
 }
 
@@ -139,6 +157,13 @@ func (rt *Router) boardPureGet(c *gin.Context) {
 
 	if board == nil {
 		ginx.Bomb(http.StatusNotFound, "No such dashboard")
+	}
+
+	if managedWeb(c) {
+		rt.auth()(c)
+		rt.user()(c)
+		rt.perm("/dashboards")(c)
+		rt.bgroCheck(c, board.GroupId)
 	}
 
 	// 清除创建者和更新者信息
@@ -261,6 +286,12 @@ func (rt *Router) boardPutPublic(c *gin.Context) {
 		rt.bgrwCheck(c, bo.GroupId)
 	}
 
+	if rt.Center.SiteAccess.Enable && f.Public == 1 && f.PublicCate == models.PublicAnonymous {
+		ginx.Bomb(http.StatusForbidden, "anonymous sharing is disabled on managed sites")
+	}
+	if f.Public == 1 && f.PublicCate == models.PublicBusi {
+		rt.bgrwChecks(c, f.Bgids)
+	}
 	bo.Public = f.Public
 	bo.PublicCate = f.PublicCate
 
@@ -299,7 +330,13 @@ func (rt *Router) publicBoardGets(c *gin.Context) {
 	boardIds, err := models.BoardIdsByBusiGroupIds(rt.Ctx, bgids)
 	ginx.Dangerous(err)
 
-	boards, err := models.BoardGets(rt.Ctx, "", "public=1 and (public_cate in (?) or id in (?))", []int64{0, 1}, boardIds)
+	where := "public=1 and (public_cate in (?) or id in (?))"
+	args := []interface{}{[]int64{0, 1}, boardIds}
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
+		where += " and group_id in (?)"
+		args = append(args, identity.Groups)
+	}
+	boards, err := models.BoardGets(rt.Ctx, "", where, args...)
 	if err == nil {
 		models.FillUpdateByNicknames(rt.Ctx, boards)
 	}
@@ -310,7 +347,13 @@ func (rt *Router) boardGetsByGids(c *gin.Context) {
 	gids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "gids", ""), ",")
 	query := ginx.QueryStr(c, "query", "")
 
-	if len(gids) > 0 {
+	if managedWeb(c) {
+		gids = rt.managedWebGroups(c, "/dashboards", gids)
+		if len(gids) == 0 {
+			ginx.NewRender(c).Data([]models.Board{}, nil)
+			return
+		}
+	} else if len(gids) > 0 {
 		for _, gid := range gids {
 			rt.bgroCheck(c, gid)
 		}
@@ -351,6 +394,11 @@ func (rt *Router) boardClone(c *gin.Context) {
 	me := c.MustGet("user").(*models.User)
 	bo := rt.Board(ginx.UrlParamInt64(c, "bid"))
 
+	rt.requireOperation(me, "/dashboards")
+	if bo.GroupId != ginx.UrlParamInt64(c, "id") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
+	rt.bgrwCheck(c, bo.GroupId)
 	newBoard := bo.Clone(me.Username, bo.GroupId, " Cloned")
 
 	ginx.Dangerous(newBoard.Add(rt.Ctx))
@@ -380,12 +428,20 @@ func (rt *Router) boardBatchClone(c *gin.Context) {
 		rt.bgrwCheck(c, bgid)
 	}
 
+	rt.requireOperation(me, "/dashboards")
+	sources := make(map[int64]*models.Board, len(f.BoardIds))
+	for _, id := range f.BoardIds {
+		bo := rt.Board(id)
+		rt.bgroCheck(c, bo.GroupId)
+		sources[id] = bo
+	}
+
 	reterr := make(map[string]string, len(f.BoardIds))
 	lang := c.GetHeader("X-Language")
 
 	for _, bgid := range f.Bgids {
 		for _, bid := range f.BoardIds {
-			bo := rt.Board(bid)
+			bo := sources[bid]
 			newBoard := bo.Clone(me.Username, bgid, "")
 			payload, err := models.BoardPayloadGet(rt.Ctx, bo.Id)
 			if err != nil {

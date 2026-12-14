@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useRef, useEffect } from 'react';
 import { SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +61,7 @@ interface Props {
 }
 
 const Event = (props: Props) => {
+  const can = useCanOperate();
   const { t } = useTranslation('AlertHisEvents');
   const history = useHistory();
   const { feats, datasourceList, datasourceCateOptions, profile } = useContext(CommonStateContext);
@@ -407,29 +409,30 @@ const Event = (props: Props) => {
                 }}
               />
             )}
-            {!hideExportButton && (
-              <Button
-                loading={exportBtnLoadding}
-                onClick={() => {
-                  setExportBtnLoadding(true);
-                  const parsedRange = parseRange(filterObj.range);
-                  exportEvents(
-                    { ..._.omit(filterObj, 'range'), stime: moment(parsedRange.start).unix(), etime: moment(parsedRange.end).unix(), limit: 1000000, p: 1 },
-                    (err, csv) => {
-                      if (err) {
-                        message.error(t('export_failed'));
-                      } else {
-                        downloadFile(csv, `events_${moment().format('YYYY-MM-DD_HH-mm-ss')}.csv`);
-                      }
-                      setExportBtnLoadding(false);
-                    },
-                  );
-                }}
-              >
-                {t('export')}
-              </Button>
-            )}
-            {!hideDeleteEventsButton && profile.admin && (
+            {!hideExportButton &&
+              (can('/alert-his-events/export') ? (
+                <Button
+                  loading={exportBtnLoadding}
+                  onClick={() => {
+                    setExportBtnLoadding(true);
+                    const parsedRange = parseRange(filterObj.range);
+                    exportEvents(
+                      { ..._.omit(filterObj, 'range'), stime: moment(parsedRange.start).unix(), etime: moment(parsedRange.end).unix(), limit: 1000000, p: 1 },
+                      (err, csv) => {
+                        if (err) {
+                          message.error(t('export_failed'));
+                        } else {
+                          downloadFile(csv, `events_${moment().format('YYYY-MM-DD_HH-mm-ss')}.csv`);
+                        }
+                        setExportBtnLoadding(false);
+                      },
+                    );
+                  }}
+                >
+                  {t('export')}
+                </Button>
+              ) : null)}
+            {!hideDeleteEventsButton && can('/alert-his-events/del') && (profile.admin || profile?.person_type === 'engineer' || profile?.person_type === 'employee') && (
               <Button
                 onClick={() => {
                   setDeleteEventsModalVisible(true);
@@ -479,6 +482,7 @@ const Event = (props: Props) => {
                     ),
                   },
                   !_.includes(['firemap', 'northstar'], record?.rule_prod) && {
+                    visible: can('/alert-mutes/add'),
                     key: 'shield',
                     icon: 'shield',
                     text: t('shield'),
@@ -496,6 +500,7 @@ const Event = (props: Props) => {
                     },
                   },
                   !hideDeleteEventButton && {
+                    visible: can('/alert-cur-events/del'),
                     key: 'delete',
                     icon: 'delete',
                     text: t('common:btn.delete'),

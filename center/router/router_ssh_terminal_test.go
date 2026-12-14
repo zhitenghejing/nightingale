@@ -243,3 +243,11 @@ func TestSSHTerminalOrigin(t *testing.T) {
 		require.Equal(t, tc.allowed, sshTerminalOrigin(req), "%+v", tc)
 	}
 }
+
+func TestManagedTerminalRequiresWriteAccessToEveryTargetGroup(t *testing.T) {
+	require.True(t, managedTerminalGroupsAllowed([]int64{1, 2}, []int64{1, 2, 3}))
+	require.False(t, managedTerminalGroupsAllowed([]int64{1, 2}, []int64{1, 3}))
+	require.False(t, managedTerminalGroupsAllowed([]int64{1}, nil))
+	require.False(t, managedTerminalGroupsAllowed([]int64{0}, []int64{0, 1}))
+	require.False(t, managedTerminalGroupsAllowed(nil, []int64{1}))
+}

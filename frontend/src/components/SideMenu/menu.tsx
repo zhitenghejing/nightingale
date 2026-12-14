@@ -5,6 +5,7 @@ import React from 'react';
 import { RobotOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { BookOpenText, Sparkles } from 'lucide-react';
 
+import { executionListPath } from '@/utils/managedSite';
 import IconFont from '@/components/IconFont';
 
 import { MenuItem } from './types';
@@ -78,7 +79,7 @@ export const getMenuList = (embeddedProductMenu: MenuItem[] = [], hideDeprecated
           type: 'tabs',
           children: [
             { key: '/alert-cur-events', label: 'menu.cur_events' },
-            { key: '/alert-his-events', role: ['Admin'], label: 'menu.his_events' },
+            { key: '/alert-his-events', label: 'menu.his_events' },
           ],
         },
         {
@@ -99,7 +100,7 @@ export const getMenuList = (embeddedProductMenu: MenuItem[] = [], hideDeprecated
           type: 'tabs',
           children: [
             { key: '/event-pipelines', label: 'menu.event_pipeline' },
-            { key: '/event-pipelines-executions', label: 'menu.event_pipeline_executions' },
+            { key: executionListPath, label: 'menu.event_pipeline_executions' },
           ],
         },
         ...(hideDeprecatedMenus

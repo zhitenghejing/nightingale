@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Input, Modal, Select, Space, Spin, Table, Tag, message } from 'antd';
 import { ApartmentOutlined, CloseOutlined, DownloadOutlined, FullscreenExitOutlined, FullscreenOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -141,6 +142,7 @@ function Preview({
   onDownload: () => void;
   onClose: () => void;
 }) {
+  const can = useCanOperate();
   const frame = useRef<HTMLElement>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -195,7 +197,9 @@ function Preview({
   }, [version.id]);
   const actions = (
     <div className='topology-preview-actions'>
-      <Button size='small' type='text' icon={<DownloadOutlined />} loading={downloading} aria-label='下载原件' title='下载原件' onClick={onDownload} />
+      {can('/targets/topology/download') && (
+        <Button size='small' type='text' icon={<DownloadOutlined />} loading={downloading} aria-label='下载原件' title='下载原件' onClick={onDownload} />
+      )}
       <Button
         size='small'
         type='text'
@@ -233,6 +237,7 @@ function Preview({
 }
 
 function DiagramDetail({ id, canManage }: { id: number; canManage: boolean }) {
+  const can = useCanOperate();
   const history = useHistory();
   const [data, setData] = useState<Detail>();
   const [error, setError] = useState('');
@@ -355,15 +360,19 @@ function DiagramDetail({ id, canManage }: { id: number; canManage: boolean }) {
                   </Descriptions.Item>
                 )}
               </Descriptions>
-              {canManage && (
+              {(canManage || can('/targets/topology/del')) && (
                 <div className='topology-detail-actions' role='group' aria-label='图纸管理'>
-                  <Button onClick={() => setDialog('edit')}>编辑信息</Button>
-                  <Button danger onClick={deleteDiagram}>
-                    移除图纸
-                  </Button>
-                  <Button type='primary' icon={<PlusOutlined />} onClick={() => setDialog('version')}>
-                    上传新版本
-                  </Button>
+                  {canManage && <Button onClick={() => setDialog('edit')}>编辑信息</Button>}
+                  {can('/targets/topology/del') && (
+                    <Button danger onClick={deleteDiagram}>
+                      移除图纸
+                    </Button>
+                  )}
+                  {canManage && (
+                    <Button type='primary' icon={<PlusOutlined />} onClick={() => setDialog('version')}>
+                      上传新版本
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -423,9 +432,11 @@ function DiagramDetail({ id, canManage }: { id: number; canManage: boolean }) {
                               在线查看
                             </Button>
                           )}
-                          <Button type='link' loading={working === version.id} onClick={() => download(version)}>
-                            下载原件
-                          </Button>
+                          {can('/targets/topology/download') && (
+                            <Button type='link' loading={working === version.id} onClick={() => download(version)}>
+                              下载原件
+                            </Button>
+                          )}
                           {canManage && version.status !== 'ready' && (
                             <Button type='link' onClick={() => setDialog(version)}>
                               补传预览

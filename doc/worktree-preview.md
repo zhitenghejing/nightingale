@@ -81,6 +81,12 @@ SSO/外部 OAuth 客户端需按实际地址单独验证。公网 HTTPS 入口�
 
 ## 隔离与身份
 
+托管预览与 Keycloak 部署在同一台主机时，可在实例私有的 `site-access.json` 的
+`site` 对象中设置 `OIDCBackchannelURL`，例如 `http://127.0.0.1:18080`。
+预览仅接受带端口的 IPv4 回环 HTTP 地址。此项用于站点托管客户端，员工登录客户端
+单独配置 OIDC 的 `BackchannelURL`。两处都保留原 HTTPS 发行方和浏览器回调地址。
+刷新后核对站点名册时间持续更新，并检查 `/login` 能跳转至认证中心。
+
 ### SNMP 分支本地测试约定
 
 `feat/snmp-device-management` 按用户要求固定部署到 `http://192.168.0.152:30304`。

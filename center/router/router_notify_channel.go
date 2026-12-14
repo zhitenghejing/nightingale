@@ -101,6 +101,9 @@ func (rt *Router) notifyChannelsAdd(c *gin.Context) {
 
 	names := make([]string, 0, len(lst))
 	for i := range lst {
+		if managedWeb(c) && (lst[i] == nil || lst[i].RequestType == provider.ScriptIdent) {
+			ginx.Bomb(http.StatusForbidden, "server-local script notifications require a local administrator")
+		}
 		ginx.Dangerous(lst[i].Verify())
 		names = append(names, lst[i].Name)
 
@@ -162,6 +165,9 @@ func (rt *Router) notifyChannelPut(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "notify channel not found")
 	}
 
+	if managedWeb(c) && (nc.RequestType == provider.ScriptIdent || f.RequestType == provider.ScriptIdent) {
+		ginx.Bomb(http.StatusForbidden, "server-local script notifications require a local administrator")
+	}
 	f.UpdateBy = me.Username
 	ginx.NewRender(c).Message(nc.Update(rt.Ctx, f))
 }
@@ -174,6 +180,9 @@ func (rt *Router) notifyChannelGet(c *gin.Context) {
 		ginx.Bomb(http.StatusNotFound, "notify channel not found")
 	}
 
+	if !rt.canOperate(c, "/notification-channels/put") {
+		nc.RequestConfig = nil
+	}
 	ginx.NewRender(c).Data(nc, nil)
 }
 
@@ -195,6 +204,11 @@ func (rt *Router) notifyChannelsGet(c *gin.Context) {
 	lst, err := models.NotifyChannelsGet(rt.Ctx, "", nil)
 	if err == nil {
 		models.FillUpdateByNicknames(rt.Ctx, lst)
+		if !rt.canOperate(c, "/notification-channels/put") {
+			for _, channel := range lst {
+				channel.RequestConfig = nil
+			}
+		}
 	}
 	ginx.NewRender(c).Data(lst, err)
 }
@@ -655,6 +669,9 @@ func (rt *Router) notifyChannelConfigTest(c *gin.Context) {
 			ginx.Bomb(http.StatusBadRequest, "event not found")
 		}
 		for _, he := range hisEvents {
+			if managedWeb(c) {
+				rt.bgroCheck(c, he.GroupId)
+			}
 			event := he.ToCur()
 			event.SetTagsMap()
 			events = append(events, event)

@@ -127,6 +127,8 @@ Both options can be enabled at the same time without interfering with each other
 
 ### 7.1 Option A: connect to the company's existing login system
 
+The OIDC example in this section applies to standalone deployments that explicitly enable [username-based OIDC](site-access.md). The default managed deployment keeps this path closed, including when the employee login client is active.
+
 The integrating party calls n9e as **the employee themselves**, so permissions and the audit trail belong to that
 person. When someone leaves, disabling them in the company's login system is enough; nothing has to change in n9e.
 

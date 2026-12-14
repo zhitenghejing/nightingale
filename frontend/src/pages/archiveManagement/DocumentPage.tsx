@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Segmented, Space, Spin, Tag, message } from 'antd';
 import { FullscreenOutlined, SaveOutlined, EditOutlined, BookOutlined, DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
@@ -20,6 +21,7 @@ import HistoryPanel, { plainText } from './HistoryPanel';
 import { openPrintWindow, printPdf } from './print';
 
 export default function DocumentPage() {
+  const can = useCanOperate();
   const { id, documentID } = useParams<{ id: string; documentID: string }>();
   const location = useLocation();
   const history = useHistory();
@@ -159,6 +161,7 @@ export default function DocumentPage() {
     setStatus('已恢复本人私有草稿，正式版本尚未改变');
   };
   const beginEdit = async (options?: { resume?: Lease; reacquire?: boolean }) => {
+    if (!can('/archives/put')) return;
     if (!doc || versionID || operation.current || (lease && !options?.reacquire)) return;
     setBusy(true);
     let local: Draft | undefined;
@@ -222,7 +225,7 @@ export default function DocumentPage() {
   };
   const autoBegin = useRef(false);
   useEffect(() => {
-    if (!doc || !archive || archive.deleted || versionID || autoBegin.current || !['online', 'pdf'].includes(doc.kind)) return;
+    if (!can('/archives/put') || !doc || !archive || archive.deleted || versionID || autoBegin.current || !['online', 'pdf'].includes(doc.kind)) return;
     const stored = storedLease(doc.id);
     const reload = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)?.type === 'reload';
     if (new URLSearchParams(location.search).get('edit') === 'true' || (reload && stored)) {
@@ -506,7 +509,7 @@ export default function DocumentPage() {
                 </>
               ) : (
                 <>
-                  {doc.kind !== 'xlsx' && (
+                  {can('/archives/put') && doc.kind !== 'xlsx' && (
                     <Button
                       size='small'
                       icon={<BookOutlined />}
@@ -522,7 +525,7 @@ export default function DocumentPage() {
                       保存书签
                     </Button>
                   )}
-                  {doc.file && (
+                  {can('/archives/download') && doc.file && (
                     <Button
                       size='small'
                       icon={<DownloadOutlined />}
@@ -539,30 +542,34 @@ export default function DocumentPage() {
                   )}
                   {['online', 'pdf'].includes(doc.kind) && (
                     <>
-                      <Button size='small' loading={busy} onClick={() => output(doc.kind === 'pdf' && !includeAnnotations ? 'pdf_original' : pdfFormat)}>
-                        导出 PDF
-                      </Button>
-                      <Button
-                        size='small'
-                        icon={<PrinterOutlined />}
-                        loading={busy}
-                        onClick={() => output(doc.kind === 'pdf' && !includeAnnotations ? 'pdf_original' : pdfFormat, true)}
-                      >
-                        打印
-                      </Button>
+                      {can('/archives/export') && (doc.kind !== 'pdf' || includeAnnotations || can('/archives/download')) && (
+                        <Button size='small' loading={busy} onClick={() => output(doc.kind === 'pdf' && !includeAnnotations ? 'pdf_original' : pdfFormat)}>
+                          导出 PDF
+                        </Button>
+                      )}
+                      {can('/archives/print') && (doc.kind === 'pdf' && !includeAnnotations ? can('/archives/download') : can('/archives/export')) && (
+                        <Button
+                          size='small'
+                          icon={<PrinterOutlined />}
+                          loading={busy}
+                          onClick={() => output(doc.kind === 'pdf' && !includeAnnotations ? 'pdf_original' : pdfFormat, true)}
+                        >
+                          打印
+                        </Button>
+                      )}
                     </>
                   )}
-                  {doc.kind === 'online' && (
+                  {can('/archives/export') && doc.kind === 'online' && (
                     <Button size='small' loading={busy} onClick={() => output('docx')}>
                       导出 DOCX
                     </Button>
                   )}
-                  {!archive.deleted && !versionID && doc.kind === 'docx' && doc.purpose !== 'attendance' && (
+                  {can('/archives/add') && can('/archives/put') && !archive.deleted && !versionID && doc.kind === 'docx' && doc.purpose !== 'attendance' && (
                     <Button type='primary' disabled={!ready} loading={busy} onClick={convertWord}>
                       转在线编辑
                     </Button>
                   )}
-                  {!archive.deleted && !versionID && ['online', 'pdf'].includes(doc.kind) && (
+                  {can('/archives/put') && !archive.deleted && !versionID && ['online', 'pdf'].includes(doc.kind) && (
                     <Button type='primary' icon={<EditOutlined />} loading={busy} onClick={() => beginEdit()}>
                       {doc.kind === 'pdf' ? '编辑批注' : '编辑文档'}
                     </Button>

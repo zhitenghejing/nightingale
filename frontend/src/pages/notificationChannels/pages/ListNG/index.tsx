@@ -1,3 +1,4 @@
+import { useCanOperate, useIsLocalAdmin } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Input, Select, Space, Button, Modal, Switch, message } from 'antd';
 import { NotificationOutlined, PlusOutlined } from '@ant-design/icons';
@@ -27,6 +28,8 @@ interface Filter {
 const isPlatform10Preset = (item: ChannelItem) => item.create_by === 'system' && item.request_type === 'external_push';
 
 export default function index() {
+  const can = useCanOperate();
+  const isLocalAdmin = useIsLocalAdmin();
   const { t } = useTranslation(NS);
   const history = useHistory();
   const location = useLocation();
@@ -88,37 +91,39 @@ export default function index() {
     >
       <div className='n9e'>
         <div className='flex items-start'>
-          <div className='w-[360px] shrink-0'>
-            <div className='pr-[16px] mb-4'>
-              <Input
-                placeholder={t('types_search_placeholder')}
-                value={typesSearch}
-                onChange={(e) => {
-                  setTypesSearch(e.target.value);
-                }}
-              />
-            </div>
-            <div className='pr-[10px]'>
-              <div className='grid grid-cols-2 gap-3'>
-                {map(filteredTypes, (val, key) => {
-                  return (
-                    <Link to={`/notification-channels/add?ident=${key}`} key={key}>
-                      <div className='relative overflow-hidden bg-fc-100 border border-antd rounded p-2 flex flex-col items-center justify-center transition group hover:border-primary'>
-                        <div className='mb-2'>
-                          <img src={val.logo} alt={key} height={40} />
+          {can('/notification-channels/add') && (
+            <div className='w-[360px] shrink-0'>
+              <div className='pr-[16px] mb-4'>
+                <Input
+                  placeholder={t('types_search_placeholder')}
+                  value={typesSearch}
+                  onChange={(e) => {
+                    setTypesSearch(e.target.value);
+                  }}
+                />
+              </div>
+              <div className='pr-[10px]'>
+                <div className='grid grid-cols-2 gap-3'>
+                  {map(filteredTypes, (val, key) => {
+                    return (
+                      <Link to={`/notification-channels/add?ident=${key}`} key={key}>
+                        <div className='relative overflow-hidden bg-fc-100 border border-antd rounded p-2 flex flex-col items-center justify-center transition group hover:border-primary'>
+                          <div className='mb-2'>
+                            <img src={val.logo} alt={key} height={40} />
+                          </div>
+                          <div className='text-center text-main'>{t(`types.${key}`)}</div>
+                          <div className='absolute -bottom-10 -right-10 z-0 h-16 w-16 rounded-[32px] bg-fc-300 pl-2 pt-2 opacity-0 group-hover:opacity-100'>
+                            <PlusOutlined className='text-l1' />
+                          </div>
                         </div>
-                        <div className='text-center text-main'>{t(`types.${key}`)}</div>
-                        <div className='absolute -bottom-10 -right-10 z-0 h-16 w-16 rounded-[32px] bg-fc-300 pl-2 pt-2 opacity-0 group-hover:opacity-100'>
-                          <PlusOutlined className='text-l1' />
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })}
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-          <div className='w-px self-stretch bg-fc-300'></div>
+          )}
+          {can('/notification-channels/add') && <div className='w-px self-stretch bg-fc-300'></div>}
           <div className='ml-4 min-w-0 flex-1 flex flex-col gap-4'>
             <div className='flex justify-between'>
               <Space>
@@ -188,49 +193,55 @@ export default function index() {
                 />
               </Space>
               <Space>
-                <Link to={`/${NS}/external-tasks`}>
-                  <Button>{t('external.tasks')}</Button>
-                </Link>
-                <Button
-                  onClick={() => {
-                    Import({
-                      title: t('common:btn.import'),
-                      onOk: (data) => {
-                        let newData: ChannelItem[];
-                        try {
-                          newData = JSON.parse(data);
-                        } catch (e) {
-                          // JSON 解析失败是纯前端错误，不经过全局 errorHandler，需自行提示
-                          console.error(e);
-                          message.error(t('common:error.import'));
-                          return;
-                        }
-                        postItems(newData)
-                          .then(() => {
-                            run();
-                            message.success(t('common:success.import'));
-                          })
-                          .catch(console.error);
-                      },
-                    });
-                  }}
-                >
-                  {t('common:btn.import')}
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (selectedRows.length) {
-                      Export({
-                        title: t('common:btn.export'),
-                        data: JSON.stringify(selectedRows, null, 4),
+                {isLocalAdmin && (
+                  <Link to={`/${NS}/external-tasks`}>
+                    <Button>{t('external.tasks')}</Button>
+                  </Link>
+                )}
+                {can('/notification-channels/add') && (
+                  <Button
+                    onClick={() => {
+                      Import({
+                        title: t('common:btn.import'),
+                        onOk: (data) => {
+                          let newData: ChannelItem[];
+                          try {
+                            newData = JSON.parse(data);
+                          } catch (e) {
+                            // JSON 解析失败是纯前端错误，不经过全局 errorHandler，需自行提示
+                            console.error(e);
+                            message.error(t('common:error.import'));
+                            return;
+                          }
+                          postItems(newData)
+                            .then(() => {
+                              run();
+                              message.success(t('common:success.import'));
+                            })
+                            .catch(console.error);
+                        },
                       });
-                    } else {
-                      message.warning(t('common:batch.not_select'));
-                    }
-                  }}
-                >
-                  {t('common:btn.export')}
-                </Button>
+                    }}
+                  >
+                    {t('common:btn.import')}
+                  </Button>
+                )}
+                {can('/notification-channels/export') && (
+                  <Button
+                    onClick={() => {
+                      if (selectedRows.length) {
+                        Export({
+                          title: t('common:btn.export'),
+                          data: JSON.stringify(selectedRows, null, 4),
+                        });
+                      } else {
+                        message.warning(t('common:batch.not_select'));
+                      }
+                    }}
+                  >
+                    {t('common:btn.export')}
+                  </Button>
+                )}
               </Space>
             </div>
             <EnhancedTable
@@ -245,7 +256,7 @@ export default function index() {
                   width: 240,
                   ellipsis: true,
                   render: (val, record) => {
-                    return (
+                    return can('/notification-channels/put') ? (
                       <Link
                         className='block truncate'
                         to={{
@@ -255,6 +266,8 @@ export default function index() {
                       >
                         {val}
                       </Link>
+                    ) : (
+                      val
                     );
                   },
                 },
@@ -294,6 +307,7 @@ export default function index() {
                   width: 96,
                   render: (val, record) => (
                     <Switch
+                      disabled={!can('/notification-channels/put')}
                       checked={val}
                       size='small'
                       loading={togglingId === record.id}
@@ -329,6 +343,7 @@ export default function index() {
               rowActions={(record) => ({
                 inline: [
                   {
+                    visible: can('/notification-channels/add'),
                     key: 'clone',
                     icon: 'copy',
                     text: t('common:btn.clone'),
@@ -337,6 +352,7 @@ export default function index() {
                     },
                   },
                   {
+                    visible: can('/notification-channels/del'),
                     key: 'delete',
                     danger: true,
                     disabled: record.enable === true,

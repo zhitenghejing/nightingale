@@ -57,6 +57,8 @@ const TaskHostOutput = React.lazy(() => import('@/pages/taskOutput/host'));
 const SharedDetail = React.lazy(() => import('@/pages/event/DetailNG/SharedDetail'));
 
 interface IProfile {
+  managed_site?: boolean;
+  person_type?: 'employee' | 'engineer' | 'local_admin';
   admin?: boolean;
   nickname: string;
   role: string;
@@ -273,11 +275,11 @@ function App() {
       setCommonState({ ...commonState }); // 为了触发重新渲染
       return;
     }
-    try {
-      (async () => {
+    void (async () => {
+      try {
         const iconLink = document.querySelector("link[rel~='icon']") as any;
         let siteInfo: SiteInfo | undefined;
-        const siteInfoStr = await getN9eConfig('site_info');
+        const [siteInfoStr, account] = await Promise.all([getN9eConfig('site_info'), anonymous ? undefined : GetProfile()]);
         if (siteInfoStr) {
           try {
             siteInfo = JSON.parse(siteInfoStr);
@@ -296,18 +298,20 @@ function App() {
         }
         // 非匿名访问，需要初始化一些公共数据
         if (!anonymous) {
-          const installTs = await getInstallDate();
-          const { dat: profile } = await GetProfile();
-          const { dat: busiGroups } = await getBusiGroups();
-          const { dat: perms } = await getMenuPerm();
-          const datasourceList = await getDatasourceBriefList();
-          const { licenseRulesRemaining, licenseExpireDays, feats } = await getLicense(t);
-          let versions = { version: '', github_verison: '', newVersion: false };
-          if (!isPlus) {
-            versions = await getVersions();
-          }
+          // Authenticate once before issuing independent reads. The datasource
+          // request still needs the permissions returned for this exact user.
+          const profile = account.dat;
+          const [installTs, { dat: busiGroups }, { dat: perms }, license, versions] = await Promise.all([
+            getInstallDate(),
+            getBusiGroups(),
+            getMenuPerm(),
+            getLicense(t),
+            isPlus ? { version: '', github_verison: '', newVersion: false } : getVersions(),
+          ]);
+          const datasourceList = isPlus || profile?.admin || perms?.includes('/site-data/query') ? await getDatasourceBriefList() : [];
+          const { licenseRulesRemaining, licenseExpireDays, feats } = license;
           /* 兼容旧的业务组组件 */
-          const defaultBusiId = commonState.curBusiId || busiGroups?.[0]?.id;
+          const defaultBusiId = busiGroups?.find((group) => group.id === commonState.curBusiId)?.id ?? busiGroups?.[0]?.id;
           window.localStorage.setItem('curBusiId', String(defaultBusiId));
           /* 兼容旧的业务组组件 */
           initialized.current = true;
@@ -351,11 +355,13 @@ function App() {
             };
           });
         }
-      })();
-    } catch (error) {
-      console.error(error);
-      location.href = basePrefix + '/out-of-service';
-    }
+      } catch {
+        // A failed async startup must not leave a successful login spinning.
+        // Session expiry and refresh redirects stay with the request client.
+        const loading = document.getElementById('app-loading');
+        if (loading) loading.dataset.state = 'failed';
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -405,7 +411,7 @@ function App() {
         </CommonStateContext.Provider>
         {/* {import.meta.env.VITE_IS_ENT !== 'true' && import.meta.env.VITE_IS_PRO === 'true' && <CustomerServiceFloatButton />} */}
       </div>
-      <AiChatContainer />
+      {(isPlus || commonState.profile?.admin || commonState.perms?.includes('/nightingale-ai')) && <AiChatContainer />}
     </AiChatProvider>
   );
 }

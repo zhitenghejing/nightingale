@@ -31,10 +31,12 @@ func denied() error                 { return &Error{403, "forbidden"} }
 func missing() error                { return &Error{404, "collection object not found"} }
 
 type Scope struct {
-	ActorID     int64
-	Admin       bool
-	ReadGroups  []int64
-	WriteGroups []int64
+	ActorID        int64
+	Admin          bool
+	ReadGroups     []int64
+	WriteGroups    []int64
+	CatalogWrite   bool
+	CollectorAdmin bool
 }
 
 func (s Scope) Can(group int64, write bool) bool {
@@ -156,7 +158,7 @@ func (s *Store) CollectorOptions() ([]CollectorOption, error) {
 
 func (s *Store) CreateCollector(scope Scope, f CollectorInput) (models.MonitorCollector, string, error) {
 	var c models.MonitorCollector
-	if !scope.Admin {
+	if !scope.Admin && !scope.CollectorAdmin {
 		return c, "", denied()
 	}
 	if strings.TrimSpace(f.Name) == "" || len(f.Name) > 128 || len(f.AgentIdent) > 191 || f.AgentIdent == "" || len(f.GroupIDs) == 0 || len(f.GroupIDs) > 100 {
@@ -237,7 +239,7 @@ func (s *Store) Collectors(scope Scope) ([]CollectorView, error) {
 	return out, nil
 }
 func (s *Store) RotateCollector(scope Scope, id string, version int64) (string, error) {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CollectorAdmin {
 		return "", denied()
 	}
 	secret, err := newSecret()
@@ -267,7 +269,7 @@ func (s *Store) RotateCollector(scope Scope, id string, version int64) (string, 
 	return secret, nil
 }
 func (s *Store) DeleteCollector(scope Scope, id string, version int64) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CollectorAdmin {
 		return denied()
 	}
 	waiting := false
@@ -751,7 +753,7 @@ func (s *Store) Publications(scope Scope) ([]models.MonitorPublication, error) {
 
 func (s *Store) Rollback(scope Scope, id string) error {
 	// Complete collector rollback can affect several groups and is administrator-only.
-	if !scope.Admin {
+	if !scope.Admin && !scope.CollectorAdmin {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {
@@ -863,7 +865,7 @@ func (s *Store) Rollback(scope Scope, id string) error {
 
 func (s *Store) UpdateCollector(scope Scope, id string, f CollectorInput) (models.MonitorCollector, error) {
 	var out models.MonitorCollector
-	if !scope.Admin {
+	if !scope.Admin && !scope.CollectorAdmin {
 		return out, denied()
 	}
 	if strings.TrimSpace(f.Name) == "" || len(f.Name) > 128 || f.AgentIdent == "" || len(f.AgentIdent) > 191 || len(f.GroupIDs) == 0 || len(f.GroupIDs) > 100 {

@@ -28,7 +28,7 @@ func archiveTestRouter(t *testing.T) (*gin.Engine, *Router, *models.User) {
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { sqlDB.Close() })
-	if err = db.AutoMigrate(append(models.ArchiveTables(), &models.User{})...); err != nil {
+	if err = db.AutoMigrate(append(models.ArchiveTables(), &models.User{}, &models.RoleOperation{})...); err != nil {
 		t.Fatal(err)
 	}
 	user := &models.User{Username: "archive-guest", Nickname: "Archive Guest", Roles: "Guest", Contacts: []byte("{}")}
@@ -68,8 +68,35 @@ func TestArchiveRoutesRequireAuthentication(t *testing.T) {
 		}
 	}
 }
-func TestArchiveGuestCanCreateAndAuditUsesLogin(t *testing.T) {
+func TestArchivePermissionsAndAuditUseLogin(t *testing.T) {
 	r, rt, user := archiveTestRouter(t)
+	if err := rt.Ctx.DB.Model(user).Update("roles", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	expectDenied := func(method, path string) {
+		t.Helper()
+		if w := archiveRequest(r, method, path, nil, user.Username); w.Code != http.StatusForbidden {
+			t.Fatalf("expected forbidden for %s %s: got %d %s", method, path, w.Code, w.Body)
+		}
+	}
+	expectDenied("GET", "/api/n9e/archives")
+	expectDenied("POST", "/api/n9e/archives")
+	if err := rt.Ctx.DB.Model(user).Update("roles", "Reader").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := models.RoleOperationBind(rt.Ctx, "Reader", []string{"/archives"}); err != nil {
+		t.Fatal(err)
+	}
+	expectDenied("POST", "/api/n9e/archives")
+	expectDenied("POST", "/api/n9e/archives/1/files")
+	expectDenied("POST", "/api/n9e/archives/1/downloads")
+	expectDenied("GET", "/api/n9e/archives/files/1?download=true")
+	expectDenied("POST", "/api/n9e/archives/1/print")
+	expectDenied("POST", "/api/n9e/archives/documents/1/lease")
+	expectDenied("POST", "/api/n9e/archives/1/restore")
+	if err := models.RoleOperationBind(rt.Ctx, "Reader", []string{"/archives", "/archives/add"}); err != nil {
+		t.Fatal(err)
+	}
 	w := archiveRequest(r, "POST", "/api/n9e/archives", map[string]interface{}{"category": "training", "metadata": map[string]interface{}{"title": "Training", "lecturer": "Handwritten engineer"}}, user.Username)
 	if w.Code != 200 {
 		t.Fatalf("ordinary account blocked: %d %s", w.Code, w.Body)
@@ -94,11 +121,43 @@ func TestArchiveGuestCanCreateAndAuditUsesLogin(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	if err := models.RoleOperationBind(rt.Ctx, "Reader", nil); err != nil {
+		t.Fatal(err)
+	}
+	expectDenied("GET", "/api/n9e/archives")
 	if err := rt.Ctx.DB.Model(user).Update("disabled", models.UserDisabled).Error; err != nil {
 		t.Fatal(err)
 	}
 	w = archiveRequest(r, "GET", "/api/n9e/archives", nil, user.Username)
 	if w.Code != 401 {
 		t.Fatal("disabled account still authorized", w.Code, w.Body.String())
+	}
+}
+
+func TestArchiveDownloadPermissionDoesNotPermitConversion(t *testing.T) {
+	r, rt, u := archiveTestRouter(t)
+	if err := models.RoleOperationBind(rt.Ctx, u.Roles, []string{"/archives", "/archives/download"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, selection := range []map[string]any{
+		{"document_ids": []int{1}},
+		{"documents": []map[string]any{{"document_id": 1, "format": "docx"}}},
+	} {
+		if w := archiveRequest(r, "POST", "/api/n9e/archives/1/downloads", selection, u.Username); w.Code != 403 {
+			t.Errorf("conversion without export grant: %d", w.Code)
+		}
+	}
+	for _, tc := range []struct {
+		format string
+		want   int
+	}{{"zip", 403}, {"original_zip", 200}, {"docx", 403}} {
+		job := &models.ArchiveExport{ID: uuid.NewString(), CreateBy: u.Id, Format: tc.format, State: "done"}
+		if err := rt.Ctx.DB.Create(job).Error; err != nil {
+			t.Fatal(err)
+		}
+		w := archiveRequest(r, "GET", "/api/n9e/archives/exports/"+job.ID, nil, u.Username)
+		if w.Code != tc.want {
+			t.Errorf("status %s = %d want %d", tc.format, w.Code, tc.want)
+		}
 	}
 }

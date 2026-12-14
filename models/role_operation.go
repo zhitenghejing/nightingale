@@ -3,6 +3,7 @@ package models
 import (
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/toolkits/pkg/slice"
+	"gorm.io/gorm"
 )
 
 type RoleOperation struct {
@@ -35,29 +36,24 @@ func OperationsOfRole(ctx *ctx.Context, roles []string) ([]string, error) {
 }
 
 func RoleOperationBind(ctx *ctx.Context, roleName string, operation []string) error {
-	tx := DB(ctx).Begin()
+	return DB(ctx).Transaction(func(tx *gorm.DB) error { return replaceRoleOperations(tx, roleName, operation) })
+}
 
-	if err := tx.Where("role_name = ?", roleName).Delete(&RoleOperation{}).Error; err != nil {
-		tx.Rollback()
+// BindOperations serializes UI writes with role renames and deletes.
+func (r *Role) BindOperations(ctx *ctx.Context, operations []string) error {
+	return r.withLockedRole(ctx, func(tx *gorm.DB) error { return replaceRoleOperations(tx, r.Name, operations) })
+}
+
+func replaceRoleOperations(tx *gorm.DB, name string, operations []string) error {
+	if err := tx.Where("role_name = ?", name).Delete(&RoleOperation{}).Error; err != nil {
 		return err
 	}
-
-	if len(operation) == 0 {
-		return tx.Commit().Error
+	if len(operations) == 0 {
+		return nil
 	}
-
-	var ops []RoleOperation
-	for _, op := range operation {
-		ops = append(ops, RoleOperation{
-			RoleName:  roleName,
-			Operation: op,
-		})
+	ops := make([]RoleOperation, 0, len(operations))
+	for _, op := range operations {
+		ops = append(ops, RoleOperation{RoleName: name, Operation: op})
 	}
-
-	if err := tx.Create(&ops).Error; err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	return tx.Commit().Error
+	return tx.Create(&ops).Error
 }

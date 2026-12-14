@@ -519,7 +519,11 @@ func TargetsGetIdsByIdentsAndHostIps(ctx *ctx.Context, idents, hostIps []string)
 
 func TargetGetTags(ctx *ctx.Context, idents []string, ignoreHostTag bool, bgLabelKey string) (
 	[]string, error) {
-	session := DB(ctx).Model(new(Target))
+	return TargetGetTagsForQuery(DB(ctx).Model(new(Target)), idents, ignoreHostTag, bgLabelKey)
+}
+
+// TargetGetTagsForQuery retains all filters already applied by the caller.
+func TargetGetTagsForQuery(session *gorm.DB, idents []string, ignoreHostTag bool, bgLabelKey string) ([]string, error) {
 
 	var arr []*Target
 	if len(idents) > 0 {

@@ -73,7 +73,7 @@ func TestDeviceDetailHasSharedMetadataAndScopedReads(t *testing.T) {
 		}
 	}
 	// Collection read permission is required even when looking up a managed ident.
-	require.NoError(t, rt.Ctx.DB.Where("role_name = ?", "CollectionReader").Delete(&models.RoleOperation{}).Error)
+	require.NoError(t, rt.Ctx.DB.Where("role_name = ? AND operation = ?", "CollectionReader", "/collection/read").Delete(&models.RoleOperation{}).Error)
 	require.Equal(t, 403, collectionCall(r, "GET", "/api/n9e/targets/device-detail?ident="+url.QueryEscape(d.Ident), nil, "collection-reader").Code)
 	require.Equal(t, 200, collectionCall(r, "GET", "/api/n9e/targets/device-detail?ident=native-agent", nil, "collection-reader").Code)
 }

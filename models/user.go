@@ -101,6 +101,8 @@ type User struct {
 	UpdateAt       int64           `json:"update_at"`
 	UpdateBy       string          `json:"update_by"`
 	Belong         string          `json:"belong"`
+	ManagedSite    bool            `json:"managed_site,omitempty" gorm:"-"`
+	PersonType     string          `json:"person_type,omitempty" gorm:"-"`
 	Admin          bool            `json:"admin" gorm:"-"` // 方便前端使用
 	UserGroupsRes  []*UserGroupRes `json:"user_groups" gorm:"-"`
 	BusiGroupsRes  []*BusiGroupRes `json:"busi_groups" gorm:"-"`
@@ -407,7 +409,21 @@ func (u *User) UpdateAllFields(ctx *ctx.Context) error {
 	u.UpdateAt = time.Now().Unix()
 	// 禁用状态只由 UpdateDisabled 维护：资料表单是先读后写的，读到的是禁用前的快照，
 	// 中间管理员完成禁用的话，这里的整表写回会把 disabled 又刷成 0
-	return DB(ctx).Model(u).Select("*").Omit("disabled").Updates(u).Error
+	save := func(tx *gorm.DB) error {
+		return tx.Model(u).Select("*").Omit("disabled").Updates(u).Error
+	}
+	if u.Belong != ManagedOIDCSource || u.Roles == "" {
+		return save(DB(ctx))
+	}
+	// A local role selection replaces the initial channel-only permissions.
+	// Later clearing the roles must not bring those grants or a Web preset back.
+	return DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := save(tx); err != nil {
+			return err
+		}
+		return tx.Model(&SiteAccessUser{}).Where("local_id = ? AND channel_only = ?", u.Id, true).
+			Updates(map[string]any{"channel_only": false, "web_preset_pending": false}).Error
+	})
 }
 
 func (u *User) UpdatePassword(ctx *ctx.Context, password, updateBy string) error {

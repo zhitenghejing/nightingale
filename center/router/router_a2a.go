@@ -126,6 +126,8 @@ func (rt *Router) configRegisterA2A(r *gin.Engine) {
 					logger.Warning("[A2A] HTTP.RSAuth Provider=oauth2 is in userinfo mode — token audience is NOT enforced (the UserInfo response carries no aud), so any valid token from this IdP is accepted. Set RSVerifyMethod=introspect (RFC 7662) when stronger assurance is required.")
 				}
 			}
+		} else if !rt.Center.SiteAccess.StandaloneOIDCEnabled() {
+			logger.Warning("[A2A] OIDC resource server unavailable: standalone OIDC login is disabled")
 		} else if rt.Sso == nil || rt.Sso.OIDC == nil || !rt.Sso.OIDC.Enable {
 			logger.Warning("[A2A] HTTP.RSAuth.Enable=true but OIDC login is not enabled — RSAuth reuses the OIDC provider's JWKS to verify tokens, so enable OIDC for the trusted IdP.")
 		}
@@ -459,11 +461,11 @@ func (rt *Router) injectA2AUser() gin.HandlerFunc {
 // legitimately outlive it:
 //
 //   - /a2a/message:send         runs a full agent turn synchronously before
-//                               writing the final message (can take minutes)
+//     writing the final message (can take minutes)
 //   - /a2a/message:stream       SSE; silent for minutes between token bursts
 //   - /a2a/tasks/{id}:subscribe SSE task event stream
 //   - /mcp and /mcp/*           the Streamable HTTP transport answers POST/GET
-//                               on the root with a long-lived text/event-stream
+//     on the root with a long-lived text/event-stream
 //
 // Every other endpoint (the bare /a2a root, tasks get/list/cancel, push-config
 // CRUD) is a fast request/response and so KEEPS the WriteTimeout backstop. That

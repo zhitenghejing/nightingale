@@ -1,3 +1,4 @@
+import { useCanOperate, useIsLocalAdmin } from '@/components/AuthorizationWrapper';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tabs, message } from 'antd';
 import { Link, useHistory, useParams } from 'react-router-dom';
@@ -7,6 +8,8 @@ import '../opsShared/style.less';
 import CasePlans from './CasePlans';
 
 export default function OpsCases() {
+  const can = useCanOperate();
+  const isLocalAdmin = useIsLocalAdmin();
   const { id } = useParams<{ id?: string }>();
   const history = useHistory();
   const [config, setConfig] = useState<Config>();
@@ -137,7 +140,10 @@ export default function OpsCases() {
     }
   };
   const c = detail?.case;
-  const writable = !!config?.groups.find((g) => g.id === c?.group_id)?.writable;
+  const canWriteGroup = !!config?.groups.some((g) => (!group || g.id === group) && g.writable);
+  const groupWriter = !!config?.groups.find((g) => g.id === c?.group_id)?.writable;
+  const writable = groupWriter && can('/ops/cases/put');
+  const canRun = groupWriter && can('/ops/cases/execute');
   const closed = c?.state === 'closed';
   const base = `/cases/${id}`;
   return (
@@ -163,32 +169,37 @@ export default function OpsCases() {
                 style={{ minWidth: 140 }}
                 options={['', 'pending', 'processing', 'verifying', 'closed'].map((v) => ({ value: v, label: v ? state(v) : '全部状态' }))}
               />
-              <Button type='primary' onClick={() => open('create', '新建处置', undefined, { group_id: group || config?.groups.find((g) => g.writable)?.id })}>
-                新建处置
-              </Button>
+              {can('/ops/cases/add') && canWriteGroup && (
+                <Button type='primary' onClick={() => open('create', '新建处置', undefined, { group_id: group || config?.groups.find((g) => g.writable)?.id })}>
+                  新建处置
+                </Button>
+              )}
             </>
           )}
-          {!id && (
-            <Button
-              onClick={() => {
-                const selected = group || config?.groups.find((g) => g.writable)?.id;
-                const p = policies.find((item) => item.group_id === selected);
-                open('policy', '自动告警接入', undefined, {
-                  ...p,
-                  group_id: selected,
-                  rule_ids_text: p?.rule_ids?.join(', ') || '',
-                  enabled: !!p?.enabled,
-                  auto_investigate: !!p?.auto_investigate,
-                });
-              }}
-            >
-              自动接入设置
-            </Button>
-          )}
+          {!id &&
+            (can('/ops/cases/policy') && canWriteGroup ? (
+              <Button
+                onClick={() => {
+                  const selected = group || config?.groups.find((g) => g.writable)?.id;
+                  const p = policies.find((item) => item.group_id === selected);
+                  open('policy', '自动告警接入', undefined, {
+                    ...p,
+                    group_id: selected,
+                    rule_ids_text: p?.rule_ids?.join(', ') || '',
+                    enabled: !!p?.enabled,
+                    auto_investigate: !!p?.auto_investigate,
+                  });
+                }}
+              >
+                自动接入设置
+              </Button>
+            ) : null)}
           {!id && config?.demo_enabled && (
             <>
-              <Button onClick={() => open('demo-setup', '准备隔离演练场景', undefined, { group_id: group || config.groups[0]?.id })}>准备演练</Button>
-              <Button onClick={() => open('demo-fault', '注入或解除测试故障', undefined, { group_id: group || config.groups[0]?.id, kind: 'storage' })}>演练故障</Button>
+              {isLocalAdmin && <Button onClick={() => open('demo-setup', '准备隔离演练场景', undefined, { group_id: group || config.groups[0]?.id })}>准备演练</Button>}
+              {isLocalAdmin && (
+                <Button onClick={() => open('demo-fault', '注入或解除测试故障', undefined, { group_id: group || config.groups[0]?.id, kind: 'storage' })}>演练故障</Button>
+              )}
             </>
           )}
           {c && (
@@ -217,7 +228,9 @@ export default function OpsCases() {
                 message={`业务组 ${p.group_id} 接入状态：${p.health}`}
                 action={
                   p.gap_since > 0 && config?.groups.find((g) => g.id === p.group_id)?.writable ? (
-                    <Button onClick={() => open('ack-gap', '登记源事件缺口核对', p.group_id)}>登记人工对账</Button>
+                    can('/ops/cases/policy') ? (
+                      <Button onClick={() => open('ack-gap', '登记源事件缺口核对', p.group_id)}>登记人工对账</Button>
+                    ) : null
                   ) : undefined
                 }
                 style={{ marginBottom: 12 }}
@@ -269,6 +282,7 @@ export default function OpsCases() {
                 <Card
                   title='处理依据与排查步骤'
                   extra={
+                    canRun &&
                     !closed && (
                       <Space>
                         <Button disabled={busy} onClick={() => run(base + '/runs', { mode: 'guided' })}>
@@ -319,9 +333,11 @@ export default function OpsCases() {
                         <>
                           <code>{step.query}</code>
                           <br />
-                          <Button disabled={closed || busy} onClick={() => run(base + '/collect', { query: step.query, window_seconds: 300 })}>
-                            查询并保存证据
-                          </Button>
+                          {canRun && (
+                            <Button disabled={closed || busy} onClick={() => run(base + '/collect', { query: step.query, window_seconds: 300 })}>
+                              查询并保存证据
+                            </Button>
+                          )}
                         </>
                       )}
                       {writable && !closed && (
@@ -338,7 +354,13 @@ export default function OpsCases() {
                     <div className='ops-item' key={a.key}>
                       <strong>{a.title}</strong>
                       <p>{a.instruction}</p>
-                      <p>执行前必需检查：{(a.required_steps?.length ? a.required_steps : (adopted?.steps || []).map((s) => s.key)).map((key) => adopted?.steps.find((s) => s.key === key)?.title || key).join('、')}。后端会重新核对完成状态和证据新鲜度。</p>
+                      <p>
+                        执行前必需检查：
+                        {(a.required_steps?.length ? a.required_steps : (adopted?.steps || []).map((s) => s.key))
+                          .map((key) => adopted?.steps.find((s) => s.key === key)?.title || key)
+                          .join('、')}
+                        。后端会重新核对完成状态和证据新鲜度。
+                      </p>
                       <p>风险：{a.risk}</p>
                       <p>回退：{a.rollback}</p>
                       {writable && !closed && <Button onClick={() => run(base + '/actions', { key: a.key })}>准备操作提案</Button>}
@@ -363,7 +385,7 @@ export default function OpsCases() {
                           <pre className='ops-code'>{JSON.stringify(a.payload.template, null, 2)}</pre>
                         </details>
                       )}
-                      {writable && !closed && a.state === 'proposed' && (
+                      {groupWriter && can('/ops/cases/approve') && !closed && a.state === 'proposed' && (
                         <Space>
                           <Button
                             type='primary'
@@ -388,14 +410,16 @@ export default function OpsCases() {
                         </Space>
                       )}
                       {Boolean(a.result) && <pre className='ops-code'>{JSON.stringify(a.result, null, 2)}</pre>}
-                      {writable && !closed && ['unknown', 'dispatching', 'awaiting_manual', 'submitted'].includes(a.state) && (
+                      {canRun && !closed && ['unknown', 'dispatching', 'awaiting_manual', 'submitted'].includes(a.state) && (
                         <Button onClick={() => open('action-result', '登记核实后的操作结果', a.id, { success: false })}>核实操作结果</Button>
                       )}
-                      {a.kind === 'ibex_template' && ['unknown', 'dispatching', 'submitted'].includes(a.state) && (
-                        <Button style={{ marginLeft: 8 }} onClick={() => run(base + `/actions/${a.id}/reconcile`)}>
-                          查询作业结果
-                        </Button>
-                      )}
+                      {a.kind === 'ibex_template' &&
+                        ['unknown', 'dispatching', 'submitted'].includes(a.state) &&
+                        (canRun ? (
+                          <Button style={{ marginLeft: 8 }} onClick={() => run(base + `/actions/${a.id}/reconcile`)}>
+                            查询作业结果
+                          </Button>
+                        ) : null)}
                     </div>
                   ))}
                   {!adopted && <p>采用适用知识或确认本次方案后显示受控操作。</p>}
@@ -405,11 +429,12 @@ export default function OpsCases() {
                 <Card
                   title='恢复验证'
                   extra={
-                    !closed && (
+                    !closed &&
+                    (can('/ops/cases/put') ? (
                       <Button type='primary' disabled={!writable} loading={busy} onClick={() => run(base + '/verify')}>
                         运行恢复检查
                       </Button>
-                    )
+                    ) : null)
                   }
                 >
                   <p>监控恢复后，还需要完成本场景要求的业务与数据核对。</p>
@@ -439,9 +464,9 @@ export default function OpsCases() {
                 <Card title='证据与交接'>
                   <Space wrap>
                     {writable && !closed && <Button onClick={() => open('manual', '补充人工证据')}>补充人工证据</Button>}
-                    {!closed && <Button onClick={() => open('collect', '查询当前对象指标', undefined, { window_seconds: 300 })}>查询指标</Button>}
-                    {!closed && c.rule_id > 0 && <Button onClick={() => run(base + '/collect-logs')}>采集规则评估日志</Button>}
-                    {writable && !closed && <Button onClick={() => run(base + '/runs', undefined, 'DELETE')}>停止 Agent 并接管</Button>}
+                    {!closed && (canRun ? <Button onClick={() => open('collect', '查询当前对象指标', undefined, { window_seconds: 300 })}>查询指标</Button> : null)}
+                    {!closed && c.rule_id > 0 && (canRun ? <Button onClick={() => run(base + '/collect-logs')}>采集规则评估日志</Button> : null)}
+                    {canRun && !closed && <Button onClick={() => run(base + '/runs', undefined, 'DELETE')}>停止 Agent 并接管</Button>}
                   </Space>
                   <Tabs defaultActiveKey='evidence'>
                     <Tabs.TabPane tab='现场证据' key='evidence'>

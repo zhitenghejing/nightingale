@@ -43,7 +43,14 @@ func (rt *Router) rsAuthEnabled() bool {
 		}
 		return rt.Sso.OAuth2.UserInfoAddr != ""
 	default:
-		return rt.Sso.OIDC != nil && rt.Sso.OIDC.Enable
+		// This flow provisions by username. A managed employee must be
+		// admitted by the site roster instead of this standalone path.
+		if !rt.Center.SiteAccess.StandaloneOIDCEnabled() || rt.Sso.OIDC == nil {
+			return false
+		}
+		rt.Sso.OIDC.RLock()
+		defer rt.Sso.OIDC.RUnlock()
+		return rt.Sso.OIDC.Enable
 	}
 }
 
@@ -257,6 +264,9 @@ func (rt *Router) authByIdPAccessToken(ctx context.Context, rawToken string) (*m
 		defaultRoles = rt.Sso.OAuth2.DefaultRoles
 		defaultTeams = rt.Sso.OAuth2.GetDefaultTeams()
 	default:
+		if !rt.Center.SiteAccess.StandaloneOIDCEnabled() {
+			return nil, fmt.Errorf("standalone OIDC is disabled")
+		}
 		out, err := rt.Sso.OIDC.VerifyAccessToken(ctx, rawToken, rt.HTTP.RSAuth.Audience)
 		if err != nil {
 			return nil, err

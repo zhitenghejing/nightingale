@@ -147,6 +147,14 @@ func (rt *Router) alertCurEventsCardDetails(c *gin.Context) {
 
 	list, err := models.AlertCurEventGetByIds(rt.Ctx, f.Ids)
 	if err == nil {
+		if managedWeb(c) {
+			rt.auth()(c)
+			rt.user()(c)
+			rt.perm("/alert-cur-events")(c)
+			for _, event := range list {
+				rt.bgroCheck(c, event.GroupId)
+			}
+		}
 		cache := make(map[int64]*models.UserGroup)
 		for i := 0; i < len(list); i++ {
 			list[i].FillNotifyGroups(rt.Ctx, cache)
@@ -247,8 +255,11 @@ func (rt *Router) alertCurEventDel(c *gin.Context) {
 func (rt *Router) checkCurEventBusiGroupRWPermission(c *gin.Context, ids []int64) {
 	set := make(map[int64]struct{})
 
-	// event group id is 0, ignore perm check
-	set[0] = struct{}{}
+	// The native LAN/API behavior predates grouped events. A managed request
+	// must still pass the site's business-group authorization.
+	if !managedWeb(c) {
+		set[0] = struct{}{}
+	}
 
 	for i := 0; i < len(ids); i++ {
 		event, err := models.AlertCurEventGetById(rt.Ctx, ids[i])
@@ -349,7 +360,14 @@ func GetEventNotifyVersion(ctx *ctx.Context, ruleId int64, notifyRuleIds []int64
 }
 
 func (rt *Router) alertCurEventsStatistics(c *gin.Context) {
-
+	if managedWeb(c) {
+		rt.user()(c)
+		rt.perm("/alert-cur-events")(c)
+		groups, err := GetBusinessGroupIds(c, rt.Ctx, false, false)
+		ginx.Dangerous(err)
+		ginx.NewRender(c).Data(models.AlertCurEventStatisticsByGroups(rt.Ctx, time.Now(), groups), nil)
+		return
+	}
 	ginx.NewRender(c).Data(models.AlertCurEventStatistics(rt.Ctx, time.Now()), nil)
 }
 

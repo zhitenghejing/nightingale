@@ -25,6 +25,7 @@ export default function Management({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
   const [credentialForm] = Form.useForm();
+  const canManageCollectors = profile.admin || perms?.includes('/collection/site');
   const canWrite = profile.admin || perms?.includes('/collection/write');
   const canDelete = profile.admin || perms?.includes('/collection/delete');
   const load = () => {
@@ -58,7 +59,7 @@ export default function Management({ onClose }: { onClose: () => void }) {
       <Button onClick={load}>{t('refresh')}</Button>
       <Tabs>
         <Tabs.TabPane tab={t('collectors')} key='collectors'>
-          {profile.admin && (
+          {canManageCollectors && (
             <Button
               className='mb-2'
               onClick={() => {
@@ -81,7 +82,7 @@ export default function Management({ onClose }: { onClose: () => void }) {
               {
                 title: '',
                 render: (_, c) =>
-                  profile.admin && (
+                  canManageCollectors && (
                     <Space>
                       <Button
                         onClick={() => {
@@ -196,7 +197,7 @@ export default function Management({ onClose }: { onClose: () => void }) {
               {
                 title: '',
                 render: (_, p) =>
-                  profile.admin && (
+                  canManageCollectors && (
                     <Button onClick={() => Modal.confirm({ title: t('confirm_rollback'), onOk: () => action(`publications/${p.id}/rollback`, RequestMethod.Post) })}>
                       {t('rollback')}
                     </Button>

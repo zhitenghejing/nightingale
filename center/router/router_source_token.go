@@ -26,6 +26,11 @@ const maxBoardTokenTTL int64 = 99*365*24*3600 + 24*3600
 
 // sourceTokenAdd 生成新的源令牌
 func (rt *Router) sourceTokenAdd(c *gin.Context) {
+	// A managed site never honors anonymous tokens. Do not mint one that
+	// could spring into effect after a change to standalone mode.
+	if rt.Center.SiteAccess.Enable {
+		ginx.Bomb(http.StatusForbidden, "anonymous sharing is disabled on managed sites")
+	}
 	var f models.SourceToken
 	ginx.BindJSON(c, &f)
 
@@ -65,6 +70,21 @@ func (rt *Router) sourceTokenAdd(c *gin.Context) {
 		// 规范化回解析结果，避免 `05`、`5 ` 这类写入形态与 boardGet 读取时
 		// fmt.Sprintf("%d", board.Id) 的形态对不上
 		f.SourceId = strconv.FormatInt(boardId, 10)
+	} else {
+		me := c.MustGet("user").(*models.User)
+		rt.requireOperation(me, "/alert-his-events")
+		rt.requireOperation(me, "/alert-his-events/export")
+		eventID, err := strconv.ParseInt(f.SourceId, 10, 64)
+		if err != nil || eventID <= 0 || f.ExpireAt <= 0 {
+			ginx.Bomb(http.StatusBadRequest, "event and expiration are required")
+		}
+		event, err := models.AlertHisEventGetById(rt.Ctx, eventID)
+		ginx.Dangerous(err)
+		if event == nil {
+			ginx.Bomb(http.StatusNotFound, "no such event")
+		}
+		rt.bgroCheckAllowMissing(c, event.GroupId)
+		f.SourceId = strconv.FormatInt(eventID, 10)
 	}
 
 	token := uuid.New().String()
@@ -89,7 +109,7 @@ func (rt *Router) sourceTokenAdd(c *gin.Context) {
 // 业务组的只读成员也会通过。而这三个接口的能力比「把看板设为 public」更敏感——
 // 签发一条令牌等于把看板配置连同板内全部数据源的匿名查询能力交给任意第三方，
 // 且链接在过期前持续有效（即便签发者之后被移出业务组）。对齐同等能力的
-// PUT /board/:bid/public：它要求 perm("/dashboards/put") + bgrwCheck。
+// PUT /board/:bid/public：它要求 perm("/dashboards/put") + perm("/dashboards/share") + bgrwCheck。
 //
 // 列表接口同样按写权限判定，不给只读成员开口子：SourceTokenGets 的响应里带
 // token 原文，能列举就等于能拿到一条可用的匿名链接转发出去，与签发无实质差别。
@@ -110,12 +130,8 @@ func (rt *Router) checkBoardTokenOwner(c *gin.Context, sourceId string) int64 {
 		// 权限点在 handler 内判定而不是挂到路由上：POST /source-token 是 board 与
 		// event 两种令牌共用的入口，挂 rt.perm("/dashboards/put") 会让原有的事件
 		// 分享也要求仪表盘写权限。这里只对 board 分支生效，event 流程不受影响。
-		can, err := me.CheckPerm(rt.Ctx, "/dashboards/put")
-		ginx.Dangerous(err)
-		if !can {
-			ginx.Bomb(http.StatusForbidden, "forbidden")
-		}
-
+		rt.requireOperation(me, "/dashboards/put")
+		rt.requireOperation(me, "/dashboards/share")
 		rt.bgrwCheck(c, board.GroupId)
 	}
 

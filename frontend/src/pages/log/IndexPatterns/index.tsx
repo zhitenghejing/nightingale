@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { Button, Input, Modal, Tag, message } from 'antd';
 import _ from 'lodash';
@@ -42,6 +43,7 @@ const SortableBody = SortableContainer((props: React.HTMLAttributes<HTMLTableSec
 const SortableRow = SortableElement((props: React.HTMLAttributes<HTMLTableRowElement>) => <tr {...props} />);
 
 export default function Servers() {
+  const can = useCanOperate();
   const { t } = useTranslation('es-index-patterns');
   const { groupedDatasourceList, datasourceList } = useContext(CommonStateContext);
   const [search, setSearch] = useState('');
@@ -117,21 +119,23 @@ export default function Servers() {
                   }}
                   placeholder='Search index pattern'
                 />
-                <Button
-                  type='primary'
-                  onClick={() => {
-                    FormModal({
-                      mode: 'create',
-                      indexPatterns: data,
-                      datasourceList: groupedDatasourceList.elasticsearch,
-                      onOk: () => {
-                        fetchData();
-                      },
-                    });
-                  }}
-                >
-                  {t('create_btn')}
-                </Button>
+                {can('/log/index-patterns/add') && (
+                  <Button
+                    type='primary'
+                    onClick={() => {
+                      FormModal({
+                        mode: 'create',
+                        indexPatterns: data,
+                        datasourceList: groupedDatasourceList.elasticsearch,
+                        onOk: () => {
+                          fetchData();
+                        },
+                      });
+                    }}
+                  >
+                    {t('create_btn')}
+                  </Button>
+                )}
               </div>
               <EnhancedTable
                 className='mt-2'
@@ -145,6 +149,7 @@ export default function Servers() {
                 rowActions={(record) => ({
                   inline: [
                     {
+                      visible: can('/log/index-patterns/put'),
                       key: 'config',
                       text: t('common:btn.config'),
                       onClick: () => {
@@ -172,6 +177,7 @@ export default function Servers() {
                       },
                     },
                     {
+                      visible: can('/log/index-patterns/put'),
                       key: 'edit',
                       icon: 'edit',
                       text: t('common:btn.edit'),
@@ -188,6 +194,7 @@ export default function Servers() {
                       },
                     },
                     {
+                      visible: can('/log/index-patterns/del'),
                       key: 'delete',
                       icon: 'delete',
                       danger: true,
@@ -213,7 +220,7 @@ export default function Servers() {
                     width: 40,
                     className: 'index-pattern-sort-col',
                     render: () => {
-                      return <DragHandle disabled={saving} />;
+                      return <DragHandle disabled={!can('/log/index-patterns/put') || saving} />;
                     },
                   },
                   {
@@ -245,6 +252,7 @@ export default function Servers() {
                           helperClass='index-pattern-row-dragging'
                           hideSortableGhost
                           onSortEnd={async ({ oldIndex, newIndex }) => {
+                            if (!can('/log/index-patterns/put')) return;
                             if (saving || oldIndex === newIndex) return;
 
                             const oldData = data;

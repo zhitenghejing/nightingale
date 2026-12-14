@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/cmdb"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -23,7 +24,21 @@ type rackAlert struct {
 
 func (rt *Router) cmdbRackAlerts(c *gin.Context, user cmdb.User) {
 	c.Header("Cache-Control", "no-store")
-	allowed, err := rt.CMDB.Store.CanRead(c.Request.Context(), user)
+	identity, managed := siteaccess.ManagedIdentity(c.Request.Context())
+	var allowed bool
+	var err error
+	if managed && identity.LocalWeb {
+		allowed, err = c.MustGet("user").(*models.User).CheckPerm(rt.Ctx, "/alert-cur-events")
+	} else {
+		allowed, err = rt.CMDB.Store.CanRead(c.Request.Context(), user)
+		if !allowed && err == nil {
+			me := c.MustGet("user").(*models.User)
+			allowed, err = me.CheckPerm(rt.Ctx, "/targets/racks")
+			if allowed && err == nil {
+				allowed, err = me.CheckPerm(rt.Ctx, "/alert-cur-events")
+			}
+		}
+	}
 	ginx.Dangerous(err)
 	if !allowed {
 		ginx.Bomb(http.StatusForbidden, "没有该 CMDB 操作权限，请联系管理员授权")

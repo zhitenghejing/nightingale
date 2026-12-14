@@ -137,6 +137,10 @@ func (rt *Router) EnsureAssistantChat(userID int64, chatID string, page models.A
 //   - non-0   — the response carries semantic meaning (409 chat-busy, 500
 //     stream-init-fail). Caller should ginx.Bomb(status, msg).
 func (rt *Router) StartAssistantMessage(userID int64, chat *models.AssistantChat, query models.AssistantMessageQuery, lang string) (*MessageStartResult, int, error) {
+	return rt.startAssistantMessage(userID, chat, query, lang, nil)
+}
+
+func (rt *Router) startAssistantMessage(userID int64, chat *models.AssistantChat, query models.AssistantMessageQuery, lang string, reauthorize func(context.Context) bool) (*MessageStartResult, int, error) {
 	mode, modeErr := assistantQueryMode(query)
 	if modeErr != nil {
 		return nil, http.StatusBadRequest, modeErr
@@ -208,6 +212,23 @@ func (rt *Router) StartAssistantMessage(userID int64, chat *models.AssistantChat
 
 	// 15min headroom — covers worst-case multi-tool agent flows.
 	runCtx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	if reauthorize != nil {
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				if !reauthorize(runCtx) {
+					cancel()
+					return
+				}
+				select {
+				case <-runCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 	go rt.processAssistantMessage(runCtx, cancel, lock, state, streamID, userID, lang)
 
 	return &MessageStartResult{
