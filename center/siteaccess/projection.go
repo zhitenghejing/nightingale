@@ -79,8 +79,18 @@ type Grant struct {
 
 func (g Grant) localWeb() bool { return g.Channel == "web" && g.WebScope == localWebScope }
 
-func (g Grant) validScope() bool {
-	return (g.WebScope == "" && len(g.GroupIDs) > 0) || (g.localWeb() && len(g.GroupIDs) == 0)
+// Apply the same issuer and scope restrictions when acknowledging a grant
+// and when serving a request from a previously stored snapshot.
+func (g Grant) validFor(person Person, cfg Config) bool {
+	if person.Issuer != cfg.Issuer {
+		if cfg.GVALocalMobileIssuer == "" || person.Issuer != cfg.GVALocalMobileIssuer || person.Kind != "employee" || g.Channel != "mobile" {
+			return false
+		}
+	}
+	if g.localWeb() {
+		return person.Kind == "engineer" && len(g.GroupIDs) == 0
+	}
+	return g.WebScope == "" && len(g.GroupIDs) > 0
 }
 
 type Snapshot struct {
@@ -118,6 +128,12 @@ func validOrigin(origin string) bool {
 		u.Path == "" && u.RawQuery == "" && u.Fragment == ""
 }
 
+func isGVALocalMobileIssuer(raw string) bool {
+	issuer, err := url.Parse(raw)
+	return err == nil && issuer.Scheme == "https" && issuer.Hostname() != "" && issuer.User == nil &&
+		issuer.EscapedPath() == "/api/site-wechat/local" && issuer.RawQuery == "" && !issuer.ForceQuery && issuer.Fragment == ""
+}
+
 func readKey(path string) ([]byte, error) {
 	if path == "" {
 		return nil, nil
@@ -143,7 +159,8 @@ func New(cfg Config, db *gorm.DB, cache storage.Redis) (*Service, error) {
 	}
 	issuer, err := url.Parse(cfg.Issuer)
 	if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil ||
-		issuer.RawQuery != "" || issuer.Fragment != "" {
+		issuer.RawQuery != "" || issuer.Fragment != "" || isGVALocalMobileIssuer(cfg.Issuer) ||
+		cfg.GVALocalMobileIssuer != "" && !isGVALocalMobileIssuer(cfg.GVALocalMobileIssuer) {
 		return nil, errors.New("site access requires a configured HTTPS issuer")
 	}
 	cert, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
@@ -305,12 +322,17 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 		}
 		identities := make(map[string]int)
 		legacyNames := make(map[string]int)
-		people := make(map[string]bool)
+		people := make(map[string]Person)
 		for _, person := range snapshot.People {
-			if people[person.ID] {
+			localMobile := s.cfg.GVALocalMobileIssuer != "" && person.Issuer == s.cfg.GVALocalMobileIssuer && person.Kind == "employee"
+			if person.ID == "" || person.Subject == "" || person.Issuer != s.cfg.Issuer && !localMobile ||
+				person.Kind != "engineer" && person.Kind != "employee" {
+				return errors.New("invalid person in site snapshot")
+			}
+			if _, exists := people[person.ID]; exists {
 				return errors.New("duplicate person in site snapshot")
 			}
-			people[person.ID] = true
+			people[person.ID] = person
 			if person.Active {
 				identities[person.Issuer+"\x00"+person.Subject]++
 				if person.Kind == "employee" && person.LocalUsername != "" {
@@ -323,11 +345,12 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			if !grant.Active || !now.Before(grant.EndsAt) {
 				continue
 			}
-			if !people[grant.PersonID] || grant.ID == "" || grant.Version == 0 ||
+			person, exists := people[grant.PersonID]
+			if !exists || grant.ID == "" || grant.Version == 0 ||
 				(grant.Channel != "web" && grant.Channel != "mobile" && grant.Channel != "notify") {
 				return errors.New("invalid active grant in site snapshot")
 			}
-			if !grant.validScope() {
+			if !grant.validFor(person, s.cfg) {
 				continue
 			}
 			if activeGrants[grant.PersonID] == nil {
@@ -344,10 +367,6 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			ack.FailedPersonIDs = append(ack.FailedPersonIDs, personID)
 		}
 		for index, person := range snapshot.People {
-			if person.ID == "" || person.Issuer != s.cfg.Issuer || person.Subject == "" ||
-				(person.Kind != "engineer" && person.Kind != "employee") {
-				return errors.New("invalid person in site snapshot")
-			}
 			if !person.Active {
 				continue
 			}
@@ -371,9 +390,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				continue
 			}
 			var link models.SiteAccessUser
-			if person.Kind == "employee" && person.LocalUsername == "" {
-				// A new customer is not materialized by polling. Once the
-				// confirmed LAN login created it, poll can acknowledge its grants.
+			if person.Kind == "employee" && person.LocalUsername == "" && grants["web"].ID == "" && grants["mobile"].ID == "" {
 				err := tx.First(&link, "person_id = ?", person.ID).Error
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					continue
@@ -432,14 +449,21 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				rejectMapping(index, person.ID)
 				continue
 			}
+			if link.Generated && link.Issuer == s.cfg.Issuer && (user.Belong == managedOwner || user.Belong == "oidc") {
+				if err := tx.Model(&models.User{}).Where("id = ? AND belong = ?", user.Id, user.Belong).
+					UpdateColumn("belong", models.ManagedOIDCSource).Error; err != nil {
+					return err
+				}
+			}
 			if user.IsDisabled() {
 				continue
 			}
 			for _, grant := range grants {
-				if grant.Channel == "web" && (person.Kind != "engineer" || s.webDiscoveryPending()) {
+				if grant.Channel == "web" && s.webDiscoveryPending() {
 					continue
 				}
-				ready, err := grantReady(ctx, tx, user, link, grant, groups)
+				auth := s.grantAccess(user, link, grant)
+				ready, err := auth.ready(ctx, tx, groups)
 				if err != nil {
 					return err
 				}
@@ -488,15 +512,15 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 	return ack, err
 }
 
-func grantReady(ctx context.Context, tx *gorm.DB, user *models.User, link models.SiteAccessUser, grant Grant, known map[int64]struct{}) (bool, error) {
-	auth := access{grant: grant, user: user, link: link}
+func (auth access) ready(ctx context.Context, tx *gorm.DB, known map[int64]struct{}) (bool, error) {
+	grant := auth.grant
 	if grant.localWeb() {
-		return link.LocalWeb, nil
+		return auth.link.LocalWeb, nil
 	}
 	if grant.Channel == "web" {
 		// The grant fixes which business groups may be maintained. Native local
 		// roles independently determine the menus and operations for this user.
-		local, err := models.MyBusiGroupIds(nctx.NewContext(ctx, tx, true), user.Id)
+		local, err := models.MyBusiGroupIds(nctx.NewContext(ctx, tx, true), auth.user.Id)
 		if err != nil {
 			return false, err
 		}
@@ -580,7 +604,7 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 				return link, errProtectedLocal
 			}
 		}
-		if hasWeb && (link.WebPresetPending || link.ChannelOnly) {
+		if person.Kind == "engineer" && hasWeb && (link.WebPresetPending || link.ChannelOnly) {
 			if err := applyFirstWebPreset(tx, &link, person, localWeb); err != nil {
 				if errors.Is(err, errIdentityMapping) {
 					// Preserve first-Web eligibility for a later sync. Keep
@@ -646,26 +670,14 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 			return link, errIdentityMapping
 		}
 	} else {
-		// A new engineer can receive mobile or notification access first.
-		// Reserve the verified username, but wait for a Web grant to apply its ACL.
-		link.ChannelOnly = person.Kind == "engineer" && !hasWeb
-		link.WebPresetPending = link.ChannelOnly && person.Username != ""
+		// A grant can arrive before the first employee login or engineer Web
+		// grant. Reserve the identity without assigning native permissions yet.
+		link.ChannelOnly = person.Kind == "employee" || !hasWeb
+		link.WebPresetPending = person.Kind == "engineer" && !hasWeb && person.Username != ""
 		username := legacySiteName(person.ID)
 		var teamID int64
 		if person.Kind == "employee" {
-			// Only the directory login name is a candidate for new accounts.
-			// LocalUsername was handled above as an explicit legacy binding.
-			if person.Username != "" {
-				username = person.Username
-			}
-			if protectedLocal(&models.User{Username: username}, s.cfg.LANEmergencyUsers) ||
-				strings.HasPrefix(strings.ToLower(username), "zt_") || strings.ContainsFunc(username, unicode.IsSpace) ||
-				utf8.RuneCountInString(username) > 64 || str.Dangerous(username) ||
-				utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
-				return link, errIdentityMapping
-			}
-			var err error
-			teamID, err = employeeTeam(tx)
+			username, err = s.employeeUsername(person)
 			if err != nil {
 				return link, err
 			}
@@ -688,9 +700,7 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 		switch {
 		case localWeb:
 			user.Roles = cconf.MaintainerRole
-		case person.Kind == "employee":
-			user.Roles = cconf.EmployeeRole
-		case hasWeb:
+		case person.Kind == "engineer" && hasWeb:
 			if err := ensureLegacyWebRole(tx); err != nil {
 				return link, err
 			}
@@ -723,6 +733,20 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 
 func legacySiteName(personID string) string {
 	return "v17_" + digest(personID)[:24]
+}
+
+func (s *Service) employeeUsername(person Person) (string, error) {
+	username := person.Username
+	if username == "" {
+		username = legacySiteName(person.ID)
+	}
+	if protectedLocal(&models.User{Username: username}, s.cfg.LANEmergencyUsers) ||
+		strings.HasPrefix(strings.ToLower(username), "zt_") || strings.ContainsFunc(username, unicode.IsSpace) ||
+		utf8.RuneCountInString(username) > 64 || str.Dangerous(username) ||
+		utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
+		return "", errIdentityMapping
+	}
+	return username, nil
 }
 
 func engineerUsername(person Person) (string, error) {
@@ -822,6 +846,45 @@ func createPrivateTeam(tx *gorm.DB, link *models.SiteAccessUser, now time.Time) 
 		return nil
 	}
 	return tx.Create(&models.UserGroupMember{GroupId: group.Id, UserId: link.LocalID}).Error
+}
+
+// Only an untouched, newly provisioned employee can receive the first-login
+// preset. Older mappings and local administrator decisions remain authoritative.
+func (s *Service) applyFirstEmployeePreset(tx *gorm.DB, link models.SiteAccessUser, person Person) error {
+	var user models.User
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", link.LocalID).Error; err != nil {
+		return err
+	}
+	if user.IsDisabled() || user.IsAdmin() {
+		return errForbidden
+	}
+	var memberships int64
+	if err := tx.Model(&models.UserGroupMember{}).Where("user_id = ?", link.LocalID).Count(&memberships).Error; err != nil {
+		return err
+	}
+	if user.Roles == "" && memberships == 0 && user.Belong == models.ManagedOIDCSource &&
+		(user.Username == legacySiteName(person.ID) || user.Username == person.Username) {
+		username, err := s.employeeUsername(person)
+		if err != nil {
+			return err
+		}
+		if username != user.Username {
+			if err := requireUnusedUsername(tx, username); err != nil {
+				return err
+			}
+		}
+		teamID, err := employeeTeam(tx)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&user).Updates(map[string]any{"username": username, "roles": cconf.EmployeeRole}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&models.UserGroupMember{GroupId: teamID, UserId: link.LocalID}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Model(&link).Update("channel_only", false).Error
 }
 
 func employeeTeam(tx *gorm.DB) (int64, error) {
@@ -951,6 +1014,9 @@ func (s *Service) LocalEmployee(ctx context.Context, issuer, subject string) (*m
 // LoginEmployee uses the verified OIDC name only for older rosters that lack
 // a login name. It can never select a pre-existing local identity by name.
 func (s *Service) LoginEmployee(ctx context.Context, issuer, subject, login string) (*models.User, uint64, error) {
+	if issuer != s.cfg.Issuer {
+		return nil, 0, errForbidden
+	}
 	var user *models.User
 	var sessionVersion uint64
 	now := time.Now()
@@ -969,6 +1035,11 @@ func (s *Service) LoginEmployee(ctx context.Context, issuer, subject, login stri
 			link, err := s.ensureUser(tx, person, now, nil)
 			if err != nil {
 				return err
+			}
+			if link.Generated && link.ChannelOnly {
+				if err := s.applyFirstEmployeePreset(tx, link, person); err != nil {
+					return err
+				}
 			}
 			user, err = models.UserGetById(nctx.NewContext(ctx, tx, true), link.LocalID)
 			if err != nil {
@@ -1057,6 +1128,9 @@ func managedLocalLink(db *gorm.DB, id int64, emergencyUsers []string) (*models.S
 	}
 	if err != nil {
 		return nil, err
+	}
+	if isGVALocalMobileIssuer(link.Issuer) {
+		return nil, nil
 	}
 	// A conflicting historical mapping must never disable native recovery.
 	if !link.IsEngineer() {

@@ -182,7 +182,7 @@ func TestMySQLManagedSiteUpgrade(t *testing.T) {
 	migration, _, ok := strings.Cut(section, "-- End V1.7 managed site access.")
 	require.True(t, ok)
 	require.NoError(t, db.Exec("CREATE TABLE site_access_user(local_id BIGINT PRIMARY KEY, `generated` BOOLEAN, group_id BIGINT);"+
-		"INSERT INTO site_access_user VALUES (1,TRUE,21),(2,FALSE,0);"+
+		"INSERT INTO site_access_user VALUES (1,TRUE,21),(2,FALSE,0),(3,TRUE,0);"+
 		"CREATE TABLE site_access_audit(id BIGINT PRIMARY KEY, operation VARCHAR(191));"+
 		"INSERT INTO site_access_audit VALUES (42,'/targets')").Error)
 	// A module upgrade can run before the core user schema is ready.
@@ -190,7 +190,7 @@ func TestMySQLManagedSiteUpgrade(t *testing.T) {
 	require.NoError(t, db.Exec("CREATE TABLE users(id BIGINT PRIMARY KEY)").Error)
 	require.NoError(t, db.Exec(migration).Error)
 	require.NoError(t, db.Exec("ALTER TABLE users ADD COLUMN belong VARCHAR(100);"+
-		"INSERT INTO users VALUES (1,'v17-control'),(2,'v17-control')").Error)
+		"INSERT INTO users VALUES (1,'v17-control'),(2,'v17-control'),(3,'oidc'),(4,'oidc')").Error)
 	for i := 0; i < 2; i++ {
 		require.NoError(t, db.Exec(migration).Error)
 		var n int64
@@ -200,6 +200,6 @@ func TestMySQLManagedSiteUpgrade(t *testing.T) {
 		require.EqualValues(t, 1, n)
 		var sources []string
 		require.NoError(t, db.Table("users").Order("id").Pluck("belong", &sources).Error)
-		require.Equal(t, []string{"OIDC", "v17-control"}, sources)
+		require.Equal(t, []string{"OIDC", "v17-control", "OIDC", "oidc"}, sources)
 	}
 }

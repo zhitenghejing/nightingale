@@ -5,9 +5,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (rt *Router) configCollectionIcons(pages, group *gin.RouterGroup) {
+func (rt *Router) configCollectionIcons(pages, group *gin.RouterGroup, catalog *collection.Store) {
 	group.GET("/icons", func(c *gin.Context) {
-		icons, err := rt.Collection.Icons()
+		icons, err := catalog.Icons()
 		collectionReply(c, icons, err)
 	})
 	group.POST("/icons", rt.perm("/components/put"), rt.siteMaintenance(), func(c *gin.Context) {
@@ -21,13 +21,13 @@ func (rt *Router) configCollectionIcons(pages, group *gin.RouterGroup) {
 			collectionReply(c, nil, err)
 			return
 		}
-		icon, err := rt.Collection.AddIcon(scope, input)
+		icon, err := catalog.AddIcon(scope, input)
 		collectionReply(c, icon, err)
 	})
 	// Like builtin integration icons, immutable artwork is usable in normal <img>
 	// elements. It contains no device data and cannot execute as a document.
 	pages.GET("/collection/icons/:id/content", func(c *gin.Context) {
-		raw, mime, err := rt.Collection.IconContent(c.Param("id"))
+		raw, mime, err := catalog.IconContent(c.Param("id"))
 		if err != nil {
 			collectionReply(c, nil, err)
 			return

@@ -38,8 +38,8 @@ type SiteAccessUser struct {
 	GroupID   int64  `gorm:"not null;default:0"`
 	Generated bool   `gorm:"not null;default:false"`
 	LocalWeb  bool   `gorm:"not null;default:false"`
-	// Set only for new engineers provisioned without any native Web role.
-	// An older user with locally cleared roles must not inherit channel access.
+	// New accounts awaiting an employee login or an engineer Web grant.
+	// Clearing roles on an older account must never reactivate a preset.
 	ChannelOnly bool `gorm:"not null;default:false"`
 	// Only newly created, machine-only engineers can receive a first Web preset.
 	WebPresetPending     bool  `gorm:"not null;default:false"`

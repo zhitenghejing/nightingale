@@ -155,6 +155,8 @@ type TopologyConfig struct {
 type CollectionConfig struct {
 	// BackgroundDisabled serves APIs on a secondary Center without duplicate collection workers.
 	BackgroundDisabled bool
+	// ManagementDisabled explicitly opts out, including on the first upgrade from Enable=false.
+	ManagementDisabled bool
 	Enable             bool
 	ProviderEnable     bool
 	KeyFile            string
@@ -180,6 +182,9 @@ type SiteAccessConfig struct {
 	MobileKeyFile         string
 	NotifyKeyFile         string
 	Issuer                string
+	GVALocalMobileIssuer  string
+	CustomerMobileRole    string
+	CustomerMobileTeam    string
 	ClientID              string
 	OIDCSecretFile        string
 	OIDCBackchannelURL    string

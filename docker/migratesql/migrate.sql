@@ -1033,7 +1033,7 @@ DEALLOCATE PREPARE site_upgrade;
 -- Module-only upgrades may run before the core user schema exists.
 -- Center repeats this idempotent change after the user schema is ready.
 SELECT IF(COUNT(*) = 2,
-  'UPDATE users SET belong = ''OIDC'' WHERE belong = ''v17-control'' AND id IN (SELECT local_id FROM site_access_user WHERE `generated` = TRUE)',
+  'UPDATE users SET belong = ''OIDC'' WHERE CAST(belong AS BINARY) IN (''v17-control'', ''oidc'') AND id IN (SELECT local_id FROM site_access_user WHERE `generated` = TRUE)',
   'DO 0')
   INTO @site_source_update
   FROM information_schema.columns

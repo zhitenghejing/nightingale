@@ -71,6 +71,8 @@ export interface Probe {
 export const collectionRequest = (path: string, method = RequestMethod.Get, data?: unknown, headers?: Record<string, string>): Promise<any> =>
   request(`/api/n9e/collection/${path}`, { method, data, headers, silence: true }).then((res) => res.dat);
 export const collectionEnabled = (): Promise<boolean> => collectionRequest('features').then((r) => r.enabled);
+// Older Centers only exposed the catalog together with managed collection.
+export const templateCatalogEnabled = (): Promise<boolean> => collectionRequest('features').then((r) => r.catalog_enabled ?? r.enabled);
 export const getCollectors = (): Promise<Collector[]> => collectionRequest('collectors');
 export type CollectorOption = Pick<Collector, 'id' | 'name' | 'agent_ident' | 'datasource_id'> & { enabled: boolean };
 export const getCollectorOptions = (): Promise<CollectorOption[]> => collectionRequest('collector-options');

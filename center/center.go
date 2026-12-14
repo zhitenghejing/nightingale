@@ -89,9 +89,14 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
-	if err := ormx.RetireUnusedRoles(db, config.HTTP.ProxyAuth.DefaultRoles, sso.DisabledTemplates()); err != nil {
+	loginRoles := append([]string{config.Center.SiteAccess.CustomerMobileRole}, config.HTTP.ProxyAuth.DefaultRoles...)
+	if err := ormx.RetireUnusedRoles(db, loginRoles, sso.DisabledTemplates()); err != nil {
 		logxClean()
 		return nil, fmt.Errorf("retire unused stock roles: %w", err)
+	}
+	if err := resolveCollectionDefaults(db, &config.Center.Collection); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("initialize collection management defaults: %w", err)
 	}
 	// Event identity columns are required even while the channel is disabled:
 	// ordinary alert persistence writes the same model. Never serve a partial DB.
@@ -271,12 +276,14 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	pushgwRouter := pushgwrt.New(config.HTTP, config.Pushgw, config.Alert, targetCache, busiGroupCache, idents, metas, writers, ctx)
 	collectionCancel := func() {}
 	collectionWait := func() {}
+	// Catalog metadata needs only the Center database. Device and provider routes still require collection keys.
+	collectionStore := &collection.Store{DB: db}
 	if config.Center.Collection.Enable {
-		keys, keyErr := collection.LoadKeyring(config.Center.Collection.KeyFile)
+		keys, keyErr := collection.LoadOrCreateKeyring(db, config.Center.Collection.KeyFile)
 		if keyErr != nil {
-			return nil, keyErr
+			return nil, fmt.Errorf("initialize collection keyring %q: %w", config.Center.Collection.KeyFile, keyErr)
 		}
-		collectionStore := &collection.Store{DB: db, Keys: keys, RemoteAccess: centerRouter.RemoteAccess, Writers: map[string]bool{}, MaxDevices: config.Center.Collection.MaxDevices, MaxBytes: config.Center.Collection.MaxConfigBytes, FutureSeconds: config.Center.Collection.FutureSeconds}
+		collectionStore = &collection.Store{DB: db, Keys: keys, RemoteAccess: centerRouter.RemoteAccess, Writers: map[string]bool{}, MaxDevices: config.Center.Collection.MaxDevices, MaxBytes: config.Center.Collection.MaxConfigBytes, FutureSeconds: config.Center.Collection.FutureSeconds}
 		for username := range config.HTTP.APIForAgent.BasicAuth {
 			if _, sharedServiceIdentity := config.HTTP.APIForService.BasicAuth[username]; !sharedServiceIdentity {
 				collectionStore.Writers[username] = true
@@ -285,9 +292,12 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		if err = collectionStore.Migrate(); err != nil {
 			return nil, fmt.Errorf("initialize collection schema: %w", err)
 		}
-		if err = collectionStore.EnsureBuiltinCatalog(); err != nil {
-			return nil, fmt.Errorf("initialize bundled collection templates: %w", err)
-		}
+	}
+	if err = collectionStore.EnsureBuiltinCatalog(); err != nil {
+		return nil, fmt.Errorf("initialize bundled collection templates: %w", err)
+	}
+	centerRouter.TemplateCatalog = collectionStore
+	if config.Center.Collection.Enable {
 		if !config.Center.Collection.BackgroundDisabled {
 			if err = collectionStore.SyncReachability(); err != nil {
 				return nil, fmt.Errorf("initialize default ICMP collection: %w", err)

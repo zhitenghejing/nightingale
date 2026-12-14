@@ -4,9 +4,57 @@ import (
 	"testing"
 
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/aop"
 	"github.com/ccfos/nightingale/v6/pkg/collection"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCollectionFeaturesForIndependentPagePermissions(t *testing.T) {
+	r, rt, _, _ := collectionRouterFixture(t)
+	const prefix = "/api/n9e/collection/"
+	get := func(path string) int {
+		return collectionCall(r, "GET", prefix+path, nil, "collection-reader").Code
+	}
+	for _, operation := range []string{"/targets", "/components"} {
+		require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", []string{operation}))
+		require.Equal(t, 200, get("features"), operation)
+		require.Equal(t, 403, get("devices"), operation)
+		require.Equal(t, 403, get("credentials"), operation)
+	}
+	require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", nil))
+	require.Equal(t, 403, get("features"))
+}
+
+func TestTemplateCatalogWithoutManagedCollection(t *testing.T) {
+	_, rt, _, _ := collectionRouterFixture(t)
+	db := rt.Ctx.DB
+	require.NoError(t, db.AutoMigrate(&models.BuiltinComponent{}, &models.BuiltinMetric{}, &models.BuiltinPayload{}))
+	rt.Center.Collection.Enable = false
+	rt.Collection = nil
+	rt.CollectionStatus = nil
+	rt.TemplateCatalog = &collection.Store{DB: db}
+	require.NoError(t, rt.TemplateCatalog.EnsureBuiltinCatalog())
+	r := gin.New()
+	r.Use(aop.Recovery())
+	rt.configCollection(r, r.Group("/api/n9e"))
+
+	const prefix = "/api/n9e/collection/"
+	features := collectionCall(r, "GET", prefix+"features", nil, "collection-reader")
+	require.Equal(t, 200, features.Code)
+	require.Contains(t, features.Body.String(), `"enabled":false`)
+	require.Contains(t, features.Body.String(), `"catalog_enabled":true`)
+	for _, path := range []string{"catalog", "icons"} {
+		require.Equal(t, 401, collectionCall(r, "GET", prefix+path, nil, "").Code)
+		require.Equal(t, 200, collectionCall(r, "GET", prefix+path, nil, "collection-reader").Code)
+	}
+	category := models.MonitorCategory{Name: "Test category"}
+	require.Equal(t, 403, collectionCall(r, "PUT", prefix+"categories", category, "collection-reader").Code)
+	require.Equal(t, 200, collectionCall(r, "PUT", prefix+"categories", category, "collection-admin").Code)
+	for _, path := range []string{prefix + "devices", prefix + "credentials", prefix + "collectors", "/v1/n9e/collection/configs"} {
+		require.Equal(t, 404, collectionCall(r, "GET", path, nil, "collection-admin").Code, path)
+	}
+}
 
 func TestCatalogMoveRoutesRequireAdministratorAndRejectStaleOrInvalidMoves(t *testing.T) {
 	r, rt, _, _ := collectionRouterFixture(t)

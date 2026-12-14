@@ -13,7 +13,7 @@ import (
 
 // RetireUnusedRoles runs once at Center startup, after the stock operation
 // upgrades and before directory sync. A role can be recreated locally later.
-func RetireUnusedRoles(db *gorm.DB, proxyRoles []string, templates map[string]string) error {
+func RetireUnusedRoles(db *gorm.DB, configuredRoles []string, templates map[string]string) error {
 	const marker = "n9e.retire-stock-roles.v1"
 	for _, table := range []any{&InitRole{}, &InitRoleOperation{}, &InitUser{}, &InitSSOConfig{}, &InitConfig{}} {
 		if !db.Migrator().HasTable(table) {
@@ -57,7 +57,7 @@ func RetireUnusedRoles(db *gorm.DB, proxyRoles []string, templates map[string]st
 		}
 		providerRoles, resolved := loginRoleReferences(providers)
 		referenced := make(map[string]bool)
-		for _, value := range append(append(users, proxyRoles...), providerRoles...) {
+		for _, value := range append(append(users, configuredRoles...), providerRoles...) {
 			for _, name := range strings.Fields(value) {
 				referenced[strings.ToLower(name)] = true
 			}

@@ -24,12 +24,14 @@ func TestMigrateManagedOIDCSource(t *testing.T) {
 		{Id: 5, Username: "linked", Belong: "v17-control"},
 		{Id: 6, Username: "unmapped", Belong: "v17-control"},
 		{Id: 7, Username: "v17_engineer", Belong: "v17-control", Roles: "v17-maintainer"},
+		{Id: 8, Username: "mobile_customer", Belong: "oidc"},
 	}
 	links := []models.SiteAccessUser{
 		{PersonID: "engineer", LocalID: 2, Generated: true, LocalWeb: true, DefaultTeamID: 1},
 		{PersonID: "employee", LocalID: 3, Generated: true},
 		{PersonID: "existing", LocalID: 5, Generated: false},
 		{PersonID: "legacy", LocalID: 7, Generated: true, GroupID: 4},
+		{PersonID: "customer", LocalID: 8, Generated: true},
 	}
 	membership := models.UserGroupMember{GroupId: 1, UserId: 2}
 	require.NoError(t, db.Create(&users).Error)
@@ -41,6 +43,7 @@ func TestMigrateManagedOIDCSource(t *testing.T) {
 	var got []models.User
 	require.NoError(t, db.Order("id").Find(&got).Error)
 	users[1].Belong, users[2].Belong, users[6].Belong = "OIDC", "OIDC", "OIDC"
+	users[7].Belong = "OIDC"
 	require.Equal(t, users, got)
 	var mapped []models.SiteAccessUser
 	require.NoError(t, db.Order("local_id").Find(&mapped).Error)

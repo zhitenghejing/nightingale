@@ -9,8 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -188,6 +190,236 @@ func TestManagedEngineerOIDCSource(t *testing.T) {
 	if _, _, err := s.LocalEmployee(context.Background(), eng.Issuer, eng.Subject); err == nil {
 		t.Fatal("engineer admitted as an employee based on account source")
 	}
+}
+
+func TestCustomerWebUsesExistingLocalBusinessGroup(t *testing.T) {
+	s, snapshot, actor := fixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	user := models.User{Username: "site-customer", Roles: managedRole}
+	group := models.UserGroup{Name: "site-customers"}
+	for _, record := range []any{&user, &group} {
+		if err := s.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, record := range []any{&models.UserGroupMember{GroupId: group.Id, UserId: user.Id},
+		&models.BusiGroupMember{BusiGroupId: 1, UserGroupId: group.Id, PermFlag: "ro"}} {
+		if err := s.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	person := Person{ID: "site-customer", Issuer: actor.Issuer, Subject: "customer-subject", Kind: "employee", Active: true, LocalUsername: user.Username}
+	grant := Grant{ID: "customer-web", PersonID: person.ID, Channel: "web", Version: 1, StartsAt: now.Add(-time.Minute),
+		EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true}
+	snapshot.Version++
+	snapshot.People = append(snapshot.People, person)
+	snapshot.Grants = append(snapshot.Grants, grant)
+	ack, err := s.apply(ctx, snapshot, now)
+	if err != nil || !strings.Contains(strings.Join(ack.ReadyGrantIDs, ","), grant.ID) {
+		t.Fatalf("customer grant not ready: %+v, %v", ack, err)
+	}
+	actor.PersonID, actor.Subject, actor.GrantID = person.ID, person.Subject, grant.ID
+	access, err := s.authorize(ctx, s.db, actor, now, false)
+	if err != nil || access.user.Id != user.Id {
+		t.Fatalf("customer web grant: %v", err)
+	}
+	read, err := access.groups(ctx, s.db, opTargets, false)
+	if err != nil || len(read) != 1 || read[0] != 1 {
+		t.Fatalf("customer read scope: %v, %v", read, err)
+	}
+	write, err := access.groups(ctx, s.db, opNote, true)
+	if err != nil || len(write) != 0 {
+		t.Fatalf("customer unexpectedly obtained write scope: %v, %v", write, err)
+	}
+	actor.Version++
+	if _, err := s.authorize(ctx, s.db, actor, now, false); !errors.Is(err, errForbidden) {
+		t.Fatalf("stale grant accepted: %v", err)
+	}
+}
+
+func TestCustomerGrantBeforeFirstEmployeeLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name, channel, directory, login, want string
+	}{
+		{"directory", "web", "songqi", "other", "songqi"},
+		{"verified", "mobile", "", "songqi", "songqi"},
+		{"legacy", "mobile", "", "", legacySiteName("new-customer")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, snapshot, _ := fixture(t)
+			ctx, now := context.Background(), time.Now()
+			p := Person{ID: "new-customer", Issuer: s.cfg.Issuer, Subject: "new-customer", Name: "宋七", Username: tc.directory, Kind: "employee", Active: true}
+			g := Grant{ID: "new-grant", PersonID: p.ID, Channel: tc.channel, Version: 1,
+				StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true}
+			snapshot.People = append(snapshot.People, p)
+			snapshot.Grants = append(snapshot.Grants, g)
+			sync := func() acknowledgment {
+				t.Helper()
+				snapshot.Version++
+				ack, err := s.apply(ctx, snapshot, now)
+				require.NoError(t, err)
+				return ack
+			}
+			require.NotContains(t, sync().ReadyGrantIDs, g.ID)
+			require.NotContains(t, sync().ReadyGrantIDs, g.ID)
+			var link models.SiteAccessUser
+			require.NoError(t, s.db.First(&link, "person_id = ?", p.ID).Error)
+			var user models.User
+			require.NoError(t, s.db.First(&user, link.LocalID).Error)
+			require.Empty(t, user.Roles)
+			teams := func() []int64 {
+				t.Helper()
+				var ids []int64
+				require.NoError(t, s.db.Model(&models.UserGroupMember{}).Where("user_id = ?", link.LocalID).Pluck("group_id", &ids).Error)
+				return ids
+			}
+			require.Empty(t, teams())
+			if p.Username == "" && tc.login != "" {
+				duplicate := models.User{Username: "taken"}
+				require.NoError(t, s.db.Create(&duplicate).Error)
+				for _, reserved := range []string{"taken", "ZT_reserved", "root"} {
+					_, _, err := s.LoginEmployee(ctx, p.Issuer, p.Subject, reserved)
+					require.ErrorIs(t, err, errIdentityMapping)
+				}
+				require.Empty(t, teams())
+			}
+			u, _, err := s.LoginEmployee(ctx, p.Issuer, p.Subject, tc.login)
+			require.NoError(t, err)
+			require.Equal(t, link.LocalID, u.Id)
+			require.Equal(t, tc.want, u.Username)
+			require.Equal(t, cconf.EmployeeRole, u.Roles)
+			require.Equal(t, []int64{7}, teams())
+			if tc.channel == "web" {
+				require.Contains(t, sync().ReadyGrantIDs, g.ID)
+			}
+			require.NoError(t, s.db.Model(&user).Update("roles", "").Error)
+			require.NoError(t, s.db.Where("user_id = ?", link.LocalID).Delete(&models.UserGroupMember{}).Error)
+			require.NotContains(t, sync().ReadyGrantIDs, g.ID)
+			u, _, err = s.LoginEmployee(ctx, p.Issuer, p.Subject, "songqi")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, u.Username)
+			require.Empty(t, u.Roles)
+			require.Empty(t, teams())
+		})
+	}
+}
+
+func TestCustomerGrantCannotUseEngineerOrLocalMobileLogin(t *testing.T) {
+	s, snapshot, actor := fixture(t)
+	ctx, now := context.Background(), time.Now()
+	s.cfg.GVALocalMobileIssuer = "https://console.example.org/api/site-wechat/local"
+	p := Person{ID: "customer", Issuer: s.cfg.Issuer, Subject: "customer", Kind: "employee", Active: true}
+	g := Grant{ID: "wrong-scope", PersonID: p.ID, Channel: "web", WebScope: localWebScope, Version: 1,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), Active: true}
+	snapshot.People = append(snapshot.People, p)
+	snapshot.Grants = append(snapshot.Grants, g)
+	actor.PersonID, actor.Subject, actor.GrantID = p.ID, p.Subject, g.ID
+	for _, issuer := range []string{s.cfg.Issuer, s.cfg.GVALocalMobileIssuer} {
+		snapshot.Version++
+		snapshot.People[len(snapshot.People)-1].Issuer = issuer
+		actor.Issuer = issuer
+		ack, err := s.apply(ctx, snapshot, now)
+		require.NoError(t, err)
+		require.NotContains(t, ack.ReadyGrantIDs, g.ID)
+		_, err = s.authorize(ctx, s.db, actor, now, false)
+		require.ErrorIs(t, err, errForbidden)
+	}
+	_, _, err := s.LoginEmployee(ctx, s.cfg.GVALocalMobileIssuer, p.Subject, "customer")
+	require.ErrorIs(t, err, errForbidden)
+}
+
+func TestCustomerMobileSyncCreatesLocalAccount(t *testing.T) {
+	service, snapshot, _ := fixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	person := Person{ID: "mobile-customer", Issuer: service.cfg.Issuer, Subject: "mobile-customer-subject",
+		Name: "Mobile customer", Kind: "employee", Active: true}
+	grant := Grant{ID: "customer-mobile", PersonID: person.ID, Channel: "mobile", Version: 1,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true}
+	snapshot.Version++
+	snapshot.People = append(snapshot.People, person)
+	snapshot.Grants = append(snapshot.Grants, grant)
+
+	ack, err := service.apply(ctx, snapshot, now)
+	if err != nil || slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("mobile grant must wait for native permission: %+v, %v", ack, err)
+	}
+	var link models.SiteAccessUser
+	if err := service.db.First(&link, "person_id = ?", person.ID).Error; err != nil {
+		t.Fatalf("mobile sync did not create a local account mapping: %v", err)
+	}
+	if !link.Generated || link.Issuer != person.Issuer || link.Subject != person.Subject || link.GroupID != 0 {
+		t.Fatalf("unexpected mobile account mapping: %+v", link)
+	}
+	var user models.User
+	if err := service.db.First(&user, link.LocalID).Error; err != nil || user.Roles != "" {
+		t.Fatalf("new mobile account must start without roles: %v", err)
+	}
+	if user.Belong != models.ManagedOIDCSource {
+		t.Fatalf("wrong identity source for Keycloak customer: %q", user.Belong)
+	}
+	if err := service.db.Model(&user).Updates(map[string]any{"belong": managedOwner, "roles": "Guest"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ack, err = service.apply(ctx, snapshot, now.Add(time.Second))
+	if err != nil || slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("repeated sync changed mobile permissions: %+v, %v", ack, err)
+	}
+	var repeated models.SiteAccessUser
+	if err := service.db.First(&repeated, "person_id = ?", person.ID).Error; err != nil || repeated.LocalID != link.LocalID {
+		t.Fatalf("repeated sync did not reuse the account: %+v, %v", repeated, err)
+	}
+	if err := service.db.First(&user, link.LocalID).Error; err != nil || user.Belong != models.ManagedOIDCSource || user.Roles != "Guest" {
+		t.Fatalf("source correction failed or modified local roles: %v", err)
+	}
+	loggedIn, _, err := service.LoginEmployee(ctx, person.Issuer, person.Subject, "customer")
+	require.NoError(t, err)
+	require.Equal(t, "Guest", loggedIn.Roles)
+	require.Equal(t, user.Username, loggedIn.Username)
+	var memberships int64
+	require.NoError(t, service.db.Model(&models.UserGroupMember{}).Where("user_id = ?", user.Id).Count(&memberships).Error)
+	require.Zero(t, memberships)
+	service.cfg.CustomerMobileRole = "customer-reader"
+	service.cfg.CustomerMobileTeam = "mobile-readers"
+	team := models.UserGroup{Name: service.cfg.CustomerMobileTeam}
+	if err := service.db.Create(&team).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []any{
+		&models.RoleOperation{RoleName: service.cfg.CustomerMobileRole, Operation: opTargets},
+		&models.BusiGroupMember{UserGroupId: team.Id, BusiGroupId: 1, PermFlag: "ro"},
+		&models.BusiGroupMember{UserGroupId: team.Id, BusiGroupId: 2, PermFlag: "ro"},
+	} {
+		if err := service.db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ack, err = service.apply(ctx, snapshot, now)
+	if err != nil || !slices.Contains(ack.ReadyGrantIDs, grant.ID) {
+		t.Fatalf("mobile grant not acknowledged: %+v, %v", ack, err)
+	}
+	actor := Actor{PersonID: person.ID, Issuer: person.Issuer, Subject: person.Subject, GrantID: grant.ID,
+		Version: grant.Version, SiteID: snapshot.SiteID, TenantID: snapshot.TenantID, Channel: grant.Channel}
+	router := gin.New()
+	service.Register(router, nil)
+	path := prefix + "/machine/mobile/targets"
+	result := serve(t, router, newRequest(t, service, actor, "GET", path, "", ""), http.StatusOK)
+	if !bytes.Contains(result, []byte("device1")) || bytes.Contains(result, []byte("device2")) {
+		t.Fatalf("unexpected granted devices: %s", result)
+	}
+	// A local-Web engineer can also have no private group. The customer
+	// mobile fallback must never override their local permissions.
+	engineer := models.SiteAccessUser{Issuer: person.Issuer, Generated: true, LocalWeb: true}
+	auth := service.grantAccess(&user, engineer, grant)
+	_, err = auth.groups(ctx, service.db, opTargets, false)
+	require.ErrorIs(t, err, errForbidden)
+	snapshot.Grants[len(snapshot.Grants)-1].Active = false
+	snapshot.Version++
+	if _, err := service.apply(ctx, snapshot, now); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, router, newRequest(t, service, actor, "GET", path, "", ""), http.StatusForbidden)
 }
 
 func newRequest(t *testing.T, s *Service, a Actor, method, path, body, session string) *http.Request {

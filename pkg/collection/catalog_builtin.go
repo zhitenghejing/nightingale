@@ -54,14 +54,12 @@ type builtinCatalogTemplate struct {
 // EnsureBuiltinCatalog installs each bundled template once, preserving local
 // edits, releases, moves and deletions on subsequent startups.
 func (s *Store) EnsureBuiltinCatalog() error {
-	arm := []string{"主机系统", "Linux", "ARM"}
-	x86 := []string{"主机系统", "Linux", "X86"}
+	linux := []string{"主机系统", "Linux", "x86/ARM"}
+	linuxSNMP := builtinCatalogTemplate{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, linux, 4, linuxX86SNMP}
 	templates := []builtinCatalogTemplate{
-		{linuxSSHIdent, "SSH采集", linuxAgentLogo, []string{"主机系统", "Linux", "x86/ARM"}, 3, linuxSSH},
-		{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, x86, 3, linuxX86SNMP},
-		{linuxX86AgentIdent, "Agent采集", linuxAgentLogo, x86, 0, linuxX86Agent},
-		{linuxARMSNMPIdent, linuxSNMPName, linuxSNMPLogo, arm, 2, linuxARMSNMP},
-		{linuxARMAgentIdent, "Agent采集", linuxAgentLogo, arm, 0, linuxARMAgent},
+		{linuxSSHIdent, "SSH采集", linuxAgentLogo, linux, 3, linuxSSH},
+		linuxSNMP,
+		{windowsSNMPIdent, "SNMP采集", windowsSNMPLogo, []string{"主机系统", "Windows", "x86"}, 2, windowsSNMP},
 	}
 	return s.write(func(tx *gorm.DB) error {
 		for _, template := range templates {
@@ -69,7 +67,7 @@ func (s *Store) EnsureBuiltinCatalog() error {
 				return fmt.Errorf("%s: %w", template.ident, err)
 			}
 		}
-		return nil
+		return s.migrateHostCatalog(tx, linuxSNMP)
 	})
 }
 
@@ -117,13 +115,23 @@ func (s *Store) installBuiltinCatalog(tx *gorm.DB, template builtinCatalogTempla
 	if err := addCatalogComponent(tx, &component); err != nil {
 		return err
 	}
-	definition.Pack.ComponentID = component.ID
 	row := models.MonitorCatalog{
 		ComponentID: component.ID, Name: template.name, Logo: models.MonitorText(template.logo),
 		CategoryID: categoryID, RecordVersion: 1,
 	}
-	if publish {
-		doc, err := documentFromDraft(definition, component.ID)
+	if err := prepareBuiltinRelease(tx, &row, template, definition); err != nil {
+		return err
+	}
+	if err := tx.Create(&row).Error; err != nil {
+		return err
+	}
+	return s.audit(tx, Scope{}, 0, fmt.Sprintf("catalog:%d", component.ID), "builtin_catalog_installed", "", map[string]int{"version": template.version})
+}
+
+func prepareBuiltinRelease(tx *gorm.DB, row *models.MonitorCatalog, template builtinCatalogTemplate, definition CatalogDefinition) error {
+	definition.Pack.ComponentID = row.ComponentID
+	if template.version > 0 {
+		doc, err := documentFromDraft(definition, row.ComponentID)
 		if err != nil {
 			return err
 		}
@@ -131,7 +139,7 @@ func (s *Store) installBuiltinCatalog(tx *gorm.DB, template builtinCatalogTempla
 		if err := validatePublishedResources(doc); err != nil {
 			return err
 		}
-		version := catalogVersion(row, doc, template.version)
+		version := catalogVersion(*row, doc, template.version)
 		if len(version.Definition) > 2<<20 {
 			return bad("template snapshot is too large")
 		}
@@ -141,8 +149,5 @@ func (s *Store) installBuiltinCatalog(tx *gorm.DB, template builtinCatalogTempla
 		row.PublishedVersionID = version.ID
 	}
 	row.Draft = models.MonitorText(canonical(definition))
-	if err := tx.Create(&row).Error; err != nil {
-		return err
-	}
-	return s.audit(tx, Scope{}, 0, fmt.Sprintf("catalog:%d", component.ID), "builtin_catalog_installed", "", map[string]int{"version": template.version})
+	return nil
 }

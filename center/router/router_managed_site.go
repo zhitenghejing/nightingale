@@ -33,10 +33,11 @@ var managedSiteRoutes = func() map[string]string {
 	)
 	// An empty operation is only used for session or scoped UI metadata.
 	add("", get, "/self/team-options", "/self/notification-recipients", "/site-info", "/install-date", "/versions", "/self/profile", "/self/perms",
-		"/site-access/health", "/busi-groups", "/busi-group/:id/perm/:perm", "/timezones", "/notify-channels", "/contact-keys")
+		"/site-access/health", "/busi-groups", "/busi-group/:id/perm/:perm", "/timezones", "/notify-channels", "/contact-keys",
+		"/collection/features")
 	add("/targets", post, "/target/list")
 	add("/targets", get, "/agents/categraf/meta", "/target/extra-meta", "/targets/tags", "/targets", "/targets/stats", "/targets/device-detail", "/targets/device-alerts",
-		"/targets/device-metrics", "/collection/features", "/remote-access/features")
+		"/targets/device-metrics", "/remote-access/features")
 	add("/targets/put", put, "/targets/note", "/targets/bgids")
 	add("/targets/put", post, "/targets/tags")
 	add("/targets/put", del, "/targets/tags")
@@ -316,6 +317,11 @@ func (rt *Router) authorizeBusiness(c *gin.Context, user *models.User) {
 	c.Set("username", user.Username)
 	c.Set("user", user)
 	if pattern == "/api/n9e/ops/config" && !rt.canOperate(c, "/ops/knowledge") && !rt.canOperate(c, "/ops/cases") {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
+	// Both pages read feature flags. Device data and catalog entries have
+	// separate permissions in managedSiteRoutes.
+	if pattern == "/api/n9e/collection/features" && !rt.canOperate(c, "/targets") && !rt.canOperate(c, "/components") {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 	if operation != "" {

@@ -433,7 +433,14 @@ func migrateManagedOIDCSource(db *gorm.DB) error {
 	}
 	// GENERATED is a MySQL keyword. Let the active dialect quote the column.
 	generated := db.Model(&models.SiteAccessUser{}).Select("local_id").Where(&models.SiteAccessUser{Generated: true})
-	return db.Model(&models.User{}).Where("belong = ? AND id IN (?)", "v17-control", generated).
+	// Older customer grants wrote lowercase oidc. Ordinary OIDC users and
+	// explicitly linked local accounts have no generated mapping.
+	source := "belong"
+	if db.Dialector.Name() == "mysql" {
+		// A case-insensitive collation would update every OIDC user on each boot.
+		source = "CAST(belong AS BINARY)"
+	}
+	return db.Model(&models.User{}).Where(source+" IN ? AND id IN (?)", []string{"v17-control", "oidc"}, generated).
 		UpdateColumn("belong", models.ManagedOIDCSource).Error
 }
 

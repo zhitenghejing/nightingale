@@ -103,6 +103,19 @@ class PreviewTest(unittest.TestCase):
         managed = tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]
         self.assertEqual(managed["OIDCBackchannelURL"], local_idp)
         self.assertEqual(managed["Issuer"], site["Issuer"])
+        mobile = {"GVALocalMobileIssuer": "https://console.example.invalid/api/site-wechat/local",
+                  "CustomerMobileRole": "reader", "CustomerMobileTeam": "mobile-readers"}
+        combined = {**site, "OIDCBackchannelURL": local_idp, **mobile}
+        preview.write_json(path, {"site": combined, "gateway": gateway})
+        managed = tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]
+        for key in (*mobile, "OIDCBackchannelURL"):
+            self.assertEqual(managed[key], combined[key])
+        for key in ("CustomerMobileRole", "CustomerMobileTeam"):
+            incomplete = combined.copy()
+            del incomplete[key]
+            preview.write_json(path, {"site": incomplete, "gateway": gateway})
+            with self.assertRaisesRegex(ValueError, "invalid managed preview settings"):
+                preview.site_access_preview(binding)
         for invalid in ("http://192.168.1.1:18080", "http://127.0.0.1:18080/path", "http://127.0.0.1:18080?"):
             preview.write_json(path, {"site": {**site, "OIDCBackchannelURL": invalid}, "gateway": gateway})
             with self.assertRaises(ValueError):
@@ -174,15 +187,40 @@ class PreviewTest(unittest.TestCase):
         directory = preview.instance(binding)
         directory.mkdir(parents=True)
         (directory / "postgres.json").write_text(json.dumps({"dsn": "isolated-preview"}))
+        default = tomllib.loads(preview.app_config(binding, 30310))["Center"]["Collection"]
+        self.assertTrue(default["Enable"])
+        self.assertTrue(default["BackgroundDisabled"])
+        self.assertFalse(default["ManagementDisabled"])
+        self.assertFalse(default["ProviderEnable"])
+        key = Path(default["KeyFile"])
+        self.assertEqual(key, directory / "collection-keys.json")
+        self.assertFalse(key.exists())
+        preview.write_json(key, {"active": "existing-preview-key"})
+        original = key.read_bytes()
         (directory / "collection.json").write_text(json.dumps({"enable": True}))
         first = tomllib.loads(preview.app_config(binding, 30310))
         self.assertTrue(first["Center"]["Collection"]["Enable"])
         self.assertFalse(first["Center"]["Collection"]["ProviderEnable"])
-        key = Path(first["Center"]["Collection"]["KeyFile"])
-        original = key.read_bytes()
+        self.assertEqual(Path(first["Center"]["Collection"]["KeyFile"]), key)
         self.assertEqual(key.stat().st_mode & 0o077, 0)
         preview.app_config(binding, 30312)
         self.assertEqual(key.read_bytes(), original)
+        self.assertFalse(first["Center"]["Collection"]["BackgroundDisabled"])
+        (directory / "collection.json").write_text(json.dumps({"enable": True, "catalogOnly": True}))
+        for port in (30310, 30312):
+            collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
+            self.assertTrue(collection["Enable"])
+            self.assertTrue(collection["BackgroundDisabled"])
+            self.assertFalse(collection["ProviderEnable"])
+            self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)
+        (directory / "collection.json").write_text(json.dumps({"enable": False}))
+        for port in (30310, 30312):
+            collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
+            self.assertFalse(collection["Enable"])
+            self.assertTrue(collection["ManagementDisabled"])
+            self.assertTrue(collection["BackgroundDisabled"])
+            self.assertFalse(collection["ProviderEnable"])
+            self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)
         binding["role"] = "stable"
         with self.assertRaisesRegex(ValueError, "private development collection"):
             preview.app_config(binding, 30312)
@@ -366,8 +404,11 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual(binding["lanHost"], cfg["lan"]["host"])
             self.assertNotIn("lanHost", preview.reserve({}, 0, lan_host=""))
             self.assertNotIn("lanHost", preview.reserve({}, None, stable=True))
+            self.assertTrue(preview.reserve({}, 0, listen_all=True)["listenAll"])
             with self.assertRaisesRegex(ValueError, "stable"):
                 preview.reserve({}, None, stable=True, lan_host=cfg["lan"]["host"])
+            with self.assertRaisesRegex(ValueError, "stable"):
+                preview.reserve({}, None, stable=True, listen_all=True)
 
     def test_lan_port_conflict_and_unavailable_address_block_startup(self):
         # Model the second interface with another loopback address, so this test
@@ -385,6 +426,8 @@ class PreviewTest(unittest.TestCase):
                         preview.reserve({}, 0, lan_host="127.0.0.2")
             # Failed LAN validation/bind must release the earlier loopback socket.
             preview.check_listeners({"port": port})
+            with self.assertRaisesRegex(RuntimeError, f"0.0.0.0:{port}"):
+                preview.check_listeners({"port": port, "role": "development", "listenAll": True})
         with patch.object(preview.socket, "socket") as factory:
             factory.return_value.__enter__.return_value.bind.side_effect = OSError("Cannot assign requested address")
             with self.assertRaisesRegex(RuntimeError, "Cannot assign requested address"):
