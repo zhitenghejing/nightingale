@@ -319,7 +319,6 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			}
 		}
 		activeGrants := make(map[string]map[string]Grant)
-		legacy := false
 		for _, grant := range snapshot.Grants {
 			if !grant.Active || !now.Before(grant.EndsAt) {
 				continue
@@ -331,7 +330,6 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 			if !grant.validScope() {
 				continue
 			}
-			legacy = legacy || !grant.localWeb()
 			if activeGrants[grant.PersonID] == nil {
 				activeGrants[grant.PersonID] = make(map[string]Grant)
 			}
@@ -339,11 +337,6 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				return errors.New("duplicate live channel grant in site snapshot")
 			}
 			activeGrants[grant.PersonID][grant.Channel] = grant
-		}
-		if legacy {
-			if err := ensureRole(tx); err != nil {
-				return err
-			}
 		}
 		reconciled := make(map[int64]bool)
 		rejectMapping := func(index int, personID string) {
@@ -538,7 +531,8 @@ func grantReady(ctx context.Context, tx *gorm.DB, user *models.User, link models
 	return false, nil
 }
 
-func ensureRole(tx *gorm.DB) error {
+// Only a legacy Web grant may still require this compatibility role.
+func ensureLegacyWebRole(tx *gorm.DB) error {
 	var role models.Role
 	err := tx.First(&role, "name = ?", managedRole).Error
 	if err == nil {
@@ -586,19 +580,17 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 				return link, errProtectedLocal
 			}
 		}
-		if hasWeb && link.WebPresetPending {
-			if localWeb {
-				if err := applyFirstWebPreset(tx, &link); err != nil {
-					if errors.Is(err, errIdentityMapping) {
-						// Keep independent machine grants working while the local
-						// preset is missing. Web stays unconfirmed until repaired.
-						return link, nil
-					}
-					return link, err
+		if hasWeb && (link.WebPresetPending || link.ChannelOnly) {
+			if err := applyFirstWebPreset(tx, &link, person, localWeb); err != nil {
+				if errors.Is(err, errIdentityMapping) {
+					// Preserve first-Web eligibility for a later sync. Keep
+					// checking the independent channels against their own grants.
+					return link, nil
 				}
+				return link, err
 			}
-			link.WebPresetPending = false
-			if err := tx.Model(&link).Update("web_preset_pending", false).Error; err != nil {
+			link.WebPresetPending, link.ChannelOnly = false, false
+			if err := tx.Model(&link).Updates(map[string]any{"web_preset_pending": false, "channel_only": false}).Error; err != nil {
 				return link, err
 			}
 		}
@@ -656,8 +648,9 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 	} else {
 		// A new engineer can receive mobile or notification access first.
 		// Reserve the verified username, but wait for a Web grant to apply its ACL.
-		link.WebPresetPending = person.Kind == "engineer" && !hasWeb && person.Username != ""
-		username := "v17_" + digest(person.ID)[:24]
+		link.ChannelOnly = person.Kind == "engineer" && !hasWeb
+		link.WebPresetPending = link.ChannelOnly && person.Username != ""
+		username := legacySiteName(person.ID)
 		var teamID int64
 		if person.Kind == "employee" {
 			// Only the directory login name is a candidate for new accounts.
@@ -677,33 +670,31 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 				return link, err
 			}
 		} else if localWeb || link.WebPresetPending {
-			if person.Username == "" || strings.ContainsAny(person.Username, " \t\r\n") ||
-				utf8.RuneCountInString(person.Username) > 61 || str.Dangerous(person.Username) ||
-				utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
-				return link, errIdentityMapping
+			username, err = engineerUsername(person)
+			if err != nil {
+				return link, err
 			}
-			username = "ZT_" + person.Username
 			if localWeb {
-				var err error
 				teamID, err = defaultWebTeam(tx)
 				if err != nil {
 					return link, err
 				}
 			}
 		}
-		if err := tx.Model(&models.User{}).Where("LOWER(username) = ?", strings.ToLower(username)).Count(&bound).Error; err != nil {
+		if err := requireUnusedUsername(tx, username); err != nil {
 			return link, err
 		}
-		if bound > 0 {
-			return link, errIdentityMapping
-		}
 		user.FullSsoFields(models.ManagedOIDCSource, username, person.Name, "", "", []string{})
-		if localWeb {
+		switch {
+		case localWeb:
 			user.Roles = cconf.MaintainerRole
-		} else if person.Kind == "engineer" {
-			user.Roles = managedRole
-		} else {
+		case person.Kind == "employee":
 			user.Roles = cconf.EmployeeRole
+		case hasWeb:
+			if err := ensureLegacyWebRole(tx); err != nil {
+				return link, err
+			}
+			user.Roles = managedRole
 		}
 		if err := tx.Create(&user).Error; err != nil {
 			return link, err
@@ -730,14 +721,64 @@ func (s *Service) ensureUser(tx *gorm.DB, person Person, now time.Time, grants m
 	return link, tx.Create(&link).Error
 }
 
-// A legacy mapping never has WebPresetPending. An administrator's edits to a
-// new account also take precedence over the first Web assignment.
-func applyFirstWebPreset(tx *gorm.DB, link *models.SiteAccessUser) error {
+func legacySiteName(personID string) string {
+	return "v17_" + digest(personID)[:24]
+}
+
+func engineerUsername(person Person) (string, error) {
+	if person.Username == "" || strings.ContainsAny(person.Username, " \t\r\n") ||
+		utf8.RuneCountInString(person.Username) > 61 || str.Dangerous(person.Username) ||
+		utf8.RuneCountInString(person.Name) > 64 || str.Dangerous(person.Name) {
+		return "", errIdentityMapping
+	}
+	return "ZT_" + person.Username, nil
+}
+
+func requireUnusedUsername(tx *gorm.DB, username string) error {
+	var count int64
+	if err := tx.Model(&models.User{}).Where("LOWER(username) = ?", strings.ToLower(username)).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return errIdentityMapping
+	}
+	return nil
+}
+
+// The first local Web preset requires a verified username. Older pending
+// accounts started with the legacy role, so clearing it is an explicit opt-out.
+func applyFirstWebPreset(tx *gorm.DB, link *models.SiteAccessUser, person Person, localWeb bool) error {
+	if !link.Generated || (!localWeb && !link.ChannelOnly) {
+		return nil
+	}
 	var user models.User
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, "id = ?", link.LocalID).Error; err != nil {
 		return err
 	}
-	if !link.Generated || user.IsDisabled() || user.Roles != managedRole {
+	initialRole := managedRole
+	if link.ChannelOnly {
+		initialRole = ""
+	}
+	if user.IsDisabled() {
+		return errIdentityMapping
+	}
+	// Only an untouched channel-only placeholder can acquire a late directory
+	// name. Never rename a historical Web account or adopt an existing user.
+	var username string
+	if localWeb && !link.WebPresetPending {
+		if !link.ChannelOnly || user.Username != legacySiteName(link.PersonID) || user.Belong != models.ManagedOIDCSource {
+			return errIdentityMapping
+		}
+		var err error
+		username, err = engineerUsername(person)
+		if err != nil {
+			return err
+		}
+		if err := requireUnusedUsername(tx, username); err != nil {
+			return err
+		}
+	}
+	if user.Roles != initialRole {
 		return nil
 	}
 	var memberships []int64
@@ -747,11 +788,21 @@ func applyFirstWebPreset(tx *gorm.DB, link *models.SiteAccessUser) error {
 	if len(memberships) != 1 || memberships[0] != link.GroupID {
 		return nil
 	}
+	if !localWeb {
+		if err := ensureLegacyWebRole(tx); err != nil {
+			return err
+		}
+		return tx.Model(&user).Update("roles", managedRole).Error
+	}
 	teamID, err := defaultWebTeam(tx)
 	if err != nil {
 		return err
 	}
-	if err := tx.Model(&user).Update("roles", cconf.MaintainerRole).Error; err != nil {
+	changes := map[string]any{"roles": cconf.MaintainerRole}
+	if username != "" {
+		changes["username"] = username
+	}
+	if err := tx.Model(&user).Updates(changes).Error; err != nil {
 		return err
 	}
 	if err := tx.Create(&models.UserGroupMember{GroupId: teamID, UserId: link.LocalID}).Error; err != nil {
@@ -762,7 +813,7 @@ func applyFirstWebPreset(tx *gorm.DB, link *models.SiteAccessUser) error {
 }
 
 func createPrivateTeam(tx *gorm.DB, link *models.SiteAccessUser, now time.Time) error {
-	group := models.UserGroup{Name: "v17_" + digest(link.PersonID)[:24], Note: "V1.7 managed site access", CreateAt: now.Unix(), UpdateAt: now.Unix(), CreateBy: managedOwner, UpdateBy: managedOwner}
+	group := models.UserGroup{Name: legacySiteName(link.PersonID), Note: "V1.7 managed site access", CreateAt: now.Unix(), UpdateAt: now.Unix(), CreateBy: managedOwner, UpdateBy: managedOwner}
 	if err := tx.Create(&group).Error; err != nil {
 		return err
 	}

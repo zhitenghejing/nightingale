@@ -56,6 +56,9 @@ func TestShippedCenterLoginPolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			site := cfg.Center.SiteAccess
+			if roles := cfg.HTTP.ProxyAuth.DefaultRoles; len(roles) != 0 {
+				t.Errorf("proxy auth should require an explicit role selection, got %v", roles)
+			}
 			if !site.Enable || !site.LANBrandedLogin || site.AllowStandaloneOIDC || site.SiteID != "" {
 				t.Fatal("expected unprovisioned managed site with standalone login off")
 			}

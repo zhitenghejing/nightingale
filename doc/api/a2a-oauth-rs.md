@@ -71,7 +71,7 @@ ClientId = '<oidc-client-id>'
 ClientSecret = '<oidc-client-secret>'
 ProxyURL = ''                    # optional HTTP(S) forward proxy for OIDC requests
 BackchannelURL = ''              # optional HTTPS or loopback HTTP origin, instead of ProxyURL
-DefaultRoles = ['Standard']      # default roles assigned to JIT-created users
+DefaultRoles = []      # default roles assigned to JIT-created users
 DefaultTeams = [2]               # default team IDs a JIT-created user joins (may be empty)
 
 [Attributes]
@@ -110,7 +110,7 @@ SsoAddr = 'https://sso.example.com/oauth2/authorize'   # advertised as authoriza
 UserInfoAddr = 'https://api.example.com/api/v1/user/info'
 ClientId = '<client-id>'
 ClientSecret = '<client-secret>'                       # used for Basic Auth against the introspection endpoint
-DefaultRoles = ['Standard']                            # default roles for JIT-created users
+DefaultRoles = []                            # default roles for JIT-created users
 DefaultTeams = [2]                                     # default team IDs a JIT-created user joins (may be empty)
 # Validation method: empty (default) / userinfo, or introspect
 RSVerifyMethod = ''

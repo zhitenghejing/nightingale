@@ -971,6 +971,7 @@ CREATE TABLE IF NOT EXISTS `site_access_user` (
   `person_id` VARCHAR(64) NOT NULL, `issuer` VARCHAR(255) NOT NULL, `subject` VARCHAR(191) NOT NULL,
   `local_id` BIGINT NOT NULL, `group_id` BIGINT NOT NULL DEFAULT 0, `generated` BOOLEAN NOT NULL DEFAULT false,
   `local_web` BOOLEAN NOT NULL DEFAULT FALSE, `web_preset_pending` BOOLEAN NOT NULL DEFAULT FALSE,
+  `channel_only` BOOLEAN NOT NULL DEFAULT FALSE,
   `default_team_id` BIGINT NOT NULL DEFAULT 0,
   `default_team_suspended` BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (`person_id`), UNIQUE INDEX `idx_site_access_user_local` (`local_id`)
@@ -997,6 +998,7 @@ SELECT GROUP_CONCAT(CONCAT('ADD COLUMN `', spec.col, '` ', spec.defn) SEPARATOR 
   FROM (
     SELECT 'local_web' AS col, 'BOOLEAN NOT NULL DEFAULT FALSE' AS defn
     UNION ALL SELECT 'web_preset_pending', 'BOOLEAN NOT NULL DEFAULT FALSE'
+    UNION ALL SELECT 'channel_only', 'BOOLEAN NOT NULL DEFAULT FALSE'
     UNION ALL SELECT 'default_team_id', 'BIGINT NOT NULL DEFAULT 0'
     UNION ALL SELECT 'default_team_suspended', 'BOOLEAN NOT NULL DEFAULT FALSE'
   ) AS spec

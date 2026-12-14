@@ -96,6 +96,11 @@ func TestDataBaseInit(t *testing.T) {
 			require.NoError(t, createDatabase(config, &gorm.Config{}))
 			db := openTestDatabase(t, config)
 			require.NoError(t, DataBaseInit(config, db))
+			var roles, grants []string
+			require.NoError(t, db.Table("role").Pluck("name", &roles).Error)
+			require.ElementsMatch(t, []string{"Admin", "ZT-maintainer", "员工只读"}, roles)
+			require.NoError(t, db.Table("role_operation").Distinct().Pluck("role_name", &grants).Error)
+			require.ElementsMatch(t, []string{"ZT-maintainer", "员工只读"}, grants)
 			var roots int64
 			require.NoError(t, db.Table("users").Where("username = ?", "root").Count(&roots).Error)
 			require.EqualValues(t, 1, roots)
@@ -147,7 +152,7 @@ func TestDataBaseInit(t *testing.T) {
 			if dialect == "postgres" {
 				// Explicit seed IDs must not collide with the first real user/group.
 				for _, statement := range []string{
-					"INSERT INTO users(username,nickname,roles) VALUES('next-user','Next user','Standard') RETURNING id",
+					"INSERT INTO users(username,nickname,roles) VALUES('next-user','Next user','员工只读') RETURNING id",
 					"INSERT INTO user_group(name) VALUES('next-team') RETURNING id",
 					"INSERT INTO busi_group(name) VALUES('next-business') RETURNING id",
 				} {
@@ -189,7 +194,7 @@ func TestMySQLManagedSiteUpgrade(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		require.NoError(t, db.Exec(migration).Error)
 		var n int64
-		require.NoError(t, db.Table("site_access_user").Where("local_id=1 AND group_id=21 AND local_web=FALSE AND web_preset_pending=FALSE AND default_team_id=0 AND default_team_suspended=FALSE").Count(&n).Error)
+		require.NoError(t, db.Table("site_access_user").Where("local_id=1 AND group_id=21 AND local_web=FALSE AND web_preset_pending=FALSE AND channel_only=FALSE AND default_team_id=0 AND default_team_suspended=FALSE").Count(&n).Error)
 		require.EqualValues(t, 1, n)
 		require.NoError(t, db.Table("site_access_audit").Where("id=42 AND operation='/targets' AND local_user_id=0 AND grant_id='' AND grant_version=0 AND method='' AND resource=''").Count(&n).Error)
 		require.EqualValues(t, 1, n)

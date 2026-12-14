@@ -25,6 +25,14 @@ func TestSitePresetSQLMatchesCatalog(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			sql, err := os.ReadFile("../../docker/" + file)
 			require.NoError(t, err)
+			var names []string
+			for _, match := range regexp.MustCompile("(?i)insert into .?role.?\\(name, note\\) values\\('([^']+)'").FindAllStringSubmatch(string(sql), -1) {
+				names = append(names, match[1])
+			}
+			require.ElementsMatch(t, []string{"Admin", "ZT-maintainer", "员工只读"}, names)
+			for _, match := range regexp.MustCompile("(?i)insert into .?role_operation.?\\(role_name, operation\\) values\\('([^']+)'").FindAllStringSubmatch(string(sql), -1) {
+				require.Contains(t, names, match[1])
+			}
 			for role, expected := range map[string][]string{cconf.EmployeeRole: cconf.EmployeeOperations(), cconf.MaintainerRole: business} {
 				var got []string
 				for _, match := range regexp.MustCompile("\\('"+role+"', '(/[^']+)'\\)").FindAllStringSubmatch(string(sql), -1) {
@@ -43,12 +51,22 @@ func withLegacySettings(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&InitRoleOperation{RoleName: cconf.MaintainerRole, Operation: "/help/notification-settings"}).Error)
 }
 
+func withLegacyRoles(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	sql, err := os.ReadFile("testdata/legacy_roles.sql")
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(sql)).Error)
+	// Simulate the original catalog before the site-data operation split.
+	require.NoError(t, db.Where("role_name IN ? AND operation = ?", []string{"Guest", "Standard"}, "/site-data/query").Delete(&InitRoleOperation{}).Error)
+}
+
 func TestSitePresetUpgradePreservesSiteChoices(t *testing.T) {
 	for _, mode := range []string{"stock", "custom", "collision"} {
 		t.Run(mode, func(t *testing.T) {
 			db := openTestDatabase(t, isolatedDatabaseConfig(t, "sqlite"))
 			require.NoError(t, db.AutoMigrate(&InitRole{}, &InitRoleOperation{}, &InitUserGroup{}, &InitBusiGroup{}, &InitBusiGroupMember{}))
-			for _, role := range []string{"Admin", cconf.MaintainerRole, "Guest", "Standard"} {
+			withLegacyRoles(t, db)
+			for _, role := range []string{"Admin", cconf.MaintainerRole} {
 				require.NoError(t, db.Create(&InitRole{Name: role}).Error)
 			}
 			for _, id := range []uint64{1, 2} {
@@ -63,11 +81,8 @@ func TestSitePresetUpgradePreservesSiteChoices(t *testing.T) {
 			}
 			sql, err := os.ReadFile("../../docker/sqlite.sql")
 			require.NoError(t, err)
-			for _, m := range regexp.MustCompile("\\('(Guest|Standard|ZT-maintainer)', '(/[^']+)'\\)").FindAllStringSubmatch(string(sql), -1) {
-				if m[1] == cconf.MaintainerRole && (slices.Contains(splitBusinessOperations, m[2]) || slices.Contains(splitListOperations, m[2]) || mode == "custom" && m[2] == "/archives") {
-					continue
-				}
-				if m[1] != cconf.MaintainerRole && m[2] == "/site-data/query" {
+			for _, m := range regexp.MustCompile("\\('(ZT-maintainer)', '(/[^']+)'\\)").FindAllStringSubmatch(string(sql), -1) {
+				if slices.Contains(splitBusinessOperations, m[2]) || slices.Contains(splitListOperations, m[2]) || mode == "custom" && m[2] == "/archives" {
 					continue
 				}
 				require.NoError(t, db.Create(&InitRoleOperation{RoleName: m[1], Operation: m[2]}).Error)
@@ -120,9 +135,7 @@ func TestOperationUpgradeIsIndependentAndRunsOnce(t *testing.T) {
 	withLegacySettings(t, db)
 	allSplits := slices.Concat(splitBusinessOperations, splitListOperations)
 	require.NoError(t, db.Where("ckey IN ?", []string{"n9e.role-operations.v2", "n9e.role-operations.v3"}).Delete(&InitConfig{}).Error)
-	for _, role := range []string{"Guest", "Standard"} {
-		require.NoError(t, db.Where("role_name = ? AND operation = ?", role, "/site-data/query").Delete(&InitRoleOperation{}).Error)
-	}
+	withLegacyRoles(t, db)
 	remove := func() {
 		require.NoError(t, db.Where("role_name = ? AND operation IN ?", cconf.MaintainerRole, allSplits).Delete(&InitRoleOperation{}).Error)
 	}

@@ -24,7 +24,7 @@ type InitUser struct {
 	Phone          string         `gorm:"size:16;not null;default:''"`
 	Email          string         `gorm:"size:64;not null;default:''"`
 	Portrait       string         `gorm:"size:255;not null;default:'';comment:portrait image url"`
-	Roles          string         `gorm:"size:255;not null;comment:Admin | Standard | Guest, split by space"`
+	Roles          string         `gorm:"size:255;not null;comment:Role names separated by spaces"`
 	Contacts       sql.NullString `gorm:"size:1024;default null;comment:json e.g. {wecom:xx, dingtalk_robot_token:yy}"`
 	Maintainer     bool           `gorm:"type:tinyint(1);not null;default:0"`
 	Belong         string         `gorm:"size:16;not null;default:'';comment:belong"`
@@ -51,7 +51,7 @@ type InitPostgresUser struct {
 	Phone          string         `gorm:"size:16;not null;default:''"`
 	Email          string         `gorm:"size:64;not null;default:''"`
 	Portrait       string         `gorm:"size:255;not null;default:'';comment:portrait image url"`
-	Roles          string         `gorm:"size:255;not null;comment:Admin | Standard | Guest, split by space"`
+	Roles          string         `gorm:"size:255;not null;comment:Role names separated by spaces"`
 	Contacts       sql.NullString `gorm:"size:1024;default null;comment:json e.g. {wecom:xx, dingtalk_robot_token:yy}"`
 	Maintainer     int16          `gorm:"type:smallint;not null;default:0"`
 	Belong         string         `gorm:"size:16;not null;default:'';comment:belong"`
@@ -1520,70 +1520,6 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 		}
 	}
 
-	roleOperations := []InitRoleOperation{
-		{RoleName: "Guest", Operation: "/metric/explorer"},
-		{RoleName: "Guest", Operation: "/site-data/query"},
-		{RoleName: "Guest", Operation: "/object/explorer"},
-		{RoleName: "Guest", Operation: "/log/explorer"},
-		{RoleName: "Guest", Operation: "/trace/explorer"},
-		{RoleName: "Guest", Operation: "/help/version"},
-		{RoleName: "Guest", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/metric/explorer"},
-		{RoleName: "Standard", Operation: "/site-data/query"},
-		{RoleName: "Standard", Operation: "/object/explorer"},
-		{RoleName: "Standard", Operation: "/log/explorer"},
-		{RoleName: "Standard", Operation: "/trace/explorer"},
-		{RoleName: "Standard", Operation: "/help/version"},
-		{RoleName: "Standard", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/help/servers"},
-		{RoleName: "Standard", Operation: "/help/migrate"},
-		{RoleName: "Standard", Operation: "/alert-rules-built-in"},
-		{RoleName: "Standard", Operation: "/dashboards-built-in"},
-		{RoleName: "Standard", Operation: "/trace/dependencies"},
-		{RoleName: "Standard", Operation: "/users"},
-		{RoleName: "Standard", Operation: "/user-groups"},
-		{RoleName: "Standard", Operation: "/user-groups/add"},
-		{RoleName: "Standard", Operation: "/user-groups/put"},
-		{RoleName: "Standard", Operation: "/user-groups/del"},
-		{RoleName: "Standard", Operation: "/busi-groups"},
-		{RoleName: "Standard", Operation: "/busi-groups/add"},
-		{RoleName: "Standard", Operation: "/busi-groups/put"},
-		{RoleName: "Standard", Operation: "/busi-groups/del"},
-		{RoleName: "Standard", Operation: "/targets"},
-		{RoleName: "Standard", Operation: "/targets/add"},
-		{RoleName: "Standard", Operation: "/targets/put"},
-		{RoleName: "Standard", Operation: "/targets/del"},
-		{RoleName: "Standard", Operation: "/dashboards"},
-		{RoleName: "Standard", Operation: "/dashboards/add"},
-		{RoleName: "Standard", Operation: "/dashboards/put"},
-		{RoleName: "Standard", Operation: "/dashboards/del"},
-		{RoleName: "Standard", Operation: "/alert-rules"},
-		{RoleName: "Standard", Operation: "/alert-rules/add"},
-		{RoleName: "Standard", Operation: "/alert-rules/put"},
-		{RoleName: "Standard", Operation: "/alert-rules/del"},
-		{RoleName: "Standard", Operation: "/alert-mutes"},
-		{RoleName: "Standard", Operation: "/alert-mutes/add"},
-		{RoleName: "Standard", Operation: "/alert-mutes/del"},
-		{RoleName: "Standard", Operation: "/alert-subscribes"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/add"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/put"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/del"},
-		{RoleName: "Standard", Operation: "/alert-cur-events"},
-		{RoleName: "Standard", Operation: "/alert-cur-events/del"},
-		{RoleName: "Standard", Operation: "/alert-his-events"},
-		{RoleName: "Standard", Operation: "/job-tpls"},
-		{RoleName: "Standard", Operation: "/job-tpls/add"},
-		{RoleName: "Standard", Operation: "/job-tpls/put"},
-		{RoleName: "Standard", Operation: "/job-tpls/del"},
-		{RoleName: "Standard", Operation: "/job-tasks"},
-		{RoleName: "Standard", Operation: "/job-tasks/add"},
-		{RoleName: "Standard", Operation: "/job-tasks/put"},
-		{RoleName: "Standard", Operation: "/recording-rules"},
-		{RoleName: "Standard", Operation: "/recording-rules/add"},
-		{RoleName: "Standard", Operation: "/recording-rules/put"},
-		{RoleName: "Standard", Operation: "/recording-rules/del"},
-	}
-
 	entries := []struct {
 		name  string
 		entry interface{}
@@ -1605,14 +1541,6 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 			entry: &InitRole{Name: "Admin", Note: "Administrator role"},
 		},
 		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Standard", Note: "Ordinary user role"},
-		},
-		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Guest", Note: "Readonly user role"},
-		},
-		{
 			name:  "InitBusiGroup",
 			entry: &InitBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
@@ -1632,13 +1560,6 @@ func sqliteDataBaseInit(db *gorm.DB) error {
 			name:  "InitAlertAggrView",
 			entry: &InitAlertAggrView{Name: "By RuleName", Rule: "field:rule_name", Cate: false},
 		},
-	}
-
-	for _, roleOperation := range roleOperations {
-		err := db.Create(&roleOperation).Error
-		if err != nil {
-			logger.Errorf("[sqlite database init]create role operation error: %v", err)
-		}
 	}
 
 	for _, entry := range entries {
@@ -1714,70 +1635,6 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 		}
 	}
 
-	roleOperations := []InitRoleOperation{
-		{RoleName: "Guest", Operation: "/metric/explorer"},
-		{RoleName: "Guest", Operation: "/site-data/query"},
-		{RoleName: "Guest", Operation: "/object/explorer"},
-		{RoleName: "Guest", Operation: "/log/explorer"},
-		{RoleName: "Guest", Operation: "/trace/explorer"},
-		{RoleName: "Guest", Operation: "/help/version"},
-		{RoleName: "Guest", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/metric/explorer"},
-		{RoleName: "Standard", Operation: "/site-data/query"},
-		{RoleName: "Standard", Operation: "/object/explorer"},
-		{RoleName: "Standard", Operation: "/log/explorer"},
-		{RoleName: "Standard", Operation: "/trace/explorer"},
-		{RoleName: "Standard", Operation: "/help/version"},
-		{RoleName: "Standard", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/help/servers"},
-		{RoleName: "Standard", Operation: "/help/migrate"},
-		{RoleName: "Standard", Operation: "/alert-rules-built-in"},
-		{RoleName: "Standard", Operation: "/dashboards-built-in"},
-		{RoleName: "Standard", Operation: "/trace/dependencies"},
-		{RoleName: "Standard", Operation: "/users"},
-		{RoleName: "Standard", Operation: "/user-groups"},
-		{RoleName: "Standard", Operation: "/user-groups/add"},
-		{RoleName: "Standard", Operation: "/user-groups/put"},
-		{RoleName: "Standard", Operation: "/user-groups/del"},
-		{RoleName: "Standard", Operation: "/busi-groups"},
-		{RoleName: "Standard", Operation: "/busi-groups/add"},
-		{RoleName: "Standard", Operation: "/busi-groups/put"},
-		{RoleName: "Standard", Operation: "/busi-groups/del"},
-		{RoleName: "Standard", Operation: "/targets"},
-		{RoleName: "Standard", Operation: "/targets/add"},
-		{RoleName: "Standard", Operation: "/targets/put"},
-		{RoleName: "Standard", Operation: "/targets/del"},
-		{RoleName: "Standard", Operation: "/dashboards"},
-		{RoleName: "Standard", Operation: "/dashboards/add"},
-		{RoleName: "Standard", Operation: "/dashboards/put"},
-		{RoleName: "Standard", Operation: "/dashboards/del"},
-		{RoleName: "Standard", Operation: "/alert-rules"},
-		{RoleName: "Standard", Operation: "/alert-rules/add"},
-		{RoleName: "Standard", Operation: "/alert-rules/put"},
-		{RoleName: "Standard", Operation: "/alert-rules/del"},
-		{RoleName: "Standard", Operation: "/alert-mutes"},
-		{RoleName: "Standard", Operation: "/alert-mutes/add"},
-		{RoleName: "Standard", Operation: "/alert-mutes/del"},
-		{RoleName: "Standard", Operation: "/alert-subscribes"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/add"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/put"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/del"},
-		{RoleName: "Standard", Operation: "/alert-cur-events"},
-		{RoleName: "Standard", Operation: "/alert-cur-events/del"},
-		{RoleName: "Standard", Operation: "/alert-his-events"},
-		{RoleName: "Standard", Operation: "/job-tpls"},
-		{RoleName: "Standard", Operation: "/job-tpls/add"},
-		{RoleName: "Standard", Operation: "/job-tpls/put"},
-		{RoleName: "Standard", Operation: "/job-tpls/del"},
-		{RoleName: "Standard", Operation: "/job-tasks"},
-		{RoleName: "Standard", Operation: "/job-tasks/add"},
-		{RoleName: "Standard", Operation: "/job-tasks/put"},
-		{RoleName: "Standard", Operation: "/recording-rules"},
-		{RoleName: "Standard", Operation: "/recording-rules/add"},
-		{RoleName: "Standard", Operation: "/recording-rules/put"},
-		{RoleName: "Standard", Operation: "/recording-rules/del"},
-	}
-
 	entries := []struct {
 		name  string
 		entry interface{}
@@ -1799,14 +1656,6 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 			entry: &InitRole{Name: "Admin", Note: "Administrator role"},
 		},
 		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Standard", Note: "Ordinary user role"},
-		},
-		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Guest", Note: "Readonly user role"},
-		},
-		{
 			name:  "InitBusiGroup",
 			entry: &InitBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
@@ -1826,13 +1675,6 @@ func mysqlDataBaseInit(db *gorm.DB) error {
 			name:  "InitAlertAggrView",
 			entry: &InitAlertAggrView{Name: "By RuleName", Rule: "field:rule_name", Cate: false},
 		},
-	}
-
-	for _, roleOperation := range roleOperations {
-		err := db.Create(&roleOperation).Error
-		if err != nil {
-			logger.Errorf("[mysql database init]create role operation error: %v", err)
-		}
 	}
 
 	for _, entry := range entries {
@@ -1909,70 +1751,6 @@ func postgresDataBaseInit(db *gorm.DB) error {
 		}
 	}
 
-	roleOperations := []InitRoleOperation{
-		{RoleName: "Guest", Operation: "/metric/explorer"},
-		{RoleName: "Guest", Operation: "/site-data/query"},
-		{RoleName: "Guest", Operation: "/object/explorer"},
-		{RoleName: "Guest", Operation: "/log/explorer"},
-		{RoleName: "Guest", Operation: "/trace/explorer"},
-		{RoleName: "Guest", Operation: "/help/version"},
-		{RoleName: "Guest", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/metric/explorer"},
-		{RoleName: "Standard", Operation: "/site-data/query"},
-		{RoleName: "Standard", Operation: "/object/explorer"},
-		{RoleName: "Standard", Operation: "/log/explorer"},
-		{RoleName: "Standard", Operation: "/trace/explorer"},
-		{RoleName: "Standard", Operation: "/help/version"},
-		{RoleName: "Standard", Operation: "/help/contact"},
-		{RoleName: "Standard", Operation: "/help/servers"},
-		{RoleName: "Standard", Operation: "/help/migrate"},
-		{RoleName: "Standard", Operation: "/alert-rules-built-in"},
-		{RoleName: "Standard", Operation: "/dashboards-built-in"},
-		{RoleName: "Standard", Operation: "/trace/dependencies"},
-		{RoleName: "Standard", Operation: "/users"},
-		{RoleName: "Standard", Operation: "/user-groups"},
-		{RoleName: "Standard", Operation: "/user-groups/add"},
-		{RoleName: "Standard", Operation: "/user-groups/put"},
-		{RoleName: "Standard", Operation: "/user-groups/del"},
-		{RoleName: "Standard", Operation: "/busi-groups"},
-		{RoleName: "Standard", Operation: "/busi-groups/add"},
-		{RoleName: "Standard", Operation: "/busi-groups/put"},
-		{RoleName: "Standard", Operation: "/busi-groups/del"},
-		{RoleName: "Standard", Operation: "/targets"},
-		{RoleName: "Standard", Operation: "/targets/add"},
-		{RoleName: "Standard", Operation: "/targets/put"},
-		{RoleName: "Standard", Operation: "/targets/del"},
-		{RoleName: "Standard", Operation: "/dashboards"},
-		{RoleName: "Standard", Operation: "/dashboards/add"},
-		{RoleName: "Standard", Operation: "/dashboards/put"},
-		{RoleName: "Standard", Operation: "/dashboards/del"},
-		{RoleName: "Standard", Operation: "/alert-rules"},
-		{RoleName: "Standard", Operation: "/alert-rules/add"},
-		{RoleName: "Standard", Operation: "/alert-rules/put"},
-		{RoleName: "Standard", Operation: "/alert-rules/del"},
-		{RoleName: "Standard", Operation: "/alert-mutes"},
-		{RoleName: "Standard", Operation: "/alert-mutes/add"},
-		{RoleName: "Standard", Operation: "/alert-mutes/del"},
-		{RoleName: "Standard", Operation: "/alert-subscribes"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/add"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/put"},
-		{RoleName: "Standard", Operation: "/alert-subscribes/del"},
-		{RoleName: "Standard", Operation: "/alert-cur-events"},
-		{RoleName: "Standard", Operation: "/alert-cur-events/del"},
-		{RoleName: "Standard", Operation: "/alert-his-events"},
-		{RoleName: "Standard", Operation: "/job-tpls"},
-		{RoleName: "Standard", Operation: "/job-tpls/add"},
-		{RoleName: "Standard", Operation: "/job-tpls/put"},
-		{RoleName: "Standard", Operation: "/job-tpls/del"},
-		{RoleName: "Standard", Operation: "/job-tasks"},
-		{RoleName: "Standard", Operation: "/job-tasks/add"},
-		{RoleName: "Standard", Operation: "/job-tasks/put"},
-		{RoleName: "Standard", Operation: "/recording-rules"},
-		{RoleName: "Standard", Operation: "/recording-rules/add"},
-		{RoleName: "Standard", Operation: "/recording-rules/put"},
-		{RoleName: "Standard", Operation: "/recording-rules/del"},
-	}
-
 	entries := []struct {
 		name  string
 		entry interface{}
@@ -1994,14 +1772,6 @@ func postgresDataBaseInit(db *gorm.DB) error {
 			entry: &InitRole{Name: "Admin", Note: "Administrator role"},
 		},
 		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Standard", Note: "Ordinary user role"},
-		},
-		{
-			name:  "InitRole",
-			entry: &InitRole{Name: "Guest", Note: "Readonly user role"},
-		},
-		{
 			name:  "InitBusiGroup",
 			entry: &InitPostgresBusiGroup{ID: 1, Name: defaultBusinessGroupName, CreateAt: time.Now().Unix(), CreateBy: "root", UpdateAt: time.Now().Unix(), UpdateBy: "root"},
 		},
@@ -2021,13 +1791,6 @@ func postgresDataBaseInit(db *gorm.DB) error {
 			name:  "InitAlertAggrView",
 			entry: &InitPostgresAlertAggrView{Name: "By RuleName", Rule: "field:rule_name", Cate: 0},
 		},
-	}
-
-	for _, roleOperation := range roleOperations {
-		err := db.Create(&roleOperation).Error
-		if err != nil {
-			logger.Errorf("[postgres database init]create role operation error: %v", err)
-		}
 	}
 
 	for _, entry := range entries {

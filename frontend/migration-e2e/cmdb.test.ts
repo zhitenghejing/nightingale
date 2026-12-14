@@ -90,21 +90,35 @@ test('CMDB production UI, native ACL, rack moves', async ({ page, request }, tes
   await api('restore', 'POST', [deleted]);
   expect((await api('devices')).some((d: any) => d.id === device.id)).toBe(true);
 
-  // Verify a real Standard identity, rather than mocking the CMDB identity callback.
+  // The employee preset already grants CMDB read. Use a role with no
+  // permissions so the ACL change below is the only source of read access.
+  const roleName = `cmdb-empty-${suffix}`;
+  const role = await request.post('/api/n9e/roles', { headers, data: { name: roleName } });
+  expect((await role.json()).err).toBe('');
+  const roles = await (await request.get('/api/n9e/roles', { headers })).json();
+  const roleId = roles.dat.find((item: { name: string }) => item.name === roleName).id;
   const username = `cmdb-e2e-${suffix}`;
   const password = `E2e-private-${randomUUID()}`;
-  const created = await request.post('/api/n9e/users', { headers, data: { username, password, roles: ['Standard'], contacts: {} } });
-  expect((await created.json()).err).toBe('');
-  const users = await (await request.get(`/api/n9e/users?query=${username}`, { headers })).json();
-  const userId = users.dat.list.find((u: any) => u.username === username).id;
-  const login = await (await request.post('/api/n9e/auth/login', { data: { username, password } })).json();
-  const userHeaders = { Authorization: `Bearer ${login.dat.access_token}` };
-  expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(403);
-  await api('acl', 'PUT', { userId, read: true });
-  expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(200);
-  expect((await request.post('/api/cmdb/devices', { headers: userHeaders, data: device })).status()).toBe(403);
-  await request.put(`/api/n9e/user/${userId}/disabled`, { headers, data: { disabled: 1 } });
-  expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(401);
+  let userId: number | undefined;
+  try {
+    const created = await request.post('/api/n9e/users', { headers, data: { username, password, roles: [roleName], contacts: {} } });
+    expect((await created.json()).err).toBe('');
+    const users = await (await request.get(`/api/n9e/users?query=${username}`, { headers })).json();
+    userId = users.dat.list.find((u: { username: string }) => u.username === username).id;
+    const login = await (await request.post('/api/n9e/auth/login', { data: { username, password } })).json();
+    const userHeaders = { Authorization: `Bearer ${login.dat.access_token}` };
+    expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(403);
+    await api('acl', 'PUT', { userId, read: true });
+    expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(200);
+    expect((await request.post('/api/cmdb/devices', { headers: userHeaders, data: device })).status()).toBe(403);
+    await request.put(`/api/n9e/user/${userId}/disabled`, { headers, data: { disabled: 1 } });
+    expect((await request.get('/api/cmdb/devices', { headers: userHeaders })).status()).toBe(401);
+  } finally {
+    if (userId) {
+      expect((await (await request.delete(`/api/n9e/user/${userId}`, { headers })).json()).err).toBe('');
+    }
+    expect((await (await request.delete(`/api/n9e/role/${roleId}`, { headers })).json()).err).toBe('');
+  }
   for (const route of ['/targets/cmdb', '/targets/racks']) {
     await page.goto(route);
     await page.reload();

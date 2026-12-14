@@ -54,14 +54,31 @@ func (row targetRow) summary(channel string) targetSummary {
 	return result
 }
 
+// A channel-only grant covers just its own read endpoints. It cannot grant a
+// native role, override a local assignment, or bypass the group intersection.
+func (a access) channelRead(operation string) bool {
+	if !a.link.ChannelOnly || !a.link.Generated || a.link.GroupID <= 0 || a.link.LocalWeb || a.user.Roles != "" {
+		return false
+	}
+	switch a.grant.Channel {
+	case "mobile":
+		return operation == opAlerts || operation == opTargets
+	case "notify":
+		return operation == opAlerts
+	}
+	return false
+}
+
 func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write bool) ([]int64, error) {
 	mctx := nctx.NewContext(ctx, db, true)
-	allowed, err := a.user.CheckPerm(mctx, operation)
-	if err != nil {
-		return nil, err
-	}
-	if !allowed {
-		return nil, errForbidden
+	if write || !a.channelRead(operation) {
+		allowed, err := a.user.CheckPerm(mctx, operation)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, errForbidden
+		}
 	}
 	if a.user.IsAdmin() {
 		return a.grant.GroupIDs, nil // Even an approved local administrator stays in the channel scope.

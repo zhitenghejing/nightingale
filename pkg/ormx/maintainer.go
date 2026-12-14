@@ -199,12 +199,11 @@ func upgradeStockOperationsOnce(tx *gorm.DB) error {
 // A missing or extra grant, including a cleared role, is a local customization.
 func upgradeStockOperations(tx *gorm.DB, upgrades []roleUpgrade) error {
 	for _, preset := range upgrades {
-		var current []string
-		if err := tx.Model(&InitRoleOperation{}).Where("role_name = ?", preset.name).Pluck("operation", &current).Error; err != nil {
+		match, err := matchesStockOperations(tx, preset.name, preset.hash)
+		if err != nil {
 			return err
 		}
-		sort.Strings(current)
-		if fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(current, "\n")))) != preset.hash {
+		if !match {
 			continue
 		}
 		if len(preset.removals) != 0 {
@@ -224,4 +223,13 @@ func upgradeStockOperations(tx *gorm.DB, upgrades []roleUpgrade) error {
 		}
 	}
 	return nil
+}
+
+func matchesStockOperations(tx *gorm.DB, name, hash string) (bool, error) {
+	var current []string
+	if err := tx.Model(&InitRoleOperation{}).Where("role_name = ?", name).Pluck("operation", &current).Error; err != nil {
+		return false, err
+	}
+	sort.Strings(current)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(current, "\n")))) == hash, nil
 }

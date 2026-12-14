@@ -35,22 +35,11 @@ export default function Item(props: Props) {
   const [roles, setRoles] = useState<string[]>([]);
   const [teamList, setTeamList] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
+    // Only a saved selection may grant roles. The first available role can be Admin.
+    form.setFieldsValue(item);
     getRoles()
-      .then((res) => {
-        const roleNames = _.map(res, 'name');
-        const defaultRole = _.includes(roleNames, 'Standard') ? 'Standard' : roleNames[0];
-        setRoles(roleNames);
-        form.setFieldsValue({
-          ...item,
-          setting: {
-            ...item.setting,
-            default_roles: item.setting?.default_roles || [defaultRole],
-          },
-        });
-      })
-      .catch(() => {
-        form.setFieldsValue(item);
-      });
+      .then((res) => setRoles(_.map(res, 'name')))
+      .catch(() => setRoles([]));
     getTeamInfoList().then((res) => {
       setTeamList(res.dat);
     });

@@ -55,7 +55,7 @@ CoverAttributes = true
 CoverRoles = false
 TLS = false
 StartTLS = true
-DefaultRoles = ['Standard']
+DefaultRoles = []
 # team (user group) ids assigned by default, e.g. [1, 2]
 DefaultTeams = []
 
@@ -78,7 +78,7 @@ TranTokenMethod = 'header'
 ClientId = ''
 ClientSecret = ''
 CoverAttributes = true
-DefaultRoles = ['Standard']
+DefaultRoles = []
 # team (user group) ids assigned by default, e.g. [1, 2]
 DefaultTeams = []
 UserinfoIsArray = false
@@ -111,7 +111,7 @@ SsoAddr = 'https://cas.example.com/cas/'
 SsoLogoutAddr = 'https://cas.example.com/cas/session/end'
 # LoginPath = ''
 CoverAttributes = true
-DefaultRoles = ['Standard']
+DefaultRoles = []
 
 [Attributes]
 Username = 'sub'
@@ -133,7 +133,7 @@ ProxyURL = ''
 # Optional OIDC server-side origin, instead of ProxyURL.
 BackchannelURL = ''
 CoverAttributes = true
-DefaultRoles = ['Standard']
+DefaultRoles = []
 # team (user group) ids assigned by default, e.g. [1, 2]
 DefaultTeams = []
 Scopes = ['openid', 'profile', 'email', 'phone']
@@ -145,13 +145,16 @@ Phone = 'phone_number'
 Email = 'email'
 `
 
+// DisabledTemplates returns a fresh copy of the standalone provider defaults.
+// Managed OIDC has its own enrollment settings and is never a migration target.
+func DisabledTemplates() map[string]string {
+	return map[string]string{"LDAP": LDAP, "CAS": CAS, "OIDC": OIDC, "OAuth2": OAuth2}
+}
+
 func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache) *SsoClient {
 	ssoClient := &SsoClient{OIDC: &oidcx.SsoClient{}, siteAccess: center.SiteAccess}
-	m := make(map[string]string)
-	m["LDAP"] = LDAP
-	m["CAS"] = CAS
+	m := DisabledTemplates()
 	m["OIDC"] = oidcTemplate(center.SiteAccess)
-	m["OAuth2"] = OAuth2
 
 	for name, config := range m {
 		count, err := models.SsoConfigCountByName(ctx, name)

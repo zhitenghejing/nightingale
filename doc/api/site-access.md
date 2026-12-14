@@ -37,6 +37,10 @@ When AlertPush is enabled, the center enqueues mapped candidates selected by nat
 
 ## Site identity and business permissions
 
+Fresh installations create three roles, `Admin`, `ZT-maintainer` and `员工只读`. The emergency administrator keeps `Admin`. Standalone SSO templates and HTTP proxy authentication start with an empty default role list. Sites that use those providers choose their roles explicitly.
+
+On the first Center startup after upgrading, the site removes unused stock copies of `Guest`, `Standard` and `v17-maintainer` and their operation bindings. Cleanup requires the original name, note and complete permission set. It preserves assignments to disabled users, saved login defaults, LDAP mappings and proxy roles. Unresolved provider templates keep all three roles. Only unchanged, never-saved disabled provider templates lose their old `Standard` default. Later restarts leave locally recreated roles alone. A first legacy Web grant can still provision the limited `v17-maintainer` role for compatibility.
+
 The company directory authorizes an identity for a site. Nightingale assigns business permissions locally. Employee sign-in requires a fresh site snapshot containing the active employee's issuer and subject. A matching login name alone never authorizes an identity. The employee's session version, local status and group memberships are checked during use. The employee roster is supplied only to the primary site of the tenant. A Web grant for an engineer is checked separately by the remote ingress.
 
 | Initial assignment | Local user | Role | Team | Initial group access |
@@ -45,7 +49,11 @@ The company directory authorizes an identity for a site. Nightingale assigns bus
 | New engineer when a locally scoped Web grant is applied | `ZT_<username>` | `ZT-maintainer` | `默认团队` | Read-write on business group 1 |
 | Explicitly linked user or existing mapping | Retained | Retained | Retained | Retained |
 
-A new engineer with a verified username can receive mobile or notification access before Web access. The site reserves the `ZT_` username and uses the independent channel grants. The first locally assigned Web grant adds the maintenance role and default team only if the initial account's roles and membership are unchanged. An earlier legacy Web grant or an existing mapping from an older installation never triggers this assignment. While the local preset is incomplete, the site withholds the pending Web grant and continues checking the machine channels.
+A new engineer with a verified username can receive mobile or notification access before Web access. The site reserves the `ZT_` username and leaves the Web role empty. Mobile grants allow scoped reads of targets and current alerts. Notification grants allow scoped alert eligibility checks. Both require an enabled account, a valid channel grant and local group access. Assigning a local role supersedes these initial permissions. Clearing that role does not restore them.
+
+The first locally assigned Web grant adds the maintenance role and default team only if the initial account's roles and membership are unchanged. An earlier legacy Web grant prevents this assignment. Disabled accounts can retry provisioning after reactivation. While the local preset is incomplete or a channel-only account lacks a verified username, the site withholds the pending Web grant and continues checking the independent channels.
+
+If an older control plane omitted the username, a later snapshot with a valid, unused username for the same identity can complete the first Web assignment. The site renames the unchanged channel-only account in place and keeps its user ID. A name conflict leaves Web pending. Historical Web accounts retain their usernames and roles.
 
 The user list displays `OIDC` for managed users. The `person_type` field comes from the site's identity mapping. `employee` is labeled `员工` and `engineer` is labeled `ZT工程师`. A local administrator is labeled `本地管理员`. Usernames, display names and roles do not confer a managed identity. The account name comes from the verified opening, falling back to the validated OIDC username on an older roster. The roster's `localUsername` is reserved for intentional legacy binding.
 

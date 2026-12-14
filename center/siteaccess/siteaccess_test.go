@@ -20,6 +20,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
@@ -28,6 +29,16 @@ import (
 )
 
 func fixture(t *testing.T) (*Service, Snapshot, Actor) {
+	t.Helper()
+	service, snapshot, actor := unsyncedFixture(t)
+	ack, err := service.apply(context.Background(), snapshot, time.Now())
+	if err != nil || strings.Join(ack.ReadyGrantIDs, ",") != "grant-1,grant-2,grant-3" {
+		t.Fatalf("apply: %v %+v", err, ack)
+	}
+	return service, snapshot, actor
+}
+
+func unsyncedFixture(t *testing.T) (*Service, Snapshot, Actor) {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+randomToken()+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
@@ -77,13 +88,59 @@ func fixture(t *testing.T) (*Service, Snapshot, Actor) {
 		{ID: "grant-3", PersonID: person.ID, Channel: "notify", Version: 1, StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour), GroupIDs: []int64{1}, Active: true},
 	}
 	snapshot := Snapshot{SiteID: service.cfg.SiteID, TenantID: service.cfg.TenantID, Version: 1, People: []Person{person}, Grants: grants}
-	ack, err := service.apply(context.Background(), snapshot, now)
-	if err != nil || strings.Join(ack.ReadyGrantIDs, ",") != "grant-1,grant-2,grant-3" {
-		t.Fatalf("apply: %v %+v", err, ack)
-	}
 	actor := Actor{Issuer: person.Issuer, Subject: person.Subject, SiteID: snapshot.SiteID, TenantID: snapshot.TenantID,
 		PersonID: person.ID, GrantID: grants[0].ID, Version: 1, Channel: "web", RequestID: "trace-1"}
 	return service, snapshot, actor
+}
+
+func TestMachineChannelsDoNotProvisionWebRoles(t *testing.T) {
+	s, snap, web := unsyncedFixture(t)
+	snap.People[0].Username = "remote"
+	snap.Grants = snap.Grants[1:]
+	apply := func() []string {
+		t.Helper()
+		snap.Version++
+		ack, err := s.apply(context.Background(), snap, time.Now())
+		require.NoError(t, err)
+		return ack.ReadyGrantIDs
+	}
+	require.ElementsMatch(t, []string{"grant-2", "grant-3"}, apply())
+	var roles []string
+	require.NoError(t, s.db.Model(&models.Role{}).Pluck("name", &roles).Error)
+	require.NotContains(t, roles, "v17-maintainer")
+	var user models.User
+	require.NoError(t, s.db.First(&user, "username = ?", "ZT_remote").Error)
+	require.Empty(t, user.Roles)
+
+	r := gin.New()
+	s.Register(r, nil)
+	mobile, notify := web, web
+	mobile.Channel, mobile.GrantID = "mobile", "grant-2"
+	notify.Channel, notify.GrantID = "notify", "grant-3"
+	getTarget := func(id string, status int) {
+		t.Helper()
+		serve(t, r, newRequest(t, s, mobile, "GET", prefix+"/machine/mobile/targets/"+id, "", ""), status)
+	}
+	getTarget("1", http.StatusOK)
+	getTarget("2", http.StatusNotFound)
+	ctx := nctx.NewContext(context.Background(), s.db, true)
+	require.NoError(t, user.UpdateDisabled(ctx, models.UserDisabled, "root"))
+	getTarget("1", http.StatusForbidden)
+	require.NoError(t, user.UpdateDisabled(ctx, models.UserEnabled, "root"))
+	getTarget("1", http.StatusOK)
+	eligibility := serve(t, r, newRequest(t, s, notify, "POST", prefix+"/machine/notify/eligibility", `{"alertId":1}`, ""), http.StatusOK)
+	require.Contains(t, string(eligibility), `"eligible":true`)
+	_, err := s.authorize(context.Background(), s.db, web, time.Now(), false)
+	require.ErrorIs(t, err, errForbidden)
+	snap.Grants[0].Active = false
+	require.Equal(t, []string{"grant-3"}, apply())
+	getTarget("1", http.StatusForbidden)
+	user.Roles, user.UpdateBy = "Custom", "root"
+	require.NoError(t, user.UpdateAllFields(ctx))
+	require.Empty(t, apply(), "an explicit site role still governs channel access")
+	user.Roles = ""
+	require.NoError(t, user.UpdateAllFields(ctx))
+	require.Empty(t, apply(), "clearing local permissions must not restore the initial channel reads")
 }
 
 func TestSyncRetainsSiteRoleChanges(t *testing.T) {
@@ -604,8 +661,67 @@ func TestSiteLocalApplicationPages(t *testing.T) {
 	}
 }
 
+func TestFirstWebWaitsForVerifiedChannelUsername(t *testing.T) {
+	s, snap, actor := unsyncedFixture(t)
+	ctx := context.Background()
+	require.NoError(t, s.db.Create(&models.Role{Name: cconf.MaintainerRole}).Error)
+	for _, op := range []string{opAlerts, opTargets} {
+		require.NoError(t, s.db.Create(&models.RoleOperation{RoleName: cconf.MaintainerRole, Operation: op}).Error)
+	}
+	web := snap.Grants[0]
+	snap.Grants = snap.Grants[1:]
+	ack, err := s.apply(ctx, snap, time.Now())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"grant-2", "grant-3"}, ack.ReadyGrantIDs)
+	var original models.SiteAccessUser
+	require.NoError(t, s.db.First(&original, "person_id = ?", actor.PersonID).Error)
+
+	// An older control plane can send a channel grant before it supplies
+	// the account name. Only the two existing read channels are usable.
+	web.WebScope, web.GroupIDs = localWebScope, nil
+	snap.Grants = append(snap.Grants, web)
+	snap.Version++
+	ack, err = s.apply(ctx, snap, time.Now())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"grant-2", "grant-3"}, ack.ReadyGrantIDs)
+	_, err = s.authorize(ctx, s.db, actor, time.Now(), false)
+	require.ErrorIs(t, err, errForbidden)
+
+	// A collision (including case differences) or invalid name must not
+	// claim an existing account or consume the pending Web assignment.
+	existing := models.User{Username: "zt_taken", Roles: "Local"}
+	require.NoError(t, s.db.Create(&existing).Error)
+	for _, invalid := range []string{"taken", "bad name", strings.Repeat("a", 62)} {
+		snap.People[0].Username = invalid
+		snap.Version++
+		ack, err = s.apply(ctx, snap, time.Now())
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{"grant-2", "grant-3"}, ack.ReadyGrantIDs)
+		_, err = s.authorize(ctx, s.db, actor, time.Now(), false)
+		require.ErrorIs(t, err, errForbidden)
+	}
+
+	// When the same issuer and subject acquire a verified name, the next
+	// sync must finish the existing Web grant without creating a second user.
+	snap.People[0].Username = "zhangsan"
+	snap.Version++
+	ack, err = s.apply(ctx, snap, time.Now())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"grant-1", "grant-2", "grant-3"}, ack.ReadyGrantIDs)
+	auth, err := s.authorize(ctx, s.db, actor, time.Now(), false)
+	require.NoError(t, err)
+	require.Equal(t, original.LocalID, auth.user.Id)
+	require.Equal(t, "ZT_zhangsan", auth.user.Username)
+	require.Equal(t, cconf.MaintainerRole, auth.user.Roles)
+	require.EqualValues(t, 1, auth.link.DefaultTeamID)
+	var owner models.User
+	require.NoError(t, s.db.First(&owner, "id = ?", existing.Id).Error)
+	require.Equal(t, "zt_taken", owner.Username)
+	require.Equal(t, "Local", owner.Roles)
+}
+
 func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
-	for _, mode := range []string{"mobile", "notify", "missing-preset", "role-edited", "team-edited", "legacy-web-first"} {
+	for _, mode := range []string{"mobile", "notify", "disabled", "missing-preset", "role-edited", "team-edited", "legacy-web-first", "old-pending", "old-cleared"} {
 		t.Run(mode, func(t *testing.T) {
 			s, snap, actor := fixture(t)
 			ctx := context.Background()
@@ -645,17 +761,28 @@ func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
 				return n > 0
 			}
 			require.False(t, inDefault())
-			require.Equal(t, managedRole, user().Roles)
+			require.Empty(t, user().Roles)
 			actor.PersonID, actor.Subject, actor.GrantID = p.ID, p.Subject, web.ID
 			_, err := s.authorize(ctx, s.db, actor, time.Now(), false)
 			require.ErrorIs(t, err, errForbidden)
 			switch mode {
+			case "disabled":
+				require.NoError(t, s.db.Model(&models.User{}).Where("id=?", link.LocalID).Update("disabled", models.UserDisabled).Error)
 			case "missing-preset":
 				require.NoError(t, s.db.Where("name = ?", cconf.MaintainerRole).Delete(&models.Role{}).Error)
 			case "role-edited":
 				require.NoError(t, s.db.Model(&models.User{}).Where("id=?", link.LocalID).Update("roles", "Custom").Error)
 			case "team-edited":
 				require.NoError(t, s.db.Create(&models.UserGroupMember{GroupId: 7, UserId: link.LocalID}).Error)
+			case "old-pending", "old-cleared":
+				// Before the upgrade, channel-only users started with a legacy
+				// role. An empty role on one of those accounts was a local edit.
+				require.NoError(t, s.db.Model(&link).Update("channel_only", false).Error)
+				if mode == "old-pending" {
+					require.NoError(t, s.db.Model(&models.User{}).Where("id=?", link.LocalID).Update("roles", managedRole).Error)
+				} else {
+					require.NotContains(t, apply().ReadyGrantIDs, machine.ID)
+				}
 			case "legacy-web-first":
 				snap.Grants = append(snap.Grants, web)
 				require.Contains(t, apply().ReadyGrantIDs, web.ID)
@@ -664,6 +791,14 @@ func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
 			web.WebScope, web.GroupIDs = localWebScope, nil
 			snap.Grants = append(snap.Grants, web)
 			ack := apply()
+			if mode == "disabled" {
+				require.NotContains(t, ack.ReadyGrantIDs, machine.ID)
+				require.NotContains(t, ack.ReadyGrantIDs, web.ID)
+				require.Empty(t, user().Roles)
+				require.False(t, inDefault())
+				require.NoError(t, s.db.Model(&models.User{}).Where("id=?", link.LocalID).Update("disabled", models.UserEnabled).Error)
+				ack = apply()
+			}
 			if mode == "missing-preset" {
 				require.Contains(t, ack.ReadyGrantIDs, machine.ID)
 				require.NotContains(t, ack.ReadyGrantIDs, web.ID)
@@ -677,7 +812,7 @@ func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
 			_, err = s.authorize(ctx, s.db, actor, time.Now(), false)
 			require.NoError(t, err)
 			require.Equal(t, "ZT_newstaff", user().Username)
-			if mode == "mobile" || mode == "notify" || mode == "missing-preset" {
+			if mode == "mobile" || mode == "notify" || mode == "disabled" || mode == "missing-preset" || mode == "old-pending" {
 				require.Contains(t, ack.ReadyGrantIDs, machine.ID)
 				require.True(t, inDefault())
 				require.Equal(t, cconf.MaintainerRole, user().Roles)
@@ -688,8 +823,10 @@ func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
 				require.False(t, inDefault())
 				if mode == "role-edited" {
 					require.Equal(t, "Custom", user().Roles)
-				} else {
+				} else if mode == "legacy-web-first" {
 					require.Equal(t, managedRole, user().Roles)
+				} else {
+					require.Empty(t, user().Roles)
 				}
 			}
 		})

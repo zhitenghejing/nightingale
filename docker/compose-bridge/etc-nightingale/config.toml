@@ -70,7 +70,8 @@ HeaderUserTokenKey = "X-User-Token"
 Enable = false
 # username key in http proxy header
 HeaderUserNameKey = "X-User-Name"
-DefaultRoles = ["Standard"]
+# Choose existing site roles explicitly for new proxy users.
+DefaultRoles = []
 
 [HTTP.RSA]
 # open RSA

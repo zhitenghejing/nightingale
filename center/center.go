@@ -40,6 +40,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/i18nx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/macros"
+	"github.com/ccfos/nightingale/v6/pkg/ormx"
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/siteevent"
@@ -87,6 +88,10 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	if err := migrate.MigrateChecked(db); err != nil {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
+	}
+	if err := ormx.RetireUnusedRoles(db, config.HTTP.ProxyAuth.DefaultRoles, sso.DisabledTemplates()); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("retire unused stock roles: %w", err)
 	}
 	// Event identity columns are required even while the channel is disabled:
 	// ordinary alert persistence writes the same model. Never serve a partial DB.

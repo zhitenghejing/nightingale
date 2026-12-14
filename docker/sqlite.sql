@@ -67,8 +67,6 @@ CREATE TABLE `role` (
 );
 
 insert into `role`(name, note) values('Admin', 'Administrator role');
-insert into `role`(name, note) values('Standard', 'Ordinary user role');
-insert into `role`(name, note) values('Guest', 'Readonly user role');
 
 
 CREATE TABLE `role_operation`(
@@ -263,74 +261,13 @@ insert into `role_operation`(role_name, operation) values
     ('员工只读', '/targets/topology');
 
 -- Admin is special, who has no concrete operation but can do anything.
-insert into `role_operation`(role_name, operation) values('Guest', '/metric/explorer');
-insert into `role_operation`(role_name, operation) values('Guest', '/site-data/query');
-insert into `role_operation`(role_name, operation) values('Guest', '/object/explorer');
-insert into `role_operation`(role_name, operation) values('Guest', '/log/explorer');
-insert into `role_operation`(role_name, operation) values('Guest', '/trace/explorer');
-insert into `role_operation`(role_name, operation) values('Guest', '/help/version');
-insert into `role_operation`(role_name, operation) values('Guest', '/help/contact');
 
-insert into `role_operation`(role_name, operation) values('Standard', '/metric/explorer');
-insert into `role_operation`(role_name, operation) values('Standard', '/site-data/query');
-insert into `role_operation`(role_name, operation) values('Standard', '/object/explorer');
-insert into `role_operation`(role_name, operation) values('Standard', '/log/explorer');
-insert into `role_operation`(role_name, operation) values('Standard', '/trace/explorer');
-insert into `role_operation`(role_name, operation) values('Standard', '/help/version');
-insert into `role_operation`(role_name, operation) values('Standard', '/help/contact');
-insert into `role_operation`(role_name, operation) values('Standard', '/help/servers');
-insert into `role_operation`(role_name, operation) values('Standard', '/help/migrate');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-rules-built-in');
-insert into `role_operation`(role_name, operation) values('Standard', '/dashboards-built-in');
-insert into `role_operation`(role_name, operation) values('Standard', '/trace/dependencies');
 
 insert into `role_operation`(role_name, operation) values('Admin', '/help/source');
 insert into `role_operation`(role_name, operation) values('Admin', '/help/sso');
 insert into `role_operation`(role_name, operation) values('Admin', '/help/notification-tpls');
 insert into `role_operation`(role_name, operation) values('Admin', '/help/notification-settings');
 
-insert into `role_operation`(role_name, operation) values('Standard', '/users');
-insert into `role_operation`(role_name, operation) values('Standard', '/user-groups');
-insert into `role_operation`(role_name, operation) values('Standard', '/user-groups/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/user-groups/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/user-groups/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/busi-groups');
-insert into `role_operation`(role_name, operation) values('Standard', '/busi-groups/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/busi-groups/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/busi-groups/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/targets');
-insert into `role_operation`(role_name, operation) values('Standard', '/targets/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/targets/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/targets/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/dashboards');
-insert into `role_operation`(role_name, operation) values('Standard', '/dashboards/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/dashboards/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/dashboards/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-rules');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-rules/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-rules/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-rules/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-mutes');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-mutes/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-mutes/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-subscribes');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-subscribes/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-subscribes/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-subscribes/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-cur-events');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-cur-events/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/alert-his-events');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tpls');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tpls/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tpls/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tpls/del');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tasks');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tasks/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/job-tasks/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/recording-rules');
-insert into `role_operation`(role_name, operation) values('Standard', '/recording-rules/add');
-insert into `role_operation`(role_name, operation) values('Standard', '/recording-rules/put');
-insert into `role_operation`(role_name, operation) values('Standard', '/recording-rules/del');
 
 -- for alert_rule | collect_rule | mute | dashboard grouping
 CREATE TABLE `busi_group` (
@@ -2583,6 +2520,7 @@ CREATE TABLE IF NOT EXISTS site_access_user (
   person_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL,
   local_id INTEGER NOT NULL, group_id INTEGER NOT NULL DEFAULT 0, generated NUMERIC NOT NULL DEFAULT false,
   local_web INTEGER NOT NULL DEFAULT 0, web_preset_pending INTEGER NOT NULL DEFAULT 0,
+  channel_only INTEGER NOT NULL DEFAULT 0,
   default_team_id BIGINT NOT NULL DEFAULT 0,
   default_team_suspended INTEGER NOT NULL DEFAULT 0
 );
