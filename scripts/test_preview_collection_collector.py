@@ -46,12 +46,34 @@ class PreviewCollectionCollectorTest(unittest.TestCase):
         collector.create_config("fixture", "http://127.0.0.1:30336", provider, writer, path)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         config = tomllib.loads(path.read_text())
-        self.assertEqual(config["global"]["providers"], ["http"])
+        self.assertEqual(config["global"]["providers"], ["local", "http"])
+        self.assertEqual(config["global"]["hostname"], "fixture")
         self.assertFalse(config["global"]["print_configs"])
         self.assertEqual(config["http_provider"]["basic_auth_user"], provider["username"])
+        self.assertEqual(len(config["writers"]), 1)
         self.assertEqual(config["writers"][0]["basic_auth_user"], writer["username"])
+        self.assertTrue(config["heartbeat"]["enable"])
+        self.assertEqual(config["heartbeat"]["url"], "http://127.0.0.1:30336/v1/n9e/heartbeat")
+        self.assertEqual(config["heartbeat"]["basic_auth_user"], writer["username"])
+        self.assertEqual(config["heartbeat"]["basic_auth_pass"], writer["password"])
+        self.assertEqual({p.name for p in path.parent.glob("input.*")},
+                         {"input." + name for name in ("cpu", "disk", "mem", "net", "netstat", "processes", "system")})
+        local = path.parent / "input.cpu" / "cpu.toml"
+        self.assertEqual(tomllib.loads(local.read_text()), {"interval": 15})
+        local.write_text("interval = 30\n")
+        collector.create_config("fixture", "http://127.0.0.1:30336", provider, writer, path)
+        self.assertEqual(tomllib.loads(local.read_text()), {"interval": 30})
         with self.assertRaises(ValueError):
             collector.private_endpoint("http://8.8.8.8:30336")
+
+    def test_remote_only_does_not_create_a_host(self):
+        path = self.root / "remote" / "config.toml"
+        collector.create_config("remote", "http://127.0.0.1:30336", collector.read_account(self.provider),
+                                collector.read_account(self.writer), path, remote_only=True)
+        config = tomllib.loads(path.read_text())
+        self.assertEqual(config["global"]["providers"], ["http"])
+        self.assertFalse(config["heartbeat"]["enable"])
+        self.assertEqual(list(path.parent.glob("input.*")), [])
 
     def test_bridge_isolates_accounts_and_follows_the_backend(self):
         def upstream(marker):
@@ -77,10 +99,10 @@ class PreviewCollectionCollectorTest(unittest.TestCase):
 
         bridge = self.server(collector.bridge_handler(self.root, self.provider, self.writer))
 
-        def request(path, account, body=None):
+        def request(path, account, body=None, port=bridge):
             secret = collector.read_account(account)
             encoded = base64.b64encode(f'{secret["username"]}:{secret["password"]}'.encode()).decode()
-            req = urllib.request.Request(f"http://127.0.0.1:{bridge}" + path,
+            req = urllib.request.Request(f"http://127.0.0.1:{port}" + path,
                                          data=body, headers={"Authorization": f"Basic {encoded}"})
             try:
                 with urllib.request.urlopen(req, timeout=5) as response:
@@ -96,9 +118,17 @@ class PreviewCollectionCollectorTest(unittest.TestCase):
         self.assertEqual(request(route, self.writer)[0], 401)
         self.assertEqual(request(collector.WRITER, self.provider, b"metrics")[0], 401)
         self.assertEqual(request(collector.WRITER, self.writer, b"metrics"), (200, b"first:metrics"))
+        self.assertEqual(request(collector.HEARTBEAT, self.writer, b"host"), (200, b"first:host"))
+        self.assertEqual(request(collector.HEARTBEAT, self.provider, b"host")[0], 401)
+        self.assertEqual(request(collector.HEARTBEAT, self.writer)[0], 404)
+        self.assertEqual(request(collector.HEARTBEAT + "?x=1", self.writer, b"host")[0], 404)
+        remote = self.server(collector.bridge_handler(self.root, self.provider, self.writer, remote_only=True))
+        self.assertEqual(request(collector.HEARTBEAT, self.writer, b"host", remote)[0], 404)
+        self.assertEqual(request(collector.WRITER, self.writer, b"metrics", remote)[0], 200)
         self.assertEqual(request("/api/n9e/auth/login", self.writer, b"{}")[0], 404)
         change_backend(second)
         self.assertEqual(request(route, self.provider), (200, b"second:" + route.encode()))
+        self.assertEqual(request(collector.HEARTBEAT, self.writer, b"host"), (200, b"second:host"))
         change_backend(first, role="stable")
         self.assertEqual(request(route, self.provider)[0], 503)
 

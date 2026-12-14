@@ -149,9 +149,19 @@ stop/destroy 前应停止代理并切换或停止采集器；销毁预览不删�
 分别校验对应的写入账号与 Provider 凭据。刷新会保留这些账号；关闭采集入口时应
 同时移除两个文件并停止各外部采集进程与代理。
 
-专用 SSH 采集器可通过仓库脚本构建并生成私有配置。先在预览中配置独立写入账号并
-登记采集器，再分别保存 Provider 令牌和写入账号，两个 JSON 文件均使用权限 `0600`。
-Provider 文件的 `username` 填采集器 ID，`password` 填登记时返回的令牌。
+### 一台 Categraf 同时采集 SNMP 和 SSH
+
+同一采集节点只需一个进程、一个登记和一个写入账号。模板中心发布的 SNMP 和 Linux SSH
+任务通过同一份 HTTP 配置下发。仅在需要不同执行节点或隔离边界时再登记其他采集器。
+
+按上文启用私有写入，设置实例目录下的 `collection.json` 为 `{"enable":true}`，刷新预览。
+在「采集管理 → 采集器」登记一次，将 Agent 标识填为 `COLLECTOR_NAME` 的值。
+已登记的节点复用原 ID 和令牌，避免丢失已有设备绑定。使用独立的私有 `COLLECTOR_DIR`，
+将实例的 `collector.json` 作为 `writer.json`，将登记返回的采集器 ID 和令牌分别填到
+`provider.json` 的 `username` 和 `password`。两个文件权限均为 `0600`。
+
+`--test` 先测试 SSH 插件，再用同一进程连接本机模拟的 SNMP 和 SSH 设备，验证两种指标
+均已写入测试接收端。测试通过后才替换输出程序。
 
 ```bash
 python3 scripts/build-collection-categraf.py --source "$CATEGRAF_SOURCE" --output "$COLLECTOR_DIR/categraf" --test
@@ -163,7 +173,14 @@ python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provi
 ```
 
 在不同进程或服务单元里运行私有桥和 Categraf。`COLLECTOR_BRIDGE_URL` 使用采集器可达到的
-Docker 网桥私有 IP 和独占端口。配置下发和指标写入分别核对 Provider、写入身份。
+Docker 网桥私有 IP 和独占端口。配置下发核对 Provider 身份，写入指标和上报心跳核对写入身份。
+默认每 10 秒上报一次主机心跳，每 15 秒采集本机 CPU、磁盘、内存、网络、网络连接、进程及系统指标。
+生成器保留已有本机输入配置。使用专属配置目录，不要混入其他采集任务。
+仅需远程采集时，在 `config` 和 `serve` 子命令前都加 `--remote-only`，关闭本机指标和心跳，
+两种远程协议仍可共用一个采集器。
+
+验收时在「新增采集设备」先选该采集器，分别搜索 SNMP 和 SSH 模板，核对参数及默认端口。
+主机列表只出现一个 Agent，采集管理只需一条登记。已绑定设备还要核对样本时间和采集状态。
 桥接进程读取当前预览 manifest，所以更换后端端口后仍使用同一采集入口。
 停止或销毁预览前先停止该采集器及其桥接进程。
 
