@@ -10,12 +10,63 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+
+	"github.com/ccfos/nightingale/v6/models"
+	"gorm.io/gorm"
 )
 
 // Keys are deployment-owned. Retain old entries when rotating the active key.
 type Keyring struct {
 	Active string            `json:"active"`
 	Keys   map[string]string `json:"keys"`
+}
+
+// LoadOrCreateKeyring runs after the Center schema migration. A missing volume
+// must not silently replace the keys needed to decrypt an existing database.
+func LoadOrCreateKeyring(db *gorm.DB, path string) (*Keyring, error) {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return LoadKeyring(path)
+	}
+	for _, table := range []any{&models.MonitorCredential{}, &models.MonitorPublication{}, &models.MonitorProbe{}} {
+		var count int64
+		if err := db.Model(table).Where("ciphertext <> ''").Count(&count).Error; err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			return nil, errors.New("encrypted collection data exists; restore the original key file")
+		}
+	}
+
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(dir, ".collection-keys-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	keyring := Keyring{Active: "key-v1", Keys: map[string]string{"key-v1": base64.StdEncoding.EncodeToString(key)}}
+	if err = json.NewEncoder(file).Encode(keyring); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	// Publish the complete private file once. Concurrent starters use the winner.
+	if err = os.Link(file.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	return LoadKeyring(path)
 }
 
 func LoadKeyring(path string) (*Keyring, error) {

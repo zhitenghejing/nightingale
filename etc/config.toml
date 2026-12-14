@@ -338,9 +338,12 @@ ForceUseServerTS = true
 Enable = true
 RPCListen = "0.0.0.0:20090"
 
-# Center-owned SNMP devices. Generate and back up a private AES-256 keyring before enabling.
+# Device management is on by default. Back up the private keyring with the database.
+# Provider access requires separate configuration.
 [Center.Collection]
-Enable = false
+Enable = true
+# Set to true to keep management off even when upgrading legacy Enable = false.
+ManagementDisabled = false
 ProviderEnable = false
 KeyFile = "etc.local/collection-keys.json"
 MaxDevices = 1000

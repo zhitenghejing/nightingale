@@ -88,6 +88,10 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
+	if err := resolveCollectionDefaults(db, &config.Center.Collection); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("initialize collection management defaults: %w", err)
+	}
 	// Event identity columns are required even while the channel is disabled:
 	// ordinary alert persistence writes the same model. Never serve a partial DB.
 	if err := externalpush.CheckSchema(db); err != nil {
@@ -267,9 +271,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	// Catalog metadata needs only the Center database. Device and provider routes still require collection keys.
 	collectionStore := &collection.Store{DB: db}
 	if config.Center.Collection.Enable {
-		keys, keyErr := collection.LoadKeyring(config.Center.Collection.KeyFile)
+		keys, keyErr := collection.LoadOrCreateKeyring(db, config.Center.Collection.KeyFile)
 		if keyErr != nil {
-			return nil, keyErr
+			return nil, fmt.Errorf("initialize collection keyring %q: %w", config.Center.Collection.KeyFile, keyErr)
 		}
 		collectionStore = &collection.Store{DB: db, Keys: keys, RemoteAccess: centerRouter.RemoteAccess, Writers: map[string]bool{}, MaxDevices: config.Center.Collection.MaxDevices, MaxBytes: config.Center.Collection.MaxConfigBytes, FutureSeconds: config.Center.Collection.FutureSeconds}
 		for username := range config.HTTP.APIForAgent.BasicAuth {

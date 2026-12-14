@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/ccfos/nightingale/v6/alert/aconf"
@@ -67,9 +68,14 @@ func InitCenterConfig(configDir, cryptoKey string) (*ConfigType, error) {
 
 func initConfig(configDir, cryptoKey string, isCenter bool) (*ConfigType, error) {
 	var config = new(ConfigType)
+	// Center resolves legacy Enable=false after loading the database migration state.
+	config.Center.Collection.Enable = isCenter
 
 	if err := cfg.LoadConfigByDir(configDir, config); err != nil {
 		return nil, fmt.Errorf("failed to load configs of directory: %s error: %s", configDir, err)
+	}
+	if isCenter && config.Center.Collection.KeyFile == "" {
+		config.Center.Collection.KeyFile = filepath.Join(configDir, "secrets", "collection-keys.json")
 	}
 
 	if err := config.EmbeddedTSDB.PreCheck(); err != nil {

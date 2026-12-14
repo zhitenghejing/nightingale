@@ -9,6 +9,55 @@ import (
 	"github.com/ccfos/nightingale/v6/tsdb/tconf"
 )
 
+func TestCenterCollectionDefaults(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		config  string
+		enabled bool
+	}{
+		{"", true},
+		{"[Center.Collection]\nMaxDevices = 42", true},
+		{"[Center.Collection]\nEnable = false", false},
+	} {
+		content := "[Alert.Heartbeat]\nIP = \"127.0.0.1\"\n" + tc.config
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := InitCenterConfig(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.enabled && cfg.Center.Collection.KeyFile != filepath.Join(dir, "secrets", "collection-keys.json") {
+			t.Fatal("unexpected default key location")
+		}
+		if cfg.Center.Collection.Enable != tc.enabled || cfg.Center.Collection.ProviderEnable {
+			t.Fatalf("unexpected collection defaults for %q: %+v", tc.config, cfg.Center.Collection)
+		}
+	}
+}
+
+func TestCollectionConfigKeepsDeploymentKeyPath(t *testing.T) {
+	dir := t.TempDir()
+	content := "[Alert.Heartbeat]\nIP = \"127.0.0.1\"\n[Center.Collection]\nKeyFile = \"private/kept.json\""
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := InitCenterConfig(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Center.Collection.Enable || cfg.Center.Collection.KeyFile != "private/kept.json" {
+		t.Fatal("explicit collection key path was not preserved")
+	}
+	other, err := InitConfig(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Center.Collection.Enable {
+		t.Fatal("non-Center process inherited the Center default")
+	}
+}
+
 func TestEmbeddedTSDBWriter(t *testing.T) {
 	config := &ConfigType{
 		HTTP:         httpx.Config{Host: "0.0.0.0", Port: 17000},

@@ -96,3 +96,5 @@ __pycache__/
 # Center signing keys are provisioned outside the checkout; guard misplaced files.
 /secrets/
 **/platform10*.key
+**/collection-keys.json
+**/.collection-keys-*

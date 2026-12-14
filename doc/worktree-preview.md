@@ -284,13 +284,17 @@ QA 前端语料固定来自同仓 `frontend/src/`，不再通过 FE_REF/FE_LOCAL
 最后删除测试实例、共享测试容器和数据卷；不会修改日常预览绑定。此检查包含多次构建，不在每次
 make verify 中机械重复。
 
-开发预览只需展示模板分类目录时，在实例目录创建权限为 `0600` 的 `collection.json`，
-内容为 `{"enable":true,"catalogOnly":true}`。刷新后启用模板管理接口，关闭后台采集任务和
-Provider。此设置随实例保留，模板编辑仍按账号权限控制。
+预览默认开启采集管理。管理员能看到「新增采集设备」和「采集管理」，其他用户分别需要
+`/collection/write` 和 `/collection/read` 权限。默认不运行后台采集任务，也不开启 Provider。
+首次启动时 Center 检查数据库后生成该实例独有的 `collection-keys.json`，后续刷新复用。
+若数据库已有加密数据但缺少密钥，需恢复该实例的原密钥。
 
-SNMP 功能开发可在同一私有实例目录创建权限为 `0600` 的 `collection.json`，
-内容为 `{"enable":true}`。刷新会启用采集管理并生成实例独有的
-`collection-keys.json`；后续刷新保留此密钥。实际 Provider 路由还要求上面的
-`collector.json` 和采集入口启用，公开网关继续阻断该路由。stable 拒绝此开发覆盖。
+开发预览需要运行后台任务时，在实例目录创建权限为 `0600` 的 `collection.json`，
+内容为 `{"enable":true}`，然后刷新。已有的 `{"enable":true,"catalogOnly":true}`
+继续关闭后台任务及 Provider。需要手动关闭两个入口时，使用 `{"enable":false}` 并刷新。
+此设置在后续重启和升级时保留，模板中心仍可访问。删除该覆盖并刷新可恢复默认入口。
+实际 Provider 路由还要求上面的 `collector.json`
+和采集入口启用，公开网关继续阻断该路由。stable 拒绝此开发覆盖。
+
 销毁前先撤销该实例的采集及探测任务；有配置 API 断连时先在采集器侧停止任务，
 不能把删除令牌或销毁实例当作远端任务已停止。完整协议见 [SNMP 接口](api/collection.md)。
