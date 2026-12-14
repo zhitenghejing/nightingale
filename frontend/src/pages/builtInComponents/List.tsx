@@ -19,7 +19,7 @@ import ComponentFormModal from './components/ComponentFormModal';
 import CatalogBrowser from './CatalogBrowser';
 import CatalogEditor from './CatalogEditor';
 import TemplateLogoImage from './TemplateLogoImage';
-import { collectionEnabled } from '@/services/collection';
+import { templateCatalogEnabled } from '@/services/collection';
 import { IS_ENT } from '@/utils/constant';
 
 // @ts-ignore
@@ -37,7 +37,7 @@ export default function index() {
   const [searchValue, setSearchValue] = useState(localStorage.getItem(LIST_SEARCH_VALUE) || '');
   const [catalogEnabled, setCatalogEnabled] = useState(false);
   useEffect(() => {
-    collectionEnabled()
+    templateCatalogEnabled()
       .then(setCatalogEnabled)
       .catch(() => {});
   }, []);

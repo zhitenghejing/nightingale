@@ -8,9 +8,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
+func (rt *Router) configCollectionCatalog(group *gin.RouterGroup, catalog *collection.Store) {
 	group.GET("/catalog", func(c *gin.Context) {
-		out, err := rt.Collection.CatalogSummary()
+		out, err := catalog.CatalogSummary()
 		collectionReply(c, out, err)
 	})
 	group.GET("/catalog/:id", func(c *gin.Context) {
@@ -19,7 +19,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			collectionReply(c, nil, err)
 			return
 		}
-		out, err := rt.Collection.CatalogEntry(id)
+		out, err := catalog.CatalogEntry(id)
 		collectionReply(c, out, err)
 	})
 	// Catalog authors reuse the existing component permissions; device writers
@@ -33,7 +33,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 		}
 		scope, err := rt.collectionScope(c)
 		if err == nil {
-			err = rt.Collection.MoveCategory(scope, c.Param("id"), f)
+			err = catalog.MoveCategory(scope, c.Param("id"), f)
 		}
 		collectionReply(c, nil, err)
 	})
@@ -48,7 +48,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			var id uint64
 			id, err = catalogID(c)
 			if err == nil {
-				err = rt.Collection.MoveCatalog(scope, id, f)
+				err = catalog.MoveCatalog(scope, id, f)
 			}
 		}
 		collectionReply(c, nil, err)
@@ -64,7 +64,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			collectionReply(c, nil, err)
 			return
 		}
-		id, err := rt.Collection.CreateCatalog(scope, f)
+		id, err := catalog.CreateCatalog(scope, f)
 		collectionReply(c, gin.H{"component_id": id}, err)
 	})
 	group.DELETE("/catalog/:id", rt.perm("/components/del"), admin, func(c *gin.Context) {
@@ -78,7 +78,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			var id uint64
 			id, err = catalogID(c)
 			if err == nil {
-				err = rt.Collection.DeleteCatalog(scope, id, version)
+				err = catalog.DeleteCatalog(scope, id, version)
 			}
 		}
 		collectionReply(c, nil, err)
@@ -94,7 +94,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			var id uint64
 			id, err = catalogID(c)
 			if err == nil {
-				err = rt.Collection.SaveCatalogMetadata(scope, id, f)
+				err = catalog.SaveCatalogMetadata(scope, id, f)
 			}
 		}
 		collectionReply(c, nil, err)
@@ -112,7 +112,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 				var id uint64
 				id, err = catalogID(c)
 				if err == nil {
-					err = rt.Collection.SaveCatalogDraft(scope, id, f, publish)
+					err = catalog.SaveCatalogDraft(scope, id, f, publish)
 				}
 			}
 			collectionReply(c, nil, err)
@@ -127,7 +127,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 			}
 			scope, err := rt.collectionScope(c)
 			if err == nil {
-				err = rt.Collection.SaveCategory(scope, c.Param("id"), f)
+				err = catalog.SaveCategory(scope, c.Param("id"), f)
 			}
 			collectionReply(c, nil, err)
 		})
@@ -140,7 +140,7 @@ func (rt *Router) configCollectionCatalog(group *gin.RouterGroup) {
 		}
 		scope, err := rt.collectionScope(c)
 		if err == nil {
-			err = rt.Collection.DeleteCategory(scope, c.Param("id"), version)
+			err = catalog.DeleteCategory(scope, c.Param("id"), version)
 		}
 		collectionReply(c, nil, err)
 	})
