@@ -122,8 +122,20 @@ func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
 	return login, true
 }
 
-func loginRequestOrigin(r *http.Request) string {
-	// Use the direct Host and the connection scheme asserted by the local proxy.
+func (login managedOIDCLogin) isCallbackHost(r *http.Request) bool {
+	return httpLoginOrigin(&url.URL{Scheme: "https", Host: r.Host}) == login.callbackOrigin
+}
+
+func (login managedOIDCLogin) requestOrigin(r *http.Request) string {
+	// A dedicated TLS proxy can run in another container. Only recognize
+	// HTTPS for the exact configured callback Host. Never take a destination
+	// from forwarded headers or change the origin checks for other routes.
+	if r.TLS == nil && len(r.Header.Values("X-Forwarded-Proto")) == 1 && r.Header.Get("X-Forwarded-Proto") == "https" {
+		peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if net.ParseIP(peer).IsPrivate() && login.isCallbackHost(r) {
+			return login.callbackOrigin
+		}
+	}
 	origin, _ := url.Parse(sshTerminalRequestOrigin(r))
 	return httpLoginOrigin(origin)
 }
@@ -171,7 +183,7 @@ func (rt *Router) serveBrandedLANLogin(c *gin.Context) bool {
 	if query.Has("launch") {
 		ticket := query.Get("launch")
 		validOrigin := login.lanAdminOrigin != "" && strings.HasPrefix(login.callbackOrigin, "https://") &&
-			loginRequestOrigin(c.Request) == login.callbackOrigin
+			login.requestOrigin(c.Request) == login.callbackOrigin
 		if !validOrigin || len(ticket) != 43 {
 			rt.renderLoginRecovery(c, login, redirect, true)
 			return true
@@ -206,7 +218,7 @@ func (rt *Router) serveBrandedLANLogin(c *gin.Context) bool {
 }
 
 func (rt *Router) renderLoginRecovery(c *gin.Context, login managedOIDCLogin, redirect string, expired bool) {
-	origin := loginRequestOrigin(c.Request)
+	origin := login.requestOrigin(c.Request)
 	language := strings.ToLower(strings.TrimSpace(c.GetHeader("Accept-Language")))
 	page := brandedLANLoginCopy{
 		Language:    "en",
@@ -232,7 +244,7 @@ func (rt *Router) renderLoginRecovery(c *gin.Context, login managedOIDCLogin, re
 }
 
 func (rt *Router) managedAuthorizationURL(c *gin.Context, login managedOIDCLogin, redirect string, interactive bool) (string, error) {
-	origin := loginRequestOrigin(c.Request)
+	origin := login.requestOrigin(c.Request)
 	if origin == login.callbackOrigin {
 		rt.clearLANAdminReturn(c)
 		return rt.browserAuthorizationURL(c, redirect, interactive)
@@ -241,6 +253,11 @@ func (rt *Router) managedAuthorizationURL(c *gin.Context, login managedOIDCLogin
 		return "", errors.New("OIDC must start at its configured callback origin")
 	}
 	if origin != login.lanAdminOrigin || login.lanAdminOrigin == "" {
+		// We already tried the canonical URL. Missing or ambiguous proxy
+		// headers must lead to a recovery page instead of a redirect loop.
+		if interactive && strings.EqualFold(c.Query("sso"), "oidc") && login.isCallbackHost(c.Request) {
+			return "", errors.New("cannot confirm HTTPS on the configured OIDC callback host")
+		}
 		return login.callbackOrigin + loginEntryPath("sso", "oidc", redirect), nil
 	}
 	if rt.Redis == nil {
@@ -285,7 +302,7 @@ func (rt *Router) returnToLANAdmin(c *gin.Context, login managedOIDCLogin) bool 
 	// Local links use admin=, and direct browser address entries use Fetch-Site "none".
 	fetchSite := c.GetHeader("Sec-Fetch-Site")
 	if login.lanAdminOrigin == "" || login.lanAdminOrigin == login.callbackOrigin ||
-		loginRequestOrigin(c.Request) != login.callbackOrigin || c.Request.URL.RawQuery != "admin" ||
+		login.requestOrigin(c.Request) != login.callbackOrigin || c.Request.URL.RawQuery != "admin" ||
 		fetchSite == "none" || fetchSite == "same-origin" || rt.Redis == nil {
 		return false
 	}

@@ -9,32 +9,22 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func (rt *Router) operationOfRole(c *gin.Context) {
-	var (
-		role           *models.Role
-		err            error
-		res            []string
-		roleOperations []string
-	)
+func (rt *Router) roleOperations(name string) ([]string, error) {
+	if name == models.AdminRole {
+		return rt.adminOperations(), nil
+	}
+	return models.OperationsOfRole(rt.Ctx, []string{name})
+}
 
+func (rt *Router) operationOfRole(c *gin.Context) {
 	id := ginx.UrlParamInt64(c, "id")
-	role, err = models.RoleGet(rt.Ctx, "id=?", id)
+	role, err := models.RoleGet(rt.Ctx, "id=?", id)
 	ginx.Dangerous(err)
 	if role == nil {
 		ginx.Bomb(http.StatusOK, "role not found")
 	}
 
-	if role.Name == "Admin" {
-		for _, ops := range cconf.Operations.Ops {
-			for i := range ops.Ops {
-				res = append(res, ops.Ops[i].Name)
-			}
-		}
-	} else {
-		roleOperations, err = models.OperationsOfRole(rt.Ctx, []string{role.Name})
-		res = roleOperations
-	}
-
+	res, err := rt.roleOperations(role.Name)
 	ginx.NewRender(c).Data(res, err)
 }
 
@@ -46,7 +36,7 @@ func (rt *Router) roleBindOperation(c *gin.Context) {
 		ginx.Bomb(http.StatusOK, "role not found")
 	}
 
-	if role.Name == "Admin" {
+	if role.Name == models.AdminRole {
 		ginx.Bomb(http.StatusOK, "admin role can not be modified")
 	}
 

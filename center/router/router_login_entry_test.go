@@ -207,6 +207,36 @@ func TestBrandedLANLoginHandoff(t *testing.T) {
 	if res := visit(lan+"/login?launch=invalid", "none"); res.Header().Get("Location") != "" || !strings.Contains(res.Body.String(), "登录链接已失效") {
 		t.Fatal("invalid launches must not trigger a new flow or fall through to the native page")
 	}
+	t.Run("dedicated TLS reverse proxy preserves the callback host", func(t *testing.T) {
+		proxied := func(host, peer, proto string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "http://"+host+"/login?sso=oidc", nil)
+			req.RemoteAddr = peer
+			req.Header.Set("X-Forwarded-Proto", proto)
+			req.Header.Set("X-Forwarded-Host", "site.example.test")
+			routes.ServeHTTP(rec, req)
+			return rec
+		}
+		ok := proxied("site.example.test", "172.22.0.5:4000", "https")
+		if ok.Code != http.StatusFound || !strings.HasPrefix(ok.Header().Get("Location"), issuer+"/authorize?") {
+			t.Fatal("proxy redirected the login page back to itself instead of starting OIDC")
+		}
+		for _, tc := range []struct{ host, peer, proto string }{
+			{"wrong.example.test", "172.22.0.5:4000", "https"},
+			{"site.example.test", "203.0.113.7:4000", "https"},
+			{"site.example.test", "172.22.0.5:4000", "https,http"},
+			{"site.example.test", "172.22.0.5:4000", ""},
+		} {
+			res := proxied(tc.host, tc.peer, tc.proto)
+			if strings.HasPrefix(res.Header().Get("Location"), issuer) || len(res.Result().Cookies()) > 0 {
+				t.Fatal("unverified callback host or proxy started an OIDC session")
+			}
+			if tc.host == "site.example.test" && (res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "暂时无法启动统一登录")) {
+				t.Fatal("invalid scheme at the configured host must stop instead of looping back to /login?sso=oidc")
+			}
+		}
+	})
+
 	rt.Redis = nil
 	failed := visit(lan+loginURL+"&sso=oidc", "")
 	if failed.Code != http.StatusOK || !strings.Contains(failed.Body.String(), "暂时无法启动统一登录") ||

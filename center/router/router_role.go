@@ -18,16 +18,22 @@ func (rt *Router) rolesGets(c *gin.Context) {
 	ginx.NewRender(c).Data(lst, err)
 }
 
+// Admin always has the application catalog, including operations that have
+// never been assigned to any role in role_operation.
+func (rt *Router) adminOperations() []string {
+	var names []string
+	for _, group := range rt.Operations.Ops {
+		for _, op := range group.Ops {
+			names = append(names, op.Name)
+		}
+	}
+	return names
+}
+
 func (rt *Router) permsGets(c *gin.Context) {
 	user := c.MustGet("user").(*models.User)
 	if user.IsAdmin() {
-		var lst []string
-		for _, ops := range cconf.Operations.Ops {
-			for _, op := range ops.Ops {
-				lst = append(lst, op.Name)
-			}
-		}
-		ginx.NewRender(c).Data(lst, nil)
+		ginx.NewRender(c).Data(rt.adminOperations(), nil)
 		return
 	}
 
@@ -126,7 +132,7 @@ func (rt *Router) allPerms(c *gin.Context) {
 	ginx.Dangerous(err)
 	m := make(map[string][]string)
 	for _, r := range roles {
-		lst, err := models.OperationsOfRole(rt.Ctx, strings.Fields(r.Name))
+		lst, err := rt.roleOperations(r.Name)
 		if err != nil {
 			continue
 		}
