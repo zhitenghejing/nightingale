@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/center/cconf"
@@ -23,8 +24,11 @@ import (
 )
 
 type SsoClient struct {
+	oidcMu               sync.RWMutex
+	oidcVersion          uint64
 	OIDC                 *oidcx.SsoClient
 	siteAccess           cconf.SiteAccessConfig
+	automaticSite        bool
 	LDAP                 *ldapx.SsoClient
 	CAS                  *cas.SsoClient
 	OAuth2               *oauth2x.SsoClient
@@ -33,6 +37,43 @@ type SsoClient struct {
 	LastUpdateTime       int64
 	configCache          *memsto.ConfigCache
 	configLastUpdateTime int64
+}
+
+// Publish complete clients. A failed refresh must not leave the old provider
+// attached to new credentials or to a disabled configuration.
+func (s *SsoClient) CurrentOIDC() *oidcx.SsoClient {
+	if s == nil {
+		return nil
+	}
+	s.oidcMu.RLock()
+	defer s.oidcMu.RUnlock()
+	return s.OIDC
+}
+
+func (s *SsoClient) SetOIDC(config oidcx.Config) error {
+	return s.publishOIDC(config, nil)
+}
+
+// A slow background discovery must not undo a newer manual save or disable.
+func (s *SsoClient) publishOIDC(config oidcx.Config, expected *uint64) error {
+	s.oidcMu.Lock()
+	if expected != nil && *expected != s.oidcVersion {
+		s.oidcMu.Unlock()
+		return nil
+	}
+	s.oidcVersion++
+	version := s.oidcVersion
+	s.oidcMu.Unlock()
+	client, err := oidcx.New(config)
+	if err != nil && !client.DiscoveryPending() {
+		client = &oidcx.SsoClient{}
+	}
+	s.oidcMu.Lock()
+	if version == s.oidcVersion {
+		s.OIDC = client
+	}
+	s.oidcMu.Unlock()
+	return err
 }
 
 const LDAP = `
@@ -152,7 +193,7 @@ func DisabledTemplates() map[string]string {
 }
 
 func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache) *SsoClient {
-	ssoClient := &SsoClient{OIDC: &oidcx.SsoClient{}, siteAccess: center.SiteAccess}
+	ssoClient := &SsoClient{OIDC: &oidcx.SsoClient{}, siteAccess: center.SiteAccess, automaticSite: center.AutomaticSiteSocket() != ""}
 	m := DisabledTemplates()
 	m["OIDC"] = oidcTemplate(center.SiteAccess)
 
@@ -240,6 +281,9 @@ func Init(center cconf.Center, ctx *ctx.Context, configCache *memsto.ConfigCache
 
 // 定期更新sso配置
 func (s *SsoClient) reload(ctx *ctx.Context) error {
+	s.oidcMu.RLock()
+	version := s.oidcVersion
+	s.oidcMu.RUnlock()
 	lastUpdateTime, err := models.SsoConfigLastUpdateTime(ctx)
 	if err != nil {
 		return err
@@ -247,8 +291,8 @@ func (s *SsoClient) reload(ctx *ctx.Context) error {
 
 	lastCacheUpdateTime := s.configCache.GetLastUpdateTime()
 	if lastUpdateTime == s.LastUpdateTime && lastCacheUpdateTime == s.configLastUpdateTime {
-		if s.OIDC != nil && s.OIDC.DiscoveryPending() {
-			return s.OIDC.RetryDiscovery()
+		if client := s.CurrentOIDC(); client != nil && client.DiscoveryPending() {
+			return client.RetryDiscovery()
 		}
 		return nil
 	}
@@ -272,7 +316,7 @@ func (s *SsoClient) reload(ctx *ctx.Context) error {
 			}
 			s.LDAP.Reload(config)
 		case "OIDC":
-			if err := s.ReloadOIDC(cfg.Content); err != nil {
+			if err := s.reloadOIDC(cfg.Content, &version); err != nil {
 				logger.Error("reload oidc failed:", err)
 				continue
 			}

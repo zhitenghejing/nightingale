@@ -82,23 +82,26 @@ func httpLoginOrigin(u *url.URL) string {
 // policy. An unavailable managed site must never fall back to username login.
 func (rt *Router) browserOIDCEnabled() bool {
 	site := rt.Center.SiteAccess
+	client := rt.Sso.CurrentOIDC()
+	if client == nil {
+		return false
+	}
+	if pair := rt.currentPair(); pair != nil {
+		return site.Enable && pair.Service.ClientBinding(client) != ""
+	}
 	if !site.StandaloneOIDCEnabled() && !(site.Enable && rt.SiteAccess != nil) {
 		return false
 	}
-	if rt.Sso == nil || rt.Sso.OIDC == nil {
-		return false
-	}
-	client := rt.Sso.OIDC
 	client.RLock()
 	defer client.RUnlock()
 	return client.Enable && client.Provider != nil
 }
 
 func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
-	if !rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || !rt.browserOIDCEnabled() {
+	if rt.SiteAccess == nil || !rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || !rt.browserOIDCEnabled() {
 		return managedOIDCLogin{}, false
 	}
-	oidc := rt.Sso.OIDC
+	oidc := rt.Sso.CurrentOIDC()
 	oidc.RLock()
 	enabled, callbackAddr, authURL := oidc.Enable, oidc.CallbackAddr, oidc.Config.Endpoint.AuthURL
 	oidc.RUnlock()

@@ -76,7 +76,11 @@ func (c *connector) supervise(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	var current *vpnSession
+	var lan net.Listener
 	defer func() {
+		if lan != nil {
+			_ = lan.Close()
+		}
 		if current != nil {
 			current.stop()
 		}
@@ -84,9 +88,10 @@ func (c *connector) supervise(ctx context.Context) {
 	var retry time.Time
 	nextRenew := time.Now()
 	for {
+		lan = c.reconcileLAN(lan)
 		value, key, generation := c.snapshot()
 		now := time.Now()
-		if c.appliedStatus().Enabled && key != nil && now.After(nextRenew) && time.Until(value.ExpiresAt) < 14*24*time.Hour {
+		if c.appliedStatus().Enabled && key != nil && now.After(nextRenew) && !now.Before(value.renewAt()) {
 			nextRenew = now.Add(time.Minute)
 			go c.renew(ctx)
 		}
@@ -122,9 +127,11 @@ func (c *connector) supervise(ctx context.Context) {
 				if now.Sub(current.started) > 30*time.Second {
 					problem = "tunnel_unavailable"
 				}
+			} else if value.SiteAccess != nil && !now.Before(value.SiteAccess.ExpiresAt) {
+				current.closeRelay()
 			} else if c.target != "" && current.relay == nil {
 				var err error
-				current.relay, err = relay(ctx, net.JoinHostPort(value.TunnelAddress, c.port), c.target)
+				current.relay, err = relay(ctx, net.JoinHostPort(value.TunnelAddress, c.port), c.target, value.SiteAccess != nil)
 				if err != nil {
 					problem = "relay_unavailable"
 				}
@@ -167,6 +174,7 @@ func (c *connector) applyEnabled(current **vpnSession, enabled bool) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.disabled = !enabled
+	c.rotateAccessLocked()
 	c.generation++
 	c.running, c.connected, c.problem = false, false, ""
 	return ""
@@ -196,6 +204,7 @@ func (c *connector) removeCredentials(current **vpnSession) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.credential, c.key = credential{}, nil
+	c.rotateAccessLocked()
 	c.generation++
 	c.running, c.connected, c.problem, c.renewProblem = false, false, problem, ""
 	return problem
@@ -252,18 +261,18 @@ func ownsTunnelAddress(address string) bool {
 	return false
 }
 
-func relay(ctx context.Context, address, target string) (context.CancelFunc, error) {
+func relay(ctx context.Context, address, target string, managed bool) (context.CancelFunc, error) {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	context.AfterFunc(ctx, func() { listener.Close() })
-	go acceptRelay(ctx, listener.(*net.TCPListener), target)
+	go acceptRelay(ctx, listener.(*net.TCPListener), target, managed)
 	return cancel, nil
 }
 
-func acceptRelay(ctx context.Context, listener *net.TCPListener, target string) {
+func acceptRelay(ctx context.Context, listener *net.TCPListener, target string, managed bool) {
 	connections := make(chan struct{}, 128)
 	for {
 		client, err := listener.AcceptTCP()
@@ -274,7 +283,11 @@ func acceptRelay(ctx context.Context, listener *net.TCPListener, target string) 
 		case connections <- struct{}{}:
 			go func() {
 				defer func() { <-connections }()
-				forward(ctx, client, target)
+				if managed {
+					forwardManaged(ctx, client, target)
+				} else {
+					forward(ctx, client, target)
+				}
 			}()
 		default:
 			client.Close()

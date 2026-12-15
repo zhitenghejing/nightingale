@@ -80,6 +80,7 @@ type Router struct {
 	Library          *knowledgebase.Store
 	Topology         *topology.Store
 	SiteAccess       *siteaccess.Service
+	PairedSite       pairedSiteProvider
 
 	// Pushgw is this deployment's forwarding config. It is only read to answer
 	// "which datasource do host metrics end up in" (categrafMeta), so it is set
@@ -446,8 +447,8 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.GET("/contact-keys", rt.auth(), rt.user(), rt.contactKeysGets)
 		pages.GET("/install-date", rt.auth(), rt.user(), rt.installDateGet)
 
-		if rt.Center.SiteAccess.Enable && rt.SiteAccess != nil {
-			pages.GET("/site-access/health", rt.auth(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		if rt.SiteAccess != nil || rt.PairedSite != nil {
+			pages.GET("/site-access/health", rt.auth(), rt.siteAccessHealth)
 		}
 		pages.GET("/self/perms", rt.auth(), rt.user(), rt.permsGets)
 		pages.GET("/self/profile", rt.auth(), rt.user(), rt.selfProfileGet)
@@ -732,6 +733,7 @@ func (rt *Router) Config(r *gin.Engine) {
 		pages.DELETE("/user-variable-config/:id", rt.auth(), rt.user(), rt.perm("/system/variable-settings"), rt.userVariableConfigDel)
 
 		pages.GET("/site-vpn/status", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNStatus)
+		pages.GET("/site-vpn/lan-ca", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNLANCA)
 		pages.PUT("/site-vpn/enabled", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNEnable)
 		pages.POST("/site-vpn/pair", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNPair)
 		pages.POST("/site-vpn/test", rt.auth(), rt.admin(), siteVPNLocal, rt.siteVPNTest)

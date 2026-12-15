@@ -9,6 +9,16 @@ LANBrandedLogin = true
 AllowStandaloneOIDC = false
 ```
 
+## Automatic enrollment
+
+For [VPN enrollment](site-vpn.md), keep managed access enabled and leave `SiteID` empty. Center selects the private connector socket from `Center.SiteVPNSocket` or `N9E_SITE_VPN_SOCKET`. The local administrator can sign in before pairing. The connector provisions site credentials and the gateway listener starts after the initial authorization sync. Setting `Enable = false` disables automatic site access too.
+
+Pairing leaves login settings untouched. In the native OIDC configuration set `SsoAddr` to the paired HTTPS issuer and register two distinct confidential clients. The LAN client uses `ClientId`, `ClientSecret` and the HTTPS `RedirectURL` ending in `/callback`. The remote client uses `RemoteClientId`, `RemoteClientSecret` and the callback `{remoteOrigin}/site/v17/callback`. Supply these settings before the TOML attributes section. Without a remote client, remote web login remains unavailable. Verify both user flows and the local recovery entry separately.
+
+## Static provisioning
+
+An explicit site ID takes precedence even when its credentials are invalid. Fix the existing enrollment before changing modes.
+
 1. Enroll the customer site in GVA. Set the site and tenant IDs, control and remote origins, issuer, certificate and key files and private listener in the site's own configuration. The dedicated HTTPS listener requires a client certificate from `IngressCAFile`. Bind to a private VPN or loopback address. The ordinary Nightingale HTTP listener does not mount the managed routes. Register `{RemoteOrigin}/site/v17/callback` on the remote Nightingale client.
 2. For customer employees, set up a separate Keycloak LAN client in the same realm with the `nightingale-ops` login theme, the site HTTPS base URL and a registered `/callback` redirect. In **System configuration → Single sign-on → OIDC**, fill in `RedirectURL`, `ClientId` and `ClientSecret`. New managed templates enable the client and inherit `Center.SiteAccess.Issuer` when `SsoAddr` is empty. The employee roster determines admission. Ordinary OIDC defaults for roles, teams and profile replacement are ignored.
 3. Test employee sign-in and the local recovery path at `/login?admin`. The local administrator stays independent of the roster. Without site enrollment or a working LAN client, the login page keeps local sign-in available and hides the OIDC option. A missing or stale roster refuses employee sign-in. No failure activates username-based provisioning.

@@ -113,13 +113,16 @@ type acknowledgment struct {
 }
 
 type Service struct {
-	native atomic.Pointer[http.Handler]
-	cfg    Config
-	db     *gorm.DB
-	cache  storage.Redis
-	client *http.Client
-	oidc   *oidcx.SsoClient
-	keys   map[string][]byte
+	lastSync   atomic.Int64
+	native     atomic.Pointer[http.Handler]
+	cfg        Config
+	db         *gorm.DB
+	cache      storage.Redis
+	client     *http.Client
+	oidc       *oidcx.SsoClient
+	paired     bool
+	nativeOIDC func() *oidcx.SsoClient
+	keys       map[string][]byte
 }
 
 func validOrigin(origin string) bool {
@@ -223,6 +226,10 @@ func New(cfg Config, db *gorm.DB, cache storage.Redis) (*Service, error) {
 }
 
 func (s *Service) Start(ctx context.Context) {
+	s.start(ctx, false)
+}
+
+func (s *Service) start(ctx context.Context, synced bool) {
 	if s.cfg.AlertPush {
 		go s.loopEvents(ctx)
 	}
@@ -230,9 +237,12 @@ func (s *Service) Start(ctx context.Context) {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {
-			if err := s.sync(ctx); err != nil && ctx.Err() == nil {
-				logger.Warningf("site access synchronization failed: %v", err)
+			if !synced {
+				if err := s.sync(ctx); err != nil && ctx.Err() == nil {
+					logger.Warningf("site access synchronization failed: %v", err)
+				}
 			}
+			synced = false
 			select {
 			case <-ctx.Done():
 				return
@@ -274,7 +284,11 @@ func (s *Service) sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.post(ctx, "/api/site-control/agent/ack", ack)
+	if err := s.post(ctx, "/api/site-control/agent/ack", ack); err != nil {
+		return err
+	}
+	s.lastSync.Store(time.Now().Unix())
+	return nil
 }
 
 func (s *Service) post(ctx context.Context, path string, body any) error {
@@ -350,7 +364,7 @@ func (s *Service) apply(ctx context.Context, snapshot Snapshot, now time.Time) (
 				(grant.Channel != "web" && grant.Channel != "mobile" && grant.Channel != "notify") {
 				return errors.New("invalid active grant in site snapshot")
 			}
-			if !grant.validFor(person, s.cfg) {
+			if _, configured := s.keys[grant.Channel]; !configured || !grant.validFor(person, s.cfg) {
 				continue
 			}
 			if activeGrants[grant.PersonID] == nil {
@@ -1152,4 +1166,12 @@ func managedLocalLink(db *gorm.DB, id int64, emergencyUsers []string) (*models.S
 func UnmanagedLocal(ctx context.Context, db *gorm.DB, id int64, emergencyUsers []string) bool {
 	link, err := managedLocalLink(db.WithContext(ctx), id, emergencyUsers)
 	return err == nil && link == nil
+}
+
+// UnmanagedSubject prevents a disconnected roster identity from registering
+// again through native OIDC under a different username.
+func UnmanagedSubject(ctx context.Context, db *gorm.DB, issuer, subject string) bool {
+	var count int64
+	err := db.WithContext(ctx).Model(&models.SiteAccessUser{}).Where("issuer = ? AND subject = ?", issuer, subject).Count(&count).Error
+	return err == nil && count == 0
 }

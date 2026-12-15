@@ -62,8 +62,12 @@ refresh 重建，destroy 关闭监听并删除绑定，不生成需要额外清�
 需要通过多个主机网络接口访问的开发实例，可显式执行
 `python3 -B scripts/preview.py refresh --listen-all`。网关在同一个开发槽位端口监听
 `0.0.0.0`，status 显示 `listenAll: true`。后续刷新保留该绑定，使用 `--lan-host`
-或 `--no-lan` 可切回单地址或仅回环监听。VPN 容器内的隧道 IP 仍由连接器提供转发，
-在连接器设置 `N9E_SITE_VPN_PORT` 和 `N9E_SITE_VPN_NIGHTINGALE` 指向该开发网关。
+或 `--no-lan` 可切回单地址或仅回环监听。
+
+[站点 VPN 自动接入](api/site-vpn.md)使用预览专属的 `--site-vpn-socket`，保留托管接入默认值且留空 `SiteID`。
+连接器的 `N9E_SITE_VPN_PORT` 默认为 8443。将 `N9E_SITE_VPN_NIGHTINGALE` 指向连接器可达的夜莺专用双向 TLS 入口，禁止指向普通开发网关。
+原生预览默认监听 `127.0.0.1:9443`，独立容器无法直接访问宿主机回环。网关不会透传任意环境变量。
+需要跨网络命名空间验证时，使用带独立站点网络的隔离 Compose 部署，分别验证握手、授权同步和网页登录。
 
 status 的 `url` 保留公网语义，额外返回 `lanUrl` 和 `lan.ok/buildId`。
 up/refresh 要求所有启用入口的探测通过且构建身份一致；`--local-only` 仍只跳过公网，

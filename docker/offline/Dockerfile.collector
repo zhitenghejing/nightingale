@@ -1,0 +1,5 @@
+FROM node:24.22.0-slim
+WORKDIR /agent
+COPY . .
+USER 1000:1000
+CMD ["./categraf","--configs","./conf"]

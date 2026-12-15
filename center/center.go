@@ -134,7 +134,13 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		}
 	}()
 	var managedSite *siteaccess.Service
-	if config.Center.SiteAccess.Enable && config.Center.SiteAccess.SiteID == "" {
+	var pairedSite *siteaccess.Runtime
+	if socket := config.Center.AutomaticSiteSocket(); socket != "" {
+		pairedSite = siteaccess.NewRuntime(socket, config.Center.SiteAccess, db, redis)
+		if config.Center.SiteAccess.AlertPush {
+			ctx.Ctx = siteevent.WithSink(ctx.Ctx, pairedSite.QueueAlert)
+		}
+	} else if config.Center.SiteAccess.Enable && config.Center.SiteAccess.SiteID == "" {
 		logger.Info("managed login awaiting Center.SiteAccess enrollment; local login is available")
 	} else if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
@@ -261,6 +267,10 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	// 加进 New 的参数表，避免动到嵌入方（企业版）调用的函数签名。
 	centerRouter.Pushgw = config.Pushgw
 	centerRouter.SiteAccess = managedSite
+	if pairedSite != nil {
+		pairedSite.NativeOIDC = sso.CurrentOIDC
+		centerRouter.PairedSite = pairedSite
+	}
 	if config.Center.RemoteDiagnostics.KeyFile != "" {
 		keys, e := remoteaccess.LoadKeyring(config.Center.RemoteDiagnostics.KeyFile)
 		if e != nil {
@@ -339,6 +349,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		ibex.ServerStart(true, db, redis, config.HTTP.APIForService.BasicAuth, config.Alert.Heartbeat, &config.CenterApi, r, centerRouter, config.Ibex, config.HTTP.Port)
 	}
 
+	if pairedSite != nil {
+		pairedSite.Start(siteCtx, r, config.Center.UseFileAssets)
+	}
 	externalPushClean := externalpush.StartWithKeys(ctx.Ctx, db, externalpush.NewFileKeys(config.Center.ExternalPushKeyFiles))
 	httpClean := httpx.Init(config.HTTP, r)
 	opsContext, opsCancel := context.WithCancel(ctx.Ctx)

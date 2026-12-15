@@ -172,7 +172,9 @@ I18NHeaderKey = "X-Language"
 # CleanAlertHisEventDay = 365
 
 # Managed login is the default. Until enrollment, local recovery remains available.
-# Supply this site's own certificates, signing keys and private listener address.
+# With SiteVPNSocket (or N9E_SITE_VPN_SOCKET), leave SiteID empty to pair automatically.
+# Setting a static SiteID reserves this installation for the configured credentials.
+# Enable = false disables managed site access, including automatic enrollment.
 [Center.SiteAccess]
 Enable = true
 LANBrandedLogin = true

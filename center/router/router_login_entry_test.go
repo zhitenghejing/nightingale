@@ -324,3 +324,43 @@ func TestOIDCEntryRequiresAnExplicitLoginPath(t *testing.T) {
 		})
 	}
 }
+
+type linkedSite struct{ current *siteaccess.Managed }
+
+func (s *linkedSite) Current() *siteaccess.Managed { return s.current }
+func (s *linkedSite) State(string) string          { return "ready" }
+
+func TestPairedLANLoginKeepsNativeEntry(t *testing.T) {
+	cache := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	defer cache.Close()
+	idp := &oidcx.SsoClient{Enable: true, SsoAddr: "https://auth.example.test/realms/gva-local", CallbackAddr: "https://site.example.test/callback", Provider: &oidc.Provider{}, Config: oauth2.Config{ClientID: "lan", RedirectURL: "https://site.example.test/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://auth.example.test/realms/gva-local/auth"}}}
+	link := &linkedSite{}
+	rt := &Router{Center: cconf.Center{SiteAccess: cconf.SiteAccessConfig{Enable: true, LANBrandedLogin: true}}, PairedSite: link, Sso: &sso.SsoClient{OIDC: &oidcx.SsoClient{}}, Redis: cache}
+	engine := gin.New()
+	engine.NoRoute(func(c *gin.Context) {
+		if !rt.serveBrandedLANLogin(c) {
+			c.String(200, "native")
+		}
+	})
+	visit := func(target string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		return rec
+	}
+	const lan = "http://192.168.0.30:17000"
+	if visit(lan+"/login").Body.String() != "native" {
+		t.Fatal("unpaired server changed login")
+	}
+	link.current = &siteaccess.Managed{Service: &siteaccess.Service{}}
+	for _, client := range []*oidcx.SsoClient{nil, {}, idp} {
+		rt.Sso.OIDC = client
+		for _, path := range []string{"/login", "/login?admin", "/login?sso=oidc"} {
+			if rec := visit(lan + path); rec.Body.String() != "native" || rec.Header().Get("Location") != "" {
+				t.Fatal("pairing changed native login")
+			}
+		}
+	}
+	if rt.validLANClient(map[string]any{}) {
+		t.Fatal("unbound legacy managed session accepted")
+	}
+}

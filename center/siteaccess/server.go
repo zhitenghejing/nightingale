@@ -18,6 +18,7 @@ import (
 
 	"github.com/ccfos/nightingale/v6/models"
 	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
+	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/gin-gonic/gin"
 	"github.com/toolkits/pkg/logger"
 	"gorm.io/gorm"
@@ -213,6 +214,40 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 	return auth, nil
 }
 
+// ClientBinding scopes paired browser transactions and sessions to a site
+// and a manually configured OAuth client, independently of certificate renewal.
+func (s *Service) ClientBinding(client *oidcx.SsoClient) string {
+	if client == nil {
+		return ""
+	}
+	client.RLock()
+	defer client.RUnlock()
+	if !client.Enable || client.SsoAddr != s.cfg.Issuer || client.Config.ClientID == "" {
+		return ""
+	}
+	return digest(strings.Join([]string{s.cfg.TenantID, s.cfg.SiteID, s.cfg.RemoteOrigin, client.SsoAddr, client.Config.ClientID, client.CallbackAddr}, "\x00"))
+}
+
+func (s *Service) webClient() *oidcx.SsoClient {
+	if !s.paired {
+		return s.oidc
+	}
+	if s.nativeOIDC == nil {
+		return nil
+	}
+	return s.nativeOIDC().ForSite(s.cfg.Issuer, s.cfg.RemoteOrigin+prefix+"/callback")
+}
+
+func (s *Service) webBinding(actor Actor, client *oidcx.SsoClient) string {
+	if !s.paired {
+		return actorBinding(actor)
+	}
+	if binding := s.ClientBinding(client); binding != "" {
+		return actorBinding(actor) + ":" + binding
+	}
+	return ""
+}
+
 func (s *Service) login(c *gin.Context) {
 	actor, err := s.verifyActor(c.Request, "web", time.Now())
 	if err != nil {
@@ -223,13 +258,18 @@ func (s *Service) login(c *gin.Context) {
 		report(c, err)
 		return
 	}
+	client := s.webClient()
+	if client == nil {
+		c.Status(http.StatusForbidden)
+		return
+	}
 	browser, _ := c.Cookie(loginCookie)
 	if len(browser) != 43 {
 		browser = randomToken()
 	}
 	// The browser cookie binds the provider transaction; a separate signature
 	// binds this transaction to the same gateway actor and current grant.
-	destination, err := s.oidc.AuthorizeSilentBrowser(c.Request.Context(), s.cache, prefix+"/", browser+":"+actorBinding(actor))
+	destination, err := client.AuthorizeSilentBrowser(c.Request.Context(), s.cache, prefix+"/", browser+":"+s.webBinding(actor, client))
 	if err != nil {
 		report(c, err)
 		return
@@ -250,6 +290,11 @@ func (s *Service) callback(c *gin.Context) {
 		report(c, err)
 		return
 	}
+	client := s.webClient()
+	if client == nil {
+		c.Status(http.StatusForbidden)
+		return
+	}
 	browser, _ := c.Cookie(loginCookie)
 	if len(browser) != 43 {
 		logger.Warningf("site login callback rejected: missing browser transaction")
@@ -261,9 +306,10 @@ func (s *Service) callback(c *gin.Context) {
 		c.Status(http.StatusForbidden)
 		return
 	}
-	binding := browser + ":" + actorBinding(actor)
+	session := s.webBinding(actor, client)
+	binding := browser + ":" + session
 	if len(query["error"]) == 1 {
-		if s.oidc.DiscardBrowser(c.Request.Context(), s.cache, query.Get("state"), binding) != nil {
+		if client.DiscardBrowser(c.Request.Context(), s.cache, query.Get("state"), binding) != nil {
 			c.Status(http.StatusForbidden)
 			return
 		}
@@ -276,7 +322,7 @@ func (s *Service) callback(c *gin.Context) {
 		}
 		return
 	}
-	identity, err := s.oidc.CallbackBrowser(c.Request.Context(), s.cache,
+	identity, err := client.CallbackBrowser(c.Request.Context(), s.cache,
 		query.Get("code"), query.Get("state"), binding)
 	if err != nil {
 		// CallbackBrowser produces sanitized protocol errors, never codes or tokens.
@@ -284,7 +330,7 @@ func (s *Service) callback(c *gin.Context) {
 		c.Status(http.StatusForbidden)
 		return
 	}
-	if identity.Issuer != actor.Issuer || identity.Subject != actor.Subject {
+	if session != s.webBinding(actor, s.webClient()) || identity.Issuer != actor.Issuer || identity.Subject != actor.Subject {
 		logger.Warningf("site OIDC callback rejected: gateway and site subjects differ")
 		c.Status(http.StatusForbidden)
 		return
@@ -303,7 +349,7 @@ func (s *Service) callback(c *gin.Context) {
 	if expires > sessionWindow {
 		expires = sessionWindow
 	}
-	if err := s.cache.Set(c.Request.Context(), sessionKey(s.cfg.SiteID, token), actorBinding(actor), expires).Err(); err != nil {
+	if err := s.cache.Set(c.Request.Context(), sessionKey(s.cfg.SiteID, token), session, expires).Err(); err != nil {
 		report(c, err)
 		return
 	}
@@ -349,7 +395,7 @@ func (s *Service) checkSession(c *gin.Context, actor Actor) error {
 		return errLogin
 	}
 	if found, err := s.cache.Get(c.Request.Context(), sessionKey(s.cfg.SiteID, token)).Result(); err != nil ||
-		found != actorBinding(actor) {
+		found == "" || found != s.webBinding(actor, s.webClient()) {
 		return errLogin
 	}
 	return nil

@@ -8,9 +8,56 @@ import (
 	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
+	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/gin-gonic/gin"
 	"github.com/toolkits/pkg/logger"
 )
+
+// Keep static configuration authoritative for existing deployments.
+type pairedSiteProvider interface {
+	Current() *siteaccess.Managed
+	State(string) string
+}
+
+func (rt *Router) currentPair() *siteaccess.Managed {
+	if rt.SiteAccess != nil || rt.PairedSite == nil {
+		return nil
+	}
+	return rt.PairedSite.Current()
+}
+
+func (rt *Router) currentSite() *siteaccess.Service {
+	if current := rt.currentPair(); current != nil {
+		return current.Service
+	}
+	return rt.SiteAccess
+}
+
+func lanBrowserBinding(pair *siteaccess.Managed, client *oidcx.SsoClient, browser string) string {
+	if pair == nil {
+		return browser
+	}
+	return browser + ":" + pair.Service.ClientBinding(client)
+}
+
+const lanClientClaim = "site_lan_client"
+
+func (rt *Router) validLANClient(claims map[string]any) bool {
+	binding, _ := claims[lanClientClaim].(string)
+	if pair := rt.currentPair(); pair != nil {
+		return binding != "" && binding == pair.Service.ClientBinding(rt.Sso.CurrentOIDC())
+	}
+	return binding == "" && rt.Center.SiteAccess.Enable && rt.SiteAccess != nil
+}
+
+func (rt *Router) siteAccessHealth(c *gin.Context) {
+	site := rt.currentSite()
+	if site == nil || !site.Ready() {
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
 
 func (rt *Router) configSiteAccess() {
 	if rt.SiteAccess != nil || !rt.Center.SiteAccess.Enable || rt.Center.SiteAccess.SiteID == "" || rt.Ctx == nil || !rt.Ctx.IsCenter {
@@ -61,17 +108,15 @@ func lanSessionVersion(claims map[string]any) (uint64, error) {
 }
 
 func (rt *Router) siteLANAccess(c *gin.Context, id int64, managedSession bool, sessionVersion uint64, tryReadonly bool) (bool, bool) {
-	if !rt.Center.SiteAccess.Enable {
-		return !managedSession, false
-	}
-	if rt.SiteAccess == nil {
+	site := rt.currentSite()
+	if site == nil {
 		return !managedSession && rt.unmanagedSiteUser(c, id), false
 	}
-	return rt.SiteAccess.LANAccess(c.Request.Context(), id, managedSession, sessionVersion, tryReadonly)
+	return site.LANAccess(c.Request.Context(), id, managedSession, sessionVersion, tryReadonly)
 }
 
 func (rt *Router) unmanagedSiteUser(c *gin.Context, id int64) bool {
-	return !rt.Center.SiteAccess.Enable ||
+	return (!rt.Center.SiteAccess.Enable && rt.PairedSite == nil) ||
 		siteaccess.UnmanagedLocal(c.Request.Context(), rt.Ctx.DB, id, rt.Center.SiteAccess.LANEmergencyUsers)
 }
 

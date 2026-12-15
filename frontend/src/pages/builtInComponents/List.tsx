@@ -35,11 +35,11 @@ export default function index() {
   const query = queryString.parse(search);
   const defaultComponent = query.component as string;
   const [searchValue, setSearchValue] = useState(localStorage.getItem(LIST_SEARCH_VALUE) || '');
-  const [catalogEnabled, setCatalogEnabled] = useState(false);
+  const [catalogEnabled, setCatalogEnabled] = useState<boolean>();
   useEffect(() => {
     templateCatalogEnabled()
       .then(setCatalogEnabled)
-      .catch(() => {});
+      .catch(() => setCatalogEnabled(true));
   }, []);
   const [data, setData] = useState<Component[]>([]);
   const [activeComponent, setActiveComponent] = useState<Component>();
@@ -68,6 +68,8 @@ export default function index() {
       }
     });
   }, []);
+
+  if (catalogEnabled === undefined) return null;
 
   return (
     <PageLayout title={t('title')} icon={<SafetyCertificateOutlined />} doc='https://flashcat.cloud/docs/content/flashcat-monitor/nightingale-v9/usage/integrations/templates/'>

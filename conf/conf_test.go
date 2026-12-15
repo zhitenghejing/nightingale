@@ -187,3 +187,27 @@ Dir = "data/tsdb"
 		t.Fatalf("non-center process should get no writer, got %+v", other.Pushgw.Writers)
 	}
 }
+
+func TestAutomaticSiteEnrollmentSelection(t *testing.T) {
+	t.Setenv("N9E_SITE_VPN_SOCKET", "/run/connector.sock")
+	for _, tc := range []struct{ name, config, want string }{
+		{"fresh install", "", "/run/connector.sock"},
+		{"preview override", "[Center]\nSiteVPNSocket = '/preview/vpn.sock'", "/preview/vpn.sock"},
+		{"manual credentials take precedence", "[Center.SiteAccess]\nSiteID = 'manual'", ""},
+		{"opt out", "[Center.SiteAccess]\nEnable = false", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[Alert.Heartbeat]\nIP = '127.0.0.1'\n"+tc.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Center.AutomaticSiteSocket(); got != tc.want {
+				t.Fatalf("socket %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

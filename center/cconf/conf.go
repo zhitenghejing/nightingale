@@ -6,6 +6,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/httpx"
 	remotediag "github.com/ccfos/nightingale/v6/pkg/remotediag/config"
 	"github.com/ccfos/nightingale/v6/pkg/sandbox"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 )
 
 type Center struct {
@@ -197,6 +198,15 @@ type SiteAccessConfig struct {
 	ServerCertFile        string
 	ServerKeyFile         string
 	IngressCAFile         string
+}
+
+// AutomaticSiteSocket is selected only for an enabled, unprovisioned site.
+// Never fall back to a different identity if a static deployment fails to start.
+func (c Center) AutomaticSiteSocket() string {
+	if !c.SiteAccess.Enable || c.SiteAccess.SiteID != "" {
+		return ""
+	}
+	return sitevpn.Socket(c.SiteVPNSocket)
 }
 
 // StandaloneOIDCEnabled permits username-based login and provisioning only

@@ -128,7 +128,7 @@ func (rt *Router) configRegisterA2A(r *gin.Engine) {
 			}
 		} else if !rt.Center.SiteAccess.StandaloneOIDCEnabled() {
 			logger.Warning("[A2A] OIDC resource server unavailable: standalone OIDC login is disabled")
-		} else if rt.Sso == nil || rt.Sso.OIDC == nil || !rt.Sso.OIDC.Enable {
+		} else if client := rt.Sso.CurrentOIDC(); !client.Enabled() {
 			logger.Warning("[A2A] HTTP.RSAuth.Enable=true but OIDC login is not enabled — RSAuth reuses the OIDC provider's JWKS to verify tokens, so enable OIDC for the trusted IdP.")
 		}
 	}

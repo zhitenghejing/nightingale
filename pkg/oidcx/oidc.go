@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -24,16 +25,19 @@ import (
 )
 
 type SsoClient struct {
-	pendingDiscovery *Config
-	Enable           bool
-	Verifier         *oidc.IDTokenVerifier
-	Config           oauth2.Config
-	SsoAddr          string
-	SsoLogoutAddr    string
-	CallbackAddr     string
-	CoverAttributes  bool
-	DisplayName      string
-	Attributes       struct {
+	siteEligible           bool
+	siteOnly               bool
+	remoteID, remoteSecret string
+	pendingDiscovery       *Config
+	Enable                 bool
+	Verifier               *oidc.IDTokenVerifier
+	Config                 oauth2.Config
+	SsoAddr                string
+	SsoLogoutAddr          string
+	CallbackAddr           string
+	CoverAttributes        bool
+	DisplayName            string
+	Attributes             struct {
 		Username string
 		Nickname string
 		Phone    string
@@ -48,18 +52,20 @@ type SsoClient struct {
 }
 
 type Config struct {
-	Enable          bool
-	DisplayName     string
-	RedirectURL     string
-	SsoAddr         string
-	SsoLogoutAddr   string
-	ClientId        string
-	ClientSecret    string
-	CoverAttributes bool
-	SkipTlsVerify   bool
-	ProxyURL        string
-	BackchannelURL  string
-	Attributes      struct {
+	Enable             bool
+	DisplayName        string
+	RedirectURL        string
+	SsoAddr            string
+	SsoLogoutAddr      string
+	ClientId           string
+	ClientSecret       string
+	RemoteClientId     string
+	RemoteClientSecret string
+	CoverAttributes    bool
+	SkipTlsVerify      bool
+	ProxyURL           string
+	BackchannelURL     string
+	Attributes         struct {
 		Username string
 		Nickname string
 		Phone    string
@@ -79,7 +85,24 @@ func New(cf Config) (*SsoClient, error) {
 	return s, err
 }
 
+// NewSite uses the connector's TLS client without changing ordinary SSO or
+// its resource-server configuration. Discovery cannot change the trusted IdP.
+func NewSite(cf Config, client *http.Client) (*SsoClient, error) {
+	if client == nil || cf.SkipTlsVerify || !strings.HasPrefix(cf.SsoAddr, "https://") {
+		return nil, errors.New("site SSO requires a trusted HTTPS issuer")
+	}
+	s := new(SsoClient)
+	if err := s.reload(cf, client); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 func (s *SsoClient) Reload(cf Config) error {
+	return s.reload(cf, nil)
+}
+
+func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	s.Lock()
 	defer s.Unlock()
 
@@ -105,9 +128,13 @@ func (s *SsoClient) Reload(cf Config) error {
 	s.DisplayName = cf.DisplayName
 	s.DefaultRoles = cf.DefaultRoles
 	s.DefaultTeams = cf.DefaultTeams
-	client, err := oidcHTTPClient(cf)
-	if err != nil {
-		return err
+	s.siteOnly = client != nil
+	if !s.siteOnly {
+		var err error
+		client, err = oidcHTTPClient(cf)
+		if err != nil {
+			return err
+		}
 	}
 	// Keep the provider's JWKS context alive after discovery, while still
 	// bounding discovery, key loads, token exchange and userinfo HTTP calls.
@@ -117,8 +144,7 @@ func (s *SsoClient) Reload(cf Config) error {
 		s.pendingDiscovery = &cf
 		return err
 	}
-	s.activateLocked(cf, provider)
-	return nil
+	return s.activateLocked(cf, provider)
 }
 
 // DiscoveryPending distinguishes an unreachable issuer from a disabled or
@@ -148,31 +174,76 @@ func (s *SsoClient) RetryDiscovery() error {
 	if err != nil {
 		return err
 	}
-	s.activateLocked(*pending, provider)
-	return nil
+	return s.activateLocked(*pending, provider)
 }
 
-func (s *SsoClient) activateLocked(cf Config, provider *oidc.Provider) {
-	s.pendingDiscovery = nil
-	oidcConfig := &oidc.Config{
-		ClientID: cf.ClientId,
+func (s *SsoClient) Enabled() bool {
+	if s == nil {
+		return false
 	}
+	s.RLock()
+	defer s.RUnlock()
+	return s.Enable
+}
 
+func (s *SsoClient) activateLocked(cf Config, provider *oidc.Provider) error {
+	s.pendingDiscovery = nil
+	s.siteEligible = !cf.SkipTlsVerify && strings.HasPrefix(cf.SsoAddr, "https://") && validSiteEndpoints(provider, cf.SsoAddr)
+	if s.siteOnly && !s.siteEligible {
+		return errors.New("site SSO endpoint outside configured issuer")
+	}
+	oidcConfig := &oidc.Config{ClientID: cf.ClientId}
 	s.Verifier = provider.Verifier(oidcConfig)
 	s.Provider = provider
 	s.Config = oauth2.Config{
-		ClientID:     cf.ClientId,
-		ClientSecret: cf.ClientSecret,
-		Endpoint:     provider.Endpoint(),
-		RedirectURL:  cf.RedirectURL,
-		Scopes:       cf.Scopes,
+		ClientID: cf.ClientId, ClientSecret: cf.ClientSecret, Endpoint: provider.Endpoint(), RedirectURL: cf.RedirectURL, Scopes: cf.Scopes,
 	}
-
 	if len(s.Config.Scopes) == 0 {
 		s.Config.Scopes = []string{oidc.ScopeOpenID, "profile", "email", "phone"}
 	}
 
+	s.remoteID, s.remoteSecret = cf.RemoteClientId, cf.RemoteClientSecret
 	s.Enable = true
+	return nil
+}
+
+// ForSite shares the verified provider and its trusted transport. Only the
+// remote authorization flow uses this separate OAuth configuration.
+func (s *SsoClient) ForSite(issuer, callback string) *SsoClient {
+	if s == nil {
+		return nil
+	}
+	s.RLock()
+	defer s.RUnlock()
+	if !s.Enable || !s.siteEligible || s.SsoAddr != issuer || s.Provider == nil || s.Verifier == nil || s.Config.ClientID == "" || s.Config.ClientSecret == "" {
+		return nil
+	}
+	// Never send LAN credentials to the gateway flow. Both clients share
+	// discovery metadata but have different secrets and token audiences.
+	if s.remoteID == "" || s.remoteSecret == "" || s.remoteID == s.Config.ClientID || s.remoteSecret == s.Config.ClientSecret {
+		return nil
+	}
+	cfg := s.Config
+	cfg.ClientID, cfg.ClientSecret = s.remoteID, s.remoteSecret
+	cfg.RedirectURL = callback
+	return &SsoClient{Enable: true, SsoAddr: s.SsoAddr, CallbackAddr: callback, Config: cfg, Attributes: s.Attributes, Provider: s.Provider, Verifier: s.Provider.Verifier(&oidc.Config{ClientID: s.remoteID}), Ctx: s.Ctx}
+}
+
+func validSiteEndpoints(provider *oidc.Provider, issuer string) bool {
+	var metadata struct {
+		UserInfo string `json:"userinfo_endpoint"`
+		JWKS     string `json:"jwks_uri"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return false
+	}
+	for _, raw := range []string{provider.Endpoint().AuthURL, provider.Endpoint().TokenURL, metadata.JWKS, metadata.UserInfo} {
+		u, err := url.Parse(raw)
+		if err != nil || !strings.HasPrefix(raw, issuer+"/") || u.RawPath != "" || u.User != nil || u.Fragment != "" || path.Clean(u.Path) != u.Path || strings.ContainsAny(u.Path, "\\%") {
+			return false
+		}
+	}
+	return true
 }
 
 func oidcHTTPClient(cf Config) (*http.Client, error) {

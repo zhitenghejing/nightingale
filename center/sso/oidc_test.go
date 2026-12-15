@@ -139,3 +139,48 @@ func TestManagedOIDCCallbackOrigin(t *testing.T) {
 		require.Error(t, err, redirect)
 	}
 }
+
+func TestPairedLoginSeparatesRemoteAndLANClients(t *testing.T) {
+	const issuer = "https://sso.example.test"
+	down := atomic.Bool{}
+	down.Store(true)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"userinfo_endpoint":%q}`, issuer, issuer+"/auth", issuer+"/token", issuer+"/keys", issuer+"/info")
+	}))
+	defer provider.Close()
+	client := &SsoClient{automaticSite: true, siteAccess: cconf.SiteAccessConfig{Enable: true}}
+	content := fmt.Sprintf(`Enable=true
+ClientId="lan"
+ClientSecret="local-fixture"
+RedirectURL="https://lan.example.test/callback"
+SsoAddr=%q
+DefaultRoles=["Admin"]
+CoverAttributes=true
+BackchannelURL=%q
+`, issuer, provider.URL)
+	const remote = "https://gateway.example.test/site/v17/callback"
+	dual := content + "RemoteClientId='gateway'\nRemoteClientSecret='remote-fixture'"
+	require.Error(t, client.ReloadOIDC(dual))
+	manual := client.CurrentOIDC()
+	require.True(t, manual.DiscoveryPending())
+	down.Store(false)
+	require.NoError(t, manual.RetryDiscovery())
+	require.False(t, manual.CoverAttributes)
+	require.Empty(t, manual.DefaultRoles)
+	require.Equal(t, "lan", manual.Config.ClientID)
+	web := manual.ForSite(issuer, remote)
+	require.NotNil(t, web)
+	require.Equal(t, "gateway", web.Config.ClientID)
+	require.Equal(t, remote, web.Config.RedirectURL)
+	require.Nil(t, manual.ForSite(issuer+"/other", remote))
+	require.NoError(t, client.ReloadOIDC(content))
+	require.True(t, client.CurrentOIDC().Enabled())
+	require.Nil(t, client.CurrentOIDC().ForSite(issuer, remote))
+	require.Error(t, client.ReloadOIDC(content+"RemoteClientId='lan'\nRemoteClientSecret='other'"))
+	require.False(t, client.CurrentOIDC().Enabled())
+}
