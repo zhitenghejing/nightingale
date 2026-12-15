@@ -223,7 +223,7 @@ func parseTemplate(config string) (TemplateConfig, error) {
 // SaveTemplate publishes a new immutable version. Existing devices and provider
 // snapshots keep their exact version until explicitly updated by their owner.
 func (s *Store) SaveTemplate(scope Scope, f TemplateInput) (TemplateView, error) {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return TemplateView{}, denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)

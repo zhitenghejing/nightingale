@@ -25,16 +25,19 @@ import (
 )
 
 type SsoClient struct {
-	siteEligible    bool
-	Enable          bool
-	Verifier        *oidc.IDTokenVerifier
-	Config          oauth2.Config
-	SsoAddr         string
-	SsoLogoutAddr   string
-	CallbackAddr    string
-	CoverAttributes bool
-	DisplayName     string
-	Attributes      struct {
+	siteEligible           bool
+	siteOnly               bool
+	remoteID, remoteSecret string
+	pendingDiscovery       *Config
+	Enable                 bool
+	Verifier               *oidc.IDTokenVerifier
+	Config                 oauth2.Config
+	SsoAddr                string
+	SsoLogoutAddr          string
+	CallbackAddr           string
+	CoverAttributes        bool
+	DisplayName            string
+	Attributes             struct {
 		Username string
 		Nickname string
 		Phone    string
@@ -49,18 +52,20 @@ type SsoClient struct {
 }
 
 type Config struct {
-	Enable          bool
-	DisplayName     string
-	RedirectURL     string
-	SsoAddr         string
-	SsoLogoutAddr   string
-	ClientId        string
-	ClientSecret    string
-	CoverAttributes bool
-	SkipTlsVerify   bool
-	ProxyURL        string
-	BackchannelURL  string
-	Attributes      struct {
+	Enable             bool
+	DisplayName        string
+	RedirectURL        string
+	SsoAddr            string
+	SsoLogoutAddr      string
+	ClientId           string
+	ClientSecret       string
+	RemoteClientId     string
+	RemoteClientSecret string
+	CoverAttributes    bool
+	SkipTlsVerify      bool
+	ProxyURL           string
+	BackchannelURL     string
+	Attributes         struct {
 		Username string
 		Nickname string
 		Phone    string
@@ -100,8 +105,11 @@ func (s *SsoClient) Reload(cf Config) error {
 func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	s.Lock()
 	defer s.Unlock()
+
+	// Failed discovery must not leave an old verifier active under a new issuer.
+	s.pendingDiscovery = nil
+	s.Enable = false
 	if !cf.Enable {
-		s.Enable = cf.Enable
 		return nil
 	}
 
@@ -109,7 +117,6 @@ func (s *SsoClient) reload(cf Config, client *http.Client) error {
 		cf.Attributes.Username = "sub"
 	}
 
-	s.Enable = cf.Enable
 	s.SsoAddr = cf.SsoAddr
 	s.SsoLogoutAddr = cf.SsoLogoutAddr
 	s.CallbackAddr = cf.RedirectURL
@@ -121,8 +128,8 @@ func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	s.DisplayName = cf.DisplayName
 	s.DefaultRoles = cf.DefaultRoles
 	s.DefaultTeams = cf.DefaultTeams
-	managed := client != nil
-	if !managed {
+	s.siteOnly = client != nil
+	if !s.siteOnly {
 		var err error
 		client, err = oidcHTTPClient(cf)
 		if err != nil {
@@ -134,10 +141,55 @@ func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	s.Ctx = context.WithValue(context.Background(), oauth2.HTTPClient, client)
 	provider, err := oidc.NewProvider(s.Ctx, cf.SsoAddr)
 	if err != nil {
+		s.pendingDiscovery = &cf
 		return err
 	}
+	return s.activateLocked(cf, provider)
+}
+
+// DiscoveryPending distinguishes an unreachable issuer from a disabled or
+// incomplete client. A replacement configuration supersedes any pending retry.
+func (s *SsoClient) DiscoveryPending() bool {
+	s.RLock()
+	defer s.RUnlock()
+	return s.pendingDiscovery != nil
+}
+
+func (s *SsoClient) RetryDiscovery() error {
+	s.RLock()
+	pending, ctx := s.pendingDiscovery, s.Ctx
+	s.RUnlock()
+	if pending == nil {
+		return nil
+	}
+
+	// A slow IdP must not block recovery login or a configuration change.
+	// Reuse the original HTTP client, but discard stale discovery results.
+	provider, err := oidc.NewProvider(ctx, pending.SsoAddr)
+	s.Lock()
+	defer s.Unlock()
+	if s.pendingDiscovery != pending {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.activateLocked(*pending, provider)
+}
+
+func (s *SsoClient) Enabled() bool {
+	if s == nil {
+		return false
+	}
+	s.RLock()
+	defer s.RUnlock()
+	return s.Enable
+}
+
+func (s *SsoClient) activateLocked(cf Config, provider *oidc.Provider) error {
+	s.pendingDiscovery = nil
 	s.siteEligible = !cf.SkipTlsVerify && strings.HasPrefix(cf.SsoAddr, "https://") && validSiteEndpoints(provider, cf.SsoAddr)
-	if managed && !s.siteEligible {
+	if s.siteOnly && !s.siteEligible {
 		return errors.New("site SSO endpoint outside configured issuer")
 	}
 	oidcConfig := &oidc.Config{ClientID: cf.ClientId}
@@ -149,6 +201,9 @@ func (s *SsoClient) reload(cf Config, client *http.Client) error {
 	if len(s.Config.Scopes) == 0 {
 		s.Config.Scopes = []string{oidc.ScopeOpenID, "profile", "email", "phone"}
 	}
+
+	s.remoteID, s.remoteSecret = cf.RemoteClientId, cf.RemoteClientSecret
+	s.Enable = true
 	return nil
 }
 
@@ -163,9 +218,15 @@ func (s *SsoClient) ForSite(issuer, callback string) *SsoClient {
 	if !s.Enable || !s.siteEligible || s.SsoAddr != issuer || s.Provider == nil || s.Verifier == nil || s.Config.ClientID == "" || s.Config.ClientSecret == "" {
 		return nil
 	}
+	// Never send LAN credentials to the gateway flow. Both clients share
+	// discovery metadata but have different secrets and token audiences.
+	if s.remoteID == "" || s.remoteSecret == "" || s.remoteID == s.Config.ClientID || s.remoteSecret == s.Config.ClientSecret {
+		return nil
+	}
 	cfg := s.Config
+	cfg.ClientID, cfg.ClientSecret = s.remoteID, s.remoteSecret
 	cfg.RedirectURL = callback
-	return &SsoClient{Enable: true, SsoAddr: s.SsoAddr, CallbackAddr: callback, Config: cfg, Attributes: s.Attributes, Provider: s.Provider, Verifier: s.Verifier, Ctx: s.Ctx}
+	return &SsoClient{Enable: true, SsoAddr: s.SsoAddr, CallbackAddr: callback, Config: cfg, Attributes: s.Attributes, Provider: s.Provider, Verifier: s.Provider.Verifier(&oidc.Config{ClientID: s.remoteID}), Ctx: s.Ctx}
 }
 
 func validSiteEndpoints(provider *oidc.Provider, issuer string) bool {

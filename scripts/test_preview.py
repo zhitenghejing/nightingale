@@ -89,9 +89,37 @@ class PreviewTest(unittest.TestCase):
         config = tomllib.loads(preview.app_config(binding, 30310))
         self.assertTrue(config["Center"]["EventHistoryGroupView"])
         self.assertTrue(config["Center"]["SiteAccess"]["Enable"])
+        self.assertIs(config["Center"]["SiteAccess"]["AllowStandaloneOIDC"], False)
+        self.assertIs(config["Center"]["SiteAccess"].get("LANBrandedLogin"), True)
         self.assertEqual(config["Center"]["SiteAccess"]["Bind"], site["Bind"])
         self.assertFalse(config["HTTP"]["APIForService"]["Enable"])
         self.assertEqual(preview.site_access_preview(binding)[1]["siteGatewayHost"], "n9e-dev1.zhiteng.win")
+
+        # Browser URLs stay public even when server-side discovery goes to a
+        # same-host Keycloak. No backchannel should be assumed for other sites.
+        self.assertNotIn("OIDCBackchannelURL", config["Center"]["SiteAccess"])
+        local_idp = "http://127.0.0.1:18080"
+        preview.write_json(path, {"site": {**site, "OIDCBackchannelURL": local_idp}, "gateway": gateway})
+        managed = tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]
+        self.assertEqual(managed["OIDCBackchannelURL"], local_idp)
+        self.assertEqual(managed["Issuer"], site["Issuer"])
+        mobile = {"GVALocalMobileIssuer": "https://console.example.invalid/api/site-wechat/local",
+                  "CustomerMobileRole": "reader", "CustomerMobileTeam": "mobile-readers"}
+        combined = {**site, "OIDCBackchannelURL": local_idp, **mobile}
+        preview.write_json(path, {"site": combined, "gateway": gateway})
+        managed = tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]
+        for key in (*mobile, "OIDCBackchannelURL"):
+            self.assertEqual(managed[key], combined[key])
+        for key in ("CustomerMobileRole", "CustomerMobileTeam"):
+            incomplete = combined.copy()
+            del incomplete[key]
+            preview.write_json(path, {"site": incomplete, "gateway": gateway})
+            with self.assertRaisesRegex(ValueError, "invalid managed preview settings"):
+                preview.site_access_preview(binding)
+        for invalid in ("http://192.168.1.1:18080", "http://127.0.0.1:18080/path", "http://127.0.0.1:18080?"):
+            preview.write_json(path, {"site": {**site, "OIDCBackchannelURL": invalid}, "gateway": gateway})
+            with self.assertRaises(ValueError):
+                preview.site_access_preview(binding)
 
         preview.write_json(path, {"site": {**site, "LANBrandedLogin": True}, "gateway": gateway})
         self.assertIs(tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]["LANBrandedLogin"], True)
@@ -114,7 +142,9 @@ class PreviewTest(unittest.TestCase):
                 preview.write_json(path, {"site": {**branded_site, "LANAdminOrigin": invalid}, "gateway": gateway})
                 with self.assertRaisesRegex(ValueError, "private HTTP preview listener"):
                     preview.site_access_preview(binding)
-        preview.write_json(path, {"site": {**site, "LANAdminOrigin": lan_origin}, "gateway": gateway})
+        preview.write_json(path, {"site": {**site, "LANBrandedLogin": False}, "gateway": gateway})
+        self.assertIs(tomllib.loads(preview.app_config(binding, 30310))["Center"]["SiteAccess"]["LANBrandedLogin"], False)
+        preview.write_json(path, {"site": {**site, "LANBrandedLogin": False, "LANAdminOrigin": lan_origin}, "gateway": gateway})
         with self.assertRaisesRegex(ValueError, "requires LANBrandedLogin"):
             preview.site_access_preview(binding)
         preview.write_json(path, {"site": site, "gateway": gateway})
@@ -160,6 +190,7 @@ class PreviewTest(unittest.TestCase):
         default = tomllib.loads(preview.app_config(binding, 30310))["Center"]["Collection"]
         self.assertTrue(default["Enable"])
         self.assertTrue(default["BackgroundDisabled"])
+        self.assertFalse(default["ManagementDisabled"])
         self.assertFalse(default["ProviderEnable"])
         key = Path(default["KeyFile"])
         self.assertEqual(key, directory / "collection-keys.json")
@@ -179,6 +210,14 @@ class PreviewTest(unittest.TestCase):
         for port in (30310, 30312):
             collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
             self.assertTrue(collection["Enable"])
+            self.assertTrue(collection["BackgroundDisabled"])
+            self.assertFalse(collection["ProviderEnable"])
+            self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)
+        (directory / "collection.json").write_text(json.dumps({"enable": False}))
+        for port in (30310, 30312):
+            collection = tomllib.loads(preview.app_config(binding, port))["Center"]["Collection"]
+            self.assertFalse(collection["Enable"])
+            self.assertTrue(collection["ManagementDisabled"])
             self.assertTrue(collection["BackgroundDisabled"])
             self.assertFalse(collection["ProviderEnable"])
             self.assertEqual(Path(collection["KeyFile"]).read_bytes(), original)

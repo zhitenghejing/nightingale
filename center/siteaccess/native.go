@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"path"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -18,15 +21,52 @@ import (
 type nativeKey struct{}
 
 type NativeIdentity struct {
-	actor    Actor
-	UserID   int64
-	Username string
-	Groups   []int64
+	actor       Actor
+	UserID      int64
+	Username    string
+	Groups      []int64
+	WriteGroups []int64
+	Teams       []int64
+	LocalWeb    bool
+	Employee    bool
+	check       func(context.Context) error
+	refresh     func(context.Context) (NativeIdentity, error)
 }
 
 func ManagedIdentity(ctx context.Context) (NativeIdentity, bool) {
 	identity, ok := ctx.Value(nativeKey{}).(NativeIdentity)
 	return identity, ok
+}
+
+// Recheck verifies the grant on a managed stream after the initial request.
+func (identity NativeIdentity) Recheck(ctx context.Context) error {
+	if identity.check == nil {
+		return errForbidden
+	}
+	return identity.check(ctx)
+}
+
+func (identity NativeIdentity) Binding() string {
+	return digest(actorBinding(identity.actor))
+}
+
+func (identity NativeIdentity) Refresh(ctx context.Context) (NativeIdentity, error) {
+	if identity.refresh == nil {
+		return NativeIdentity{}, errForbidden
+	}
+	return identity.refresh(ctx)
+}
+
+// RecordOperation records the authorization to attempt a managed business
+// operation, before invoking its handler. It deliberately excludes bodies,
+// queries, credentials and connection tokens.
+func (identity NativeIdentity) RecordOperation(ctx context.Context, db *gorm.DB, operation, method, resource string) error {
+	actor := identity.actor
+	return db.WithContext(ctx).Create(&models.SiteAccessAudit{
+		PersonID: actor.PersonID, SiteID: actor.SiteID, RequestID: actor.RequestID,
+		LocalUserID: identity.UserID, GrantID: actor.GrantID, GrantVersion: actor.Version,
+		Operation: operation, Method: method, Resource: resource, CreatedAt: time.Now().Unix(),
+	}).Error
 }
 
 func (s *Service) BindNative(handler http.Handler) {
@@ -41,6 +81,26 @@ var eventByID = regexp.MustCompile(`^/api/n9e/alert-cur-event/[1-9][0-9]*$`)
 var ruleByID = regexp.MustCompile(`^/api/n9e/alert-rule/[1-9][0-9]*(/pure)?$`)
 var ruleEdit = regexp.MustCompile(`^/api/n9e/busi-group/[1-9][0-9]*/alert-rule/[1-9][0-9]*$`)
 var groupPerm = regexp.MustCompile(`^/api/n9e/busi-group/[1-9][0-9]*/perm/(ro|rw)$`)
+var largeMultipart = regexp.MustCompile(`^/api/n9e/(archives/[^/]+/(files|assets)|topology(/[^/]+/versions(/[^/]+/preview)?)?|ops/sources)$`)
+var largeDraft = regexp.MustCompile(`^/api/n9e/archives/documents/[^/]+/draft$`)
+var largeCatalog = regexp.MustCompile(`^/api/n9e/collection/catalog/[^/]+/(draft|publish)$`)
+
+func webBodyLimit(r *http.Request) int {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		return 1 << 20
+	}
+	switch {
+	case r.Method == http.MethodPost && mediaType == "multipart/form-data" && largeMultipart.MatchString(r.URL.Path):
+		return 64 << 20
+	case r.Method == http.MethodPut && mediaType == "application/json" && largeDraft.MatchString(r.URL.Path):
+		return 12 << 20
+	case r.Method == http.MethodPut && mediaType == "application/json" && largeCatalog.MatchString(r.URL.Path):
+		return 8 << 20
+	default:
+		return 1 << 20
+	}
+}
 
 func pageRoute(route string) bool {
 	switch route {
@@ -90,18 +150,31 @@ func (s *Service) nativeApp(assets http.FileSystem) gin.HandlerFunc {
 		route, method := req.URL.Path, req.Method
 		page := method == http.MethodGet && pageRoute(route)
 		asset := method == http.MethodGet && appAsset.MatchString(route)
-		if req.URL.RawPath != "" || path.Clean(route) != route || strings.Contains(route, "\\") ||
-			(!page && !asset && !nativeAPIRoute(method, route)) {
+		if req.URL.RawPath != "" || path.Clean(route) != route || strings.Contains(route, "\\") {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		if method != http.MethodGet && c.GetHeader("Origin") != s.cfg.RemoteOrigin {
+		if (method != http.MethodGet || strings.EqualFold(c.GetHeader("Upgrade"), "websocket")) &&
+			c.GetHeader("Origin") != s.cfg.RemoteOrigin {
 			c.Status(http.StatusForbidden)
 			return
 		}
 		auth, err := s.requestAccess(c, "web")
 		if err != nil {
 			report(c, err)
+			return
+		}
+		local := auth.grant.localWeb()
+		if local && method == http.MethodGet {
+			page = localAppPage(route)
+		}
+		allowedAPI := nativeAPIRoute(method, route)
+		if local {
+			// The native Router performs the exact method/path permission check.
+			allowedAPI = strings.HasPrefix(route, "/api/n9e/") || strings.HasPrefix(route, "/api/cmdb/")
+		}
+		if !page && !asset && !allowedAPI {
+			c.Status(http.StatusNotFound)
 			return
 		}
 		if page {
@@ -117,9 +190,153 @@ func (s *Service) nativeApp(assets http.FileSystem) gin.HandlerFunc {
 			c.Status(http.StatusServiceUnavailable)
 			return
 		}
-		identity := NativeIdentity{actor: auth.actor, UserID: auth.user.Id, Username: auth.user.Username, Groups: auth.grant.GroupIDs}
-		ctx := context.WithValue(req.Context(), nativeKey{}, identity)
+		identity, err := s.nativeIdentity(req.Context(), auth)
+		if err != nil {
+			report(c, err)
+			return
+		}
+		ctx, cancel := context.WithDeadline(req.Context(), auth.grant.EndsAt)
+		defer cancel()
+		if local && req.Method == http.MethodPost && managedStream(route) {
+			// Gin and the inner router both write the same response. Only the
+			// explicitly streamed operations get a longer write deadline.
+			_ = http.NewResponseController(c.Writer).SetWriteDeadline(auth.grant.EndsAt)
+			go func() {
+				ticker := time.NewTicker(5 * time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+						current, err := s.authorize(ctx, s.db, auth.actor, time.Now(), false)
+						if err != nil {
+							cancel()
+							return
+						}
+						operation := "/event-pipelines/execute"
+						if route == "/api/n9e/stream" {
+							operation = "/nightingale-ai"
+						}
+						allowed, err := current.user.CheckPerm(nctx.NewContext(ctx, s.db, true), operation)
+						if err != nil || !allowed {
+							cancel()
+							return
+						}
+					}
+				}
+			}()
+		}
+		ctx = context.WithValue(ctx, nativeKey{}, identity)
 		(*handler).ServeHTTP(c.Writer, req.WithContext(ctx))
+	}
+}
+
+func managedStream(route string) bool {
+	return route == "/api/n9e/stream" ||
+		(strings.HasPrefix(route, "/api/n9e/event-pipeline/") && strings.HasSuffix(route, "/stream"))
+}
+
+func (s *Service) nativeIdentity(ctx context.Context, auth access) (NativeIdentity, error) {
+	identity := NativeIdentity{actor: auth.actor, UserID: auth.user.Id, Username: auth.user.Username, Groups: auth.grant.GroupIDs, LocalWeb: auth.grant.localWeb()}
+	if !identity.LocalWeb {
+		return identity, nil
+	}
+	mctx := nctx.NewContext(ctx, s.db, true)
+	var err error
+	identity.Teams, err = auth.teams(mctx)
+	if err != nil {
+		return NativeIdentity{}, err
+	}
+	if err := identity.loadGroups(mctx); err != nil {
+		return NativeIdentity{}, err
+	}
+	identity.check = func(ctx context.Context) error {
+		_, err := s.authorize(ctx, s.db, auth.actor, time.Now(), false)
+		return err
+	}
+	identity.refresh = func(ctx context.Context) (NativeIdentity, error) {
+		current, err := s.authorize(ctx, s.db, auth.actor, time.Now(), false)
+		if err != nil {
+			return NativeIdentity{}, err
+		}
+		return s.nativeIdentity(ctx, current)
+	}
+	return identity, nil
+}
+
+func (identity *NativeIdentity) loadGroups(mctx *nctx.Context) error {
+	var err error
+	identity.Groups, err = models.BusiGroupIds(mctx, identity.Teams)
+	if err != nil {
+		return err
+	}
+	identity.WriteGroups, err = models.BusiGroupIds(mctx, identity.Teams, "rw")
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// EmployeeSession attaches the same local authorization boundary as an
+// engineer's Web request, but only after validating this site's employee
+// membership, subject and session version. No Web grant is synthesized.
+func (s *Service) EmployeeSession(ctx context.Context, user *models.User, version uint64, allowGrace bool) (context.Context, bool, error) {
+	if user == nil || user.IsDisabled() || user.IsAdmin() {
+		return ctx, false, errForbidden
+	}
+	link, allowed, readOnly := s.lanAccess(ctx, user.Id, true, version, allowGrace)
+	if !allowed || link == nil {
+		return ctx, false, errForbidden
+	}
+	identity := NativeIdentity{
+		actor:  Actor{PersonID: link.PersonID, Issuer: link.Issuer, Subject: link.Subject, SiteID: s.cfg.SiteID, Channel: "employee", Version: version},
+		UserID: user.Id, Username: user.Username, LocalWeb: true, Employee: true,
+	}
+	mctx := nctx.NewContext(ctx, s.db, true)
+	var err error
+	identity.Teams, err = models.MyGroupIds(mctx, user.Id)
+	if err != nil {
+		return ctx, false, err
+	}
+	if err = identity.loadGroups(mctx); err != nil {
+		return ctx, false, err
+	}
+	id := user.Id
+	identity.refresh = func(req context.Context) (NativeIdentity, error) {
+		current, err := models.UserGetById(nctx.NewContext(req, s.db, true), id)
+		if err != nil {
+			return NativeIdentity{}, err
+		}
+		verified, _, err := s.EmployeeSession(req, current, version, false)
+		if err != nil {
+			return NativeIdentity{}, err
+		}
+		updated, _ := ManagedIdentity(verified)
+		return updated, nil
+	}
+	identity.check = func(req context.Context) error {
+		_, err := identity.refresh(req)
+		return err
+	}
+	return context.WithValue(ctx, nativeKey{}, identity), readOnly, nil
+}
+
+func localAppPage(route string) bool {
+	if pageRoute(route) || route == "/help/notification-tpls" {
+		return true
+	}
+	root, _, _ := strings.Cut(strings.TrimPrefix(route, "/"), "/")
+	switch root {
+	case "targets", "archives", "ops", "nightingale-ai", "metric", "object", "log", "trace",
+		"metrics-built-in", "recording-rules", "dashboards", "dashboard", "chart", "chart-built-in",
+		"alert-rules", "alert-mutes", "alert-subscribes", "alert-his-events",
+		"job-tpls", "job-tasks", "job-task", "notification-rules", "notification-channels",
+		"notification-templates", "event-pipelines", "event-pipeline-executions", "event-pipelines-executions",
+		"datasources", "components", "embedded-products", "embedded-product", "collection":
+		return true
+	default:
+		return false
 	}
 }
 

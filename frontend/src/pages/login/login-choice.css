@@ -1,0 +1,84 @@
+/* The server-rendered recovery page uses the same responsive images and layout as /login?admin. */
+@import './scene/scene.css';
+@import './services.css';
+
+body { margin: 0; }
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gva-login .gva-theme-mode-item svg { stroke-width: 1.75; }
+.nightingale-service svg { stroke-width: 2; }
+.gva-login-subtitle {
+  margin-bottom: var(--login-title-gap);
+  text-wrap: balance;
+}
+
+.login-choice-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid var(--login-edge);
+  border-radius: 7px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  color: var(--login-ink);
+  background: var(--login-input);
+}
+
+#login-destination {
+  color: white;
+  background: var(--login-primary);
+  border-color: transparent;
+}
+
+#login-destination:hover { background: var(--login-hover); }
+#login-destination[aria-busy] { cursor: progress; }
+#login-destination[aria-busy] svg { display: none; }
+#login-destination[aria-busy]::before {
+  content: '';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #ffffff65;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: login-connecting 0.8s linear infinite;
+}
+
+@keyframes login-connecting { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #login-destination[aria-busy]::before { animation: none; }
+}
+
+#local-login {
+  margin-top: 12px;
+  color: var(--login-link);
+  background: transparent;
+  border-color: transparent;
+  font-size: 14px;
+  font-weight: 500;
+}
+#local-login:hover { text-decoration: underline; }
+#login-status {
+  min-height: 42px;
+  margin: 14px 0 0;
+  color: var(--login-muted);
+  font-size: 14px;
+  text-wrap: balance;
+}

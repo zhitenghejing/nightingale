@@ -32,17 +32,7 @@ export type OnboardingDisplayKey = OnboardingStepKey | OnboardingOptionalStepKey
  */
 export type OnboardingDerivedKey = 'hostNotifyBound';
 
-export const ONBOARDING_STEP_KEYS: OnboardingStepKey[] = [
-  'machine',
-  'hostDashboard',
-  'hostAlert',
-  'testDelivered',
-  'datasource',
-  'dashboard',
-  'alert',
-  'notification',
-  'llm',
-];
+export const ONBOARDING_STEP_KEYS: OnboardingStepKey[] = ['machine', 'hostDashboard', 'hostAlert', 'testDelivered', 'datasource', 'dashboard', 'alert', 'notification', 'llm'];
 
 /** 本地标记推导出的步骤：只涉及这些 key 的刷新不必重新拉接口 */
 const MARKER_DERIVED_KEYS: OnboardingDisplayKey[] = ['collectVerified', 'testDelivered'];
@@ -129,6 +119,7 @@ let hydratedUid: number | undefined;
 
 // 挂载点从 2 处涨到 5 处，同一轮里并发挂载必须共用一次探测，否则大盘 / 告警列表会被拉 5 遍
 let pendingProbe: Promise<DetectState> | null = null;
+let permittedProbes = new Set<string>();
 const listeners = new Set<(state: DetectState) => void>();
 
 function publish(next: DetectState) {
@@ -186,51 +177,59 @@ function hydrateDetectCache(uid: number): DetectCache | undefined {
   return cache;
 }
 
-function probeOnboarding(): Promise<DetectState> {
+function probeOnboarding(allowed: Set<string>): Promise<DetectState> {
   const known = lastDetect;
-  const machineP = known.machine
+  const machineP = !allowed.has('/targets')
+    ? Promise.resolve(false)
+    : known.machine
     ? Promise.resolve(true)
     : getMonObjectList({ p: 1, limit: 1 }).then(
         (res) => (res?.dat?.total ?? 0) > 0,
         () => false,
       );
   // dashboard（任意大盘）与 hostDashboard（主机大盘）复用同一次大盘列表请求，两者都已知为真才跳过
-  const dashboardP: Promise<{ any: boolean; host: boolean }> =
-    known.dashboard && known.hostDashboard
-      ? Promise.resolve({ any: true, host: true })
-      : getBusiGroupsDashboards(undefined).then(
-          (res) => {
-            const list = (res as { name?: string; tags?: string }[]) ?? [];
-            return { any: known.dashboard || list.length > 0, host: known.hostDashboard || _.some(list, isHostBoard) };
-          },
-          () => ({ any: known.dashboard, host: known.hostDashboard }),
-        );
+  const dashboardP: Promise<{ any: boolean; host: boolean }> = !allowed.has('/dashboards')
+    ? Promise.resolve({ any: false, host: false })
+    : known.dashboard && known.hostDashboard
+    ? Promise.resolve({ any: true, host: true })
+    : getBusiGroupsDashboards(undefined).then(
+        (res) => {
+          const list = (res as { name?: string; tags?: string }[]) ?? [];
+          return { any: known.dashboard || list.length > 0, host: known.hostDashboard || _.some(list, isHostBoard) };
+        },
+        () => ({ any: known.dashboard, host: known.hostDashboard }),
+      );
   // 同上，alert（任意告警规则）/ hostAlert（主机类告警）/ hostNotifyBound（主机告警已绑通知）
   // 复用同一次请求。判断条件必须是三者都已知为真：少看任何一个，都会在「前者已完成、后者未完成」
   // 的组合下永远跳过探测，后者便再也没有机会点亮。
-  const alertP: Promise<{ any: boolean; host: boolean; bound: boolean }> =
-    known.alert && known.hostAlert && known.hostNotifyBound
-      ? Promise.resolve({ any: true, host: true, bound: true })
-      : getBusiGroupsAlertRules(undefined).then(
-          (res) => {
-            const list = (res?.dat as { cate?: string; disabled?: number; notify_version?: number; notify_rule_ids?: number[] }[]) ?? [];
-            return {
-              any: known.alert || list.length > 0,
-              host: known.hostAlert || hasEnabledHostRule(list),
-              bound: known.hostNotifyBound || hasNotifyBoundHostRule(list),
-            };
-          },
-          () => ({ any: known.alert, host: known.hostAlert, bound: known.hostNotifyBound }),
-        );
+  const alertP: Promise<{ any: boolean; host: boolean; bound: boolean }> = !allowed.has('/alert-rules')
+    ? Promise.resolve({ any: false, host: false, bound: false })
+    : known.alert && known.hostAlert && known.hostNotifyBound
+    ? Promise.resolve({ any: true, host: true, bound: true })
+    : getBusiGroupsAlertRules(undefined).then(
+        (res) => {
+          const list = (res?.dat as { cate?: string; disabled?: number; notify_version?: number; notify_rule_ids?: number[] }[]) ?? [];
+          return {
+            any: known.alert || list.length > 0,
+            host: known.hostAlert || hasEnabledHostRule(list),
+            bound: known.hostNotifyBound || hasNotifyBoundHostRule(list),
+          };
+        },
+        () => ({ any: known.alert, host: known.hostAlert, bound: known.hostNotifyBound }),
+      );
   // 通知规则（全局，不分业务组）：决定告警能否真正发出来
-  const notificationP = known.notification
+  const notificationP = !allowed.has('/notification-rules')
+    ? Promise.resolve(false)
+    : known.notification
     ? Promise.resolve(true)
     : getNotifyRules().then(
         (res) => (res?.length ?? 0) > 0,
         () => false,
       );
   // 大模型配置：决定 AI 助手是否可用
-  const llmP = known.llm
+  const llmP = !allowed.has('/ai-config/llm-configs')
+    ? Promise.resolve(false)
+    : known.llm
     ? Promise.resolve(true)
     : getLlmConfigs().then(
         (res) => (res?.length ?? 0) > 0,
@@ -272,15 +271,17 @@ function probeOnboarding(): Promise<DetectState> {
 /** 共享同一轮探测：并发挂载只发一组请求，结果广播给所有实例 */
 function probeOnboardingShared(): Promise<DetectState> {
   if (!pendingProbe) {
-    pendingProbe = probeOnboarding()
+    const grants = permittedProbes;
+    pendingProbe = probeOnboarding(grants)
       .then((next) => {
+        if (grants !== permittedProbes) return lastDetect;
         publish(next);
         // 只有真实探测过才刷新缓存与节流时间戳；标记态的就地广播不该顺延下一次探测
         persistDetect(next);
         return next;
       })
       .finally(() => {
-        pendingProbe = null;
+        if (grants === permittedProbes) pendingProbe = null;
       });
   }
   return pendingProbe;
@@ -311,7 +312,7 @@ export function refreshOnboardingProgress(keys?: OnboardingDisplayKey[]) {
  * 也可由 refreshOnboardingProgress 就地刷新（不受节流限制）。
  */
 export default function useOnboardingProgress(): OnboardingProgress {
-  const { datasourceList, profile } = useContext(CommonStateContext);
+  const { datasourceList, profile, perms } = useContext(CommonStateContext);
   const { pathname } = useLocation();
   const [detect, setDetect] = useState<DetectState>(lastDetect);
 
@@ -330,24 +331,28 @@ export default function useOnboardingProgress(): OnboardingProgress {
   }, []);
 
   useEffect(() => {
+    const uid = profile?.id;
+    const managed = profile?.person_type === 'employee' || profile?.person_type === 'engineer';
+    const checks = ['/targets', '/dashboards', '/alert-rules', '/notification-rules', '/ai-config/llm-configs'];
+    const allowed = uid && !managed ? checks.filter((op) => profile.admin || perms?.includes(op)) : [];
+    // A change of account or role invalidates any in-flight probe before it
+    // can publish its result into a different user's onboarding state.
+    if (detectCacheUid !== uid || allowed.length !== permittedProbes.size || allowed.some((op) => !permittedProbes.has(op))) {
+      pendingProbe = null;
+      permittedProbes = new Set(allowed);
+    }
+    detectCacheUid = uid;
+    if (!uid || !allowed.length) return;
     if (localStorage.getItem(ONBOARDING_DONE_KEY)) {
       lastDetect = DONE_DETECT;
       setDetect(DONE_DETECT);
       return;
     }
-    // 缓存按用户隔离，profile 由 App 初始化时拉取。理论上本 hook 的挂载点都在初始化之后，
-    // 拿不到 id 只可能是异常路径 —— 此时退回改动前的行为：照旧探测，只是不读写缓存
-    const uid = profile?.id;
-    if (!uid) {
-      probeOnboardingShared().catch(() => undefined);
-      return;
-    }
-    detectCacheUid = uid;
     if (isProbeThrottled(hydrateDetectCache(uid))) {
       return;
     }
     probeOnboardingShared().catch(() => undefined);
-  }, [pathname, profile?.id]);
+  }, [pathname, profile?.id, profile?.person_type, profile?.admin, perms]);
 
   const dismiss = useCallback(() => {
     try {
@@ -360,7 +365,6 @@ export default function useOnboardingProgress(): OnboardingProgress {
   }, []);
 
   const doneMap = useMemo<Record<OnboardingDisplayKey | OnboardingDerivedKey, boolean>>(
-
     () => ({
       machine: detect.machine,
       // 没有机器上报就不可能套用主机大盘、跑主机告警或验证采集，这几步统一 gate 在 machine 上，

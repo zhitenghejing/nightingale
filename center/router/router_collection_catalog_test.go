@@ -10,6 +10,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCollectionFeaturesForIndependentPagePermissions(t *testing.T) {
+	r, rt, _, _ := collectionRouterFixture(t)
+	const prefix = "/api/n9e/collection/"
+	get := func(path string) int {
+		return collectionCall(r, "GET", prefix+path, nil, "collection-reader").Code
+	}
+	for _, operation := range []string{"/targets", "/components"} {
+		require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", []string{operation}))
+		require.Equal(t, 200, get("features"), operation)
+		require.Equal(t, 403, get("devices"), operation)
+		require.Equal(t, 403, get("credentials"), operation)
+	}
+	require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", nil))
+	require.Equal(t, 403, get("features"))
+}
+
 func TestTemplateCatalogWithoutManagedCollection(t *testing.T) {
 	_, rt, _, _ := collectionRouterFixture(t)
 	db := rt.Ctx.DB

@@ -36,6 +36,14 @@ func TestSeedTemplatesParse(t *testing.T) {
 	if err := toml.Unmarshal([]byte(OAuth2), &oauth2Config); err != nil {
 		t.Fatalf("parse OAuth2 template: %v", err)
 	}
+	for name, roles := range map[string][]string{
+		"LDAP": ldapConfig.DefaultRoles, "OIDC": oidcConfig.DefaultRoles,
+		"CAS": casConfig.DefaultRoles, "OAuth2": oauth2Config.DefaultRoles,
+	} {
+		if len(roles) != 0 {
+			t.Errorf("%s template assigned roles without a site selection: %v", name, roles)
+		}
+	}
 }
 
 // TestOAuth2DefaultTeams covers the whole path a DefaultTeams value takes: the
@@ -75,12 +83,13 @@ func TestManualOIDCHotSwitch(t *testing.T) {
 	cfg := oidcx.Config{Enable: true, SsoAddr: issuer, BackchannelURL: provider.URL, ClientId: "first", ClientSecret: "fixture", RedirectURL: "http://192.168.1.2/callback"}
 	for _, id := range []string{"first", "second"} {
 		cfg.ClientId = id
+		cfg.RemoteClientId, cfg.RemoteClientSecret = "remote-"+id, "remote-secret"
 		if err := s.SetOIDC(cfg); err != nil {
 			t.Fatal(err)
 		}
 		manual := s.CurrentOIDC()
 		remote := manual.ForSite(issuer, callback)
-		if remote == nil || remote.Config.RedirectURL != callback || remote.Config.ClientID != id || manual.Config.RedirectURL != cfg.RedirectURL || manual.ForSite(issuer+"-other", callback) != nil {
+		if remote == nil || remote.Config.RedirectURL != callback || remote.Config.ClientID != "remote-"+id || remote.Config.ClientSecret != "remote-secret" || manual.Config.ClientID != id || manual.Config.RedirectURL != cfg.RedirectURL || manual.ForSite(issuer+"-other", callback) != nil {
 			t.Fatal("wrong manual client or callback")
 		}
 	}

@@ -40,10 +40,10 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/i18nx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/macros"
+	"github.com/ccfos/nightingale/v6/pkg/ormx"
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/siteevent"
-	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 	"github.com/ccfos/nightingale/v6/pkg/topology"
 	"github.com/ccfos/nightingale/v6/pkg/version"
 	"github.com/ccfos/nightingale/v6/prom"
@@ -89,6 +89,15 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
+	loginRoles := append([]string{config.Center.SiteAccess.CustomerMobileRole}, config.HTTP.ProxyAuth.DefaultRoles...)
+	if err := ormx.RetireUnusedRoles(db, loginRoles, sso.DisabledTemplates()); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("retire unused stock roles: %w", err)
+	}
+	if err := resolveCollectionDefaults(db, &config.Center.Collection); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("initialize collection management defaults: %w", err)
+	}
 	// Event identity columns are required even while the channel is disabled:
 	// ordinary alert persistence writes the same model. Never serve a partial DB.
 	if err := externalpush.CheckSchema(db); err != nil {
@@ -126,7 +135,14 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	}()
 	var managedSite *siteaccess.Service
 	var pairedSite *siteaccess.Runtime
-	if config.Center.SiteAccess.Enable {
+	if socket := config.Center.AutomaticSiteSocket(); socket != "" {
+		pairedSite = siteaccess.NewRuntime(socket, config.Center.SiteAccess, db, redis)
+		if config.Center.SiteAccess.AlertPush {
+			ctx.Ctx = siteevent.WithSink(ctx.Ctx, pairedSite.QueueAlert)
+		}
+	} else if config.Center.SiteAccess.Enable && config.Center.SiteAccess.SiteID == "" {
+		logger.Info("managed login awaiting Center.SiteAccess enrollment; local login is available")
+	} else if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
 		if err != nil {
 			logger.Errorf("site access unavailable: %v", err)
@@ -138,11 +154,6 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 				ctx.Ctx = siteevent.WithSink(ctx.Ctx, managedSite.QueueAlert)
 			}
 			managedSite.Start(siteCtx)
-		}
-	} else if socket := sitevpn.Socket(config.Center.SiteVPNSocket); socket != "" {
-		pairedSite = siteaccess.NewRuntime(socket, config.Center.SiteAccess, db, redis)
-		if config.Center.SiteAccess.AlertPush {
-			ctx.Ctx = siteevent.WithSink(ctx.Ctx, pairedSite.QueueAlert)
 		}
 	}
 
@@ -275,19 +286,14 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	pushgwRouter := pushgwrt.New(config.HTTP, config.Pushgw, config.Alert, targetCache, busiGroupCache, idents, metas, writers, ctx)
 	collectionCancel := func() {}
 	collectionWait := func() {}
-	// Template authoring uses the Center database even without managed devices.
+	// Catalog metadata needs only the Center database. Device and provider routes still require collection keys.
 	collectionStore := &collection.Store{DB: db}
 	if config.Center.Collection.Enable {
 		keys, keyErr := collection.LoadOrCreateKeyring(db, config.Center.Collection.KeyFile)
 		if keyErr != nil {
 			return nil, fmt.Errorf("initialize collection keyring %q: %w", config.Center.Collection.KeyFile, keyErr)
 		}
-		collectionStore.Keys = keys
-		collectionStore.RemoteAccess = centerRouter.RemoteAccess
-		collectionStore.Writers = map[string]bool{}
-		collectionStore.MaxDevices = config.Center.Collection.MaxDevices
-		collectionStore.MaxBytes = config.Center.Collection.MaxConfigBytes
-		collectionStore.FutureSeconds = config.Center.Collection.FutureSeconds
+		collectionStore = &collection.Store{DB: db, Keys: keys, RemoteAccess: centerRouter.RemoteAccess, Writers: map[string]bool{}, MaxDevices: config.Center.Collection.MaxDevices, MaxBytes: config.Center.Collection.MaxConfigBytes, FutureSeconds: config.Center.Collection.FutureSeconds}
 		for username := range config.HTTP.APIForAgent.BasicAuth {
 			if _, sharedServiceIdentity := config.HTTP.APIForService.BasicAuth[username]; !sharedServiceIdentity {
 				collectionStore.Writers[username] = true

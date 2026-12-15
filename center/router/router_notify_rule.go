@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/alert/dispatch"
 	"github.com/ccfos/nightingale/v6/alert/sender/provider"
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/memsto"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
@@ -20,6 +22,44 @@ import (
 	"github.com/toolkits/pkg/logger"
 )
 
+func (rt *Router) notificationTeams(c *gin.Context, userID int64) ([]int64, error) {
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		return identity.Teams, nil
+	}
+	return models.MyGroupIds(rt.Ctx, userID)
+}
+
+func managedNotifyRuleOwnersAllowed(owned, permitted []int64) bool {
+	if len(owned) == 0 {
+		return false
+	}
+	for _, team := range owned {
+		if !slices.Contains(permitted, team) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rt *Router) checkManagedNotifyChannels(c *gin.Context, configs []models.NotifyConfig) {
+	if !managedWeb(c) {
+		return
+	}
+	var channels []int64
+	for _, config := range configs {
+		if config.ChannelID > 0 {
+			channels = append(channels, config.ChannelID)
+		}
+	}
+	if len(channels) > 0 {
+		found, err := models.NotifyChannelsGet(rt.Ctx, "id IN ? AND request_type = ?", channels, provider.ScriptIdent)
+		ginx.Dangerous(err)
+		if len(found) > 0 {
+			ginx.Bomb(http.StatusForbidden, "server-local script notifications require a local administrator")
+		}
+	}
+}
+
 func (rt *Router) notifyRulesAdd(c *gin.Context) {
 	var lst []*models.NotifyRule
 	ginx.BindJSON(c, &lst)
@@ -29,8 +69,17 @@ func (rt *Router) notifyRulesAdd(c *gin.Context) {
 
 	me := c.MustGet("user").(*models.User)
 	isAdmin := me.IsAdmin()
-	gids, err := models.MyGroupIds(rt.Ctx, me.Id)
+	gids, err := rt.notificationTeams(c, me.Id)
 	ginx.Dangerous(err)
+
+	if managedWeb(c) {
+		for _, nr := range lst {
+			if nr == nil || !managedNotifyRuleOwnersAllowed(nr.UserGroupIds, gids) {
+				ginx.Bomb(http.StatusForbidden, "forbidden")
+			}
+			rt.checkManagedNotifyChannels(c, nr.NotifyConfigs)
+		}
+	}
 
 	now := time.Now().Unix()
 	for _, nr := range lst {
@@ -59,10 +108,14 @@ func (rt *Router) notifyRulesDel(c *gin.Context) {
 	if me := c.MustGet("user").(*models.User); !me.IsAdmin() {
 		lst, err := models.NotifyRulesGet(rt.Ctx, "id in (?)", f.Ids)
 		ginx.Dangerous(err)
-		gids, err := models.MyGroupIds(rt.Ctx, me.Id)
+		gids, err := rt.notificationTeams(c, me.Id)
 		ginx.Dangerous(err)
 		for _, t := range lst {
-			if !slice.HaveIntersection(gids, t.UserGroupIds) {
+			allowed := slice.HaveIntersection(gids, t.UserGroupIds)
+			if managedWeb(c) {
+				allowed = managedNotifyRuleOwnersAllowed(t.UserGroupIds, gids)
+			}
+			if !allowed {
 				ginx.Bomb(http.StatusForbidden, "forbidden")
 			}
 		}
@@ -83,8 +136,15 @@ func (rt *Router) notifyRulePut(c *gin.Context) {
 	}
 
 	me := c.MustGet("user").(*models.User)
-	gids, err := models.MyGroupIds(rt.Ctx, me.Id)
+	gids, err := rt.notificationTeams(c, me.Id)
 	ginx.Dangerous(err)
+	if managedWeb(c) {
+		if !managedNotifyRuleOwnersAllowed(nr.UserGroupIds, gids) ||
+			!managedNotifyRuleOwnersAllowed(f.UserGroupIds, gids) {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		rt.checkManagedNotifyChannels(c, f.NotifyConfigs)
+	}
 	if !slice.HaveIntersection(gids, nr.UserGroupIds) && !me.IsAdmin() {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
@@ -96,7 +156,7 @@ func (rt *Router) notifyRulePut(c *gin.Context) {
 
 func (rt *Router) notifyRuleGet(c *gin.Context) {
 	me := c.MustGet("user").(*models.User)
-	gids, err := models.MyGroupIds(rt.Ctx, me.Id)
+	gids, err := rt.notificationTeams(c, me.Id)
 	ginx.Dangerous(err)
 
 	tid := ginx.UrlParamInt64(c, "id")
@@ -110,7 +170,7 @@ func (rt *Router) notifyRuleGet(c *gin.Context) {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 
-	rt.fillNotifyConfigNames([]*models.NotifyRule{nr})
+	rt.notifyRuleView(c, []*models.NotifyRule{nr})
 	ginx.NewRender(c).Data(nr, nil)
 }
 
@@ -175,9 +235,24 @@ func (rt *Router) notifyRulesGetByService(c *gin.Context) {
 	ginx.NewRender(c).Data(models.NotifyRulesGet(rt.Ctx, "enable = ?", true))
 }
 
+// Params and ExtraConfig can contain integration keys and webhook addresses.
+// Resolve the display names first. Keep channel types and schedule information.
+func (rt *Router) notifyRuleView(c *gin.Context, rules []*models.NotifyRule) {
+	rt.fillNotifyConfigNames(rules)
+	if rt.canOperate(c, "/notification-rules/put") {
+		return
+	}
+	for _, rule := range rules {
+		rule.ExtraConfig = nil
+		for i := range rule.NotifyConfigs {
+			rule.NotifyConfigs[i].Params = nil
+		}
+	}
+}
+
 func (rt *Router) notifyRulesGet(c *gin.Context) {
 	me := c.MustGet("user").(*models.User)
-	gids, err := models.MyGroupIds(rt.Ctx, me.Id)
+	gids, err := rt.notificationTeams(c, me.Id)
 	ginx.Dangerous(err)
 
 	lst, err := models.NotifyRulesGet(rt.Ctx, "", nil)
@@ -195,7 +270,7 @@ func (rt *Router) notifyRulesGet(c *gin.Context) {
 			res = append(res, nr)
 		}
 	}
-	rt.fillNotifyConfigNames(res)
+	rt.notifyRuleView(c, res)
 	ginx.NewRender(c).Data(res, nil)
 }
 
@@ -242,6 +317,7 @@ func (rt *Router) notifyTest(c *gin.Context) {
 		ginx.Bomb(http.StatusBadRequest, "notify_config.channel_id required")
 	}
 
+	rt.checkManagedNotifyChannels(c, []models.NotifyConfig{f.NotifyConfig})
 	events := []*models.AlertCurEvent{}
 	if f.UseMockEvent {
 		// 模拟事件用于验证通道连通性，不做筛选条件匹配校验
@@ -259,6 +335,9 @@ func (rt *Router) notifyTest(c *gin.Context) {
 		}
 
 		for _, he := range hisEvents {
+			if managedWeb(c) {
+				rt.bgroCheck(c, he.GroupId)
+			}
 			event := he.ToCur()
 			event.SetTagsMap()
 			if err := dispatch.NotifyRuleMatchCheck(&f.NotifyConfig, event); err != nil {

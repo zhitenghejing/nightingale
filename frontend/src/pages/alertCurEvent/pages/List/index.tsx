@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { Input, Checkbox, Collapse, Segmented, Button, Space, Tooltip } from 'antd';
 import { AlertOutlined, FullscreenOutlined, SearchOutlined } from '@ant-design/icons';
@@ -39,6 +40,7 @@ import AlertTable from './AlertTable';
 import FullscreenList from './FullscreenList';
 
 const AlertCurEvent: React.FC = () => {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { feats } = useContext(CommonStateContext);
   const location = useLocation();
@@ -445,21 +447,23 @@ const AlertCurEvent: React.FC = () => {
                     </div>
                     {selectedRowKeys.length > 0 && (
                       <div className='mr-2 flex shrink-0 justify-end gap-2'>
-                        <Button
-                          className='ant-dropdown-menu-item'
-                          onClick={() =>
-                            deleteAlertEventsModal(
-                              selectedRowKeys,
-                              () => {
-                                setSelectedRowKeys([]);
-                                setRefreshFlag(_.uniqueId('refresh_'));
-                              },
-                              t,
-                            )
-                          }
-                        >
-                          {t('common:btn.batch_delete')}
-                        </Button>
+                        {can('/alert-cur-events/del') && (
+                          <Button
+                            className='ant-dropdown-menu-item'
+                            onClick={() =>
+                              deleteAlertEventsModal(
+                                selectedRowKeys,
+                                () => {
+                                  setSelectedRowKeys([]);
+                                  setRefreshFlag(_.uniqueId('refresh_'));
+                                },
+                                t,
+                              )
+                            }
+                          >
+                            {t('common:btn.batch_delete')}
+                          </Button>
+                        )}
                         {IS_PLUS && alertEscalationEnable && (
                           <>
                             <Button

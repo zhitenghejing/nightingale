@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { createContext, useContext, useEffect, useMemo, useState, useRef, useCallback } from 'react';
 import { Alert, Button, Card, Col, Form, Input, message, Row, Select, Space } from 'antd';
 import { Sparkles, ChevronsUpDown, ChevronsDownUp, PanelRight } from 'lucide-react';
@@ -72,6 +73,7 @@ function AdvancedSettingsSection(props: {
 }
 
 export default function FormNG(props: IProps) {
+  const can = useCanOperate();
   const { type, initialValues, editable = true } = props;
   const history = useHistory();
   const location = useLocation();
@@ -614,7 +616,7 @@ export default function FormNG(props: IProps) {
                       >
                         {t('common:btn.save')}
                       </Button>
-                      <TestFireModal bgid={initialValues?.group_id || Number(bgid)} buttonDisabled={editable === false} />
+                      {can('/alert-rules/test') && <TestFireModal bgid={initialValues?.group_id || Number(bgid)} buttonDisabled={editable === false} />}
                       <Link to={{ pathname: '/alert-rules', search: `?page=${getPageFromSearch(location.search)}` }}>
                         <Button>{t('common:btn.cancel')}</Button>
                       </Link>

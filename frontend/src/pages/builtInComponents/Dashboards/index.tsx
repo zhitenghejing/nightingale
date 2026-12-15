@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useRef, useContext } from 'react';
 import _ from 'lodash';
 import { Link } from 'react-router-dom';
@@ -30,6 +31,7 @@ interface Props {
 }
 
 export default function index(props: Props) {
+  const can = useCanOperate();
   const { component_id, componentIdent, onPackStepDone } = props;
   const markImported = () => {
     if (!componentIdent) return;
@@ -106,34 +108,38 @@ export default function index(props: Props) {
               {t('common:btn.create')}
             </Button>
           </AuthorizationWrapper>
-          <Button
-            onClick={() => {
-              if (_.isEmpty(selectedRows.current)) {
-                message.warning(t('formModal.no_select.dashboard'));
-                return;
-              }
-              Import({
-                data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
-                busiGroups,
-                onSuccess: markImported,
-              });
-            }}
-          >
-            {t('import_to_buisGroup')}
-          </Button>
-          <Button
-            onClick={() => {
-              if (_.isEmpty(selectedRows.current)) {
-                message.warning(t('formModal.no_select.dashboard'));
-                return;
-              }
-              Export({
-                data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
-              });
-            }}
-          >
-            {t('common:btn.batch_export')}
-          </Button>
+          {can('/dashboards/add') && (
+            <Button
+              onClick={() => {
+                if (_.isEmpty(selectedRows.current)) {
+                  message.warning(t('formModal.no_select.dashboard'));
+                  return;
+                }
+                Import({
+                  data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
+                  busiGroups,
+                  onSuccess: markImported,
+                });
+              }}
+            >
+              {t('import_to_buisGroup')}
+            </Button>
+          )}
+          {can('/components/export') && (
+            <Button
+              onClick={() => {
+                if (_.isEmpty(selectedRows.current)) {
+                  message.warning(t('formModal.no_select.dashboard'));
+                  return;
+                }
+                Export({
+                  data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
+                });
+              }}
+            >
+              {t('common:btn.batch_export')}
+            </Button>
+          )}
         </Space>
       </div>
       <EnhancedTable
@@ -153,6 +159,7 @@ export default function index(props: Props) {
           return {
             inline: [
               {
+                visible: can('/dashboards/add'),
                 key: 'import',
                 icon: 'import',
                 text: t('import_to_buisGroup'),
@@ -165,6 +172,7 @@ export default function index(props: Props) {
                 },
               },
               {
+                visible: can('/components/export'),
                 key: 'export',
                 icon: 'open',
                 text: t('common:btn.export'),

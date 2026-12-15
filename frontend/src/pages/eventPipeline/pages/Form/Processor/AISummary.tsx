@@ -7,6 +7,7 @@ import classnames from 'classnames';
 
 import CodeMirror from '@/components/CodeMirror';
 import Markdown from '@/components/Markdown';
+import { useIsAuthorized } from '@/components/AuthorizationWrapper';
 import { getList as getLLMConfigList } from '@/pages/aiConfig/llmConfigs/services';
 import { LLMConfig } from '@/pages/aiConfig/llmConfigs/types';
 
@@ -24,6 +25,7 @@ export default function AISummary(props: Props) {
   const { name, key, ...resetField } = field;
   const form = Form.useFormInstance();
   const [isAdvancedVisible, setIsAdvancedVisible] = useState(false);
+  const canReadModels = useIsAuthorized(['/ai-config/llm-configs']);
   const [llmConfigs, setLLMConfigs] = useState<LLMConfig[]>([]);
 
   // 复用集中式 LLM 配置：选中一条后，内联的 url/api_key/model_name 不再必填。
@@ -33,15 +35,17 @@ export default function AISummary(props: Props) {
   const useLLMConfig = !!llmConfigId;
 
   useEffect(() => {
+    if (!canReadModels) return;
     getLLMConfigList()
       .then((list) => setLLMConfigs(list))
       .catch(() => setLLMConfigs([]));
-  }, []);
+  }, [canReadModels]);
 
   return (
     <>
       <Form.Item
         {...resetField}
+        hidden={!canReadModels}
         label={t('ai_summary.llm_config')}
         tooltip={{
           title: <Markdown style={{ marginTop: 16, marginRight: 12 }} content={t('ai_summary.llm_config_tip')} inTooltip />,

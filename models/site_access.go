@@ -5,6 +5,10 @@ import (
 	"gorm.io/gorm/schema"
 )
 
+// ManagedOIDCSource is the account source in users.belong. The authoritative
+// binding and the account's kind remain in site_access_user.
+const ManagedOIDCSource = "OIDC"
+
 type SiteAccessPayload string
 
 func (SiteAccessPayload) GormDataType() string { return "text" }
@@ -33,19 +37,37 @@ type SiteAccessUser struct {
 	LocalID   int64  `gorm:"not null;uniqueIndex:idx_site_access_user_local"`
 	GroupID   int64  `gorm:"not null;default:0"`
 	Generated bool   `gorm:"not null;default:false"`
+	LocalWeb  bool   `gorm:"not null;default:false"`
+	// New accounts awaiting an employee login or an engineer Web grant.
+	// Clearing roles on an older account must never reactivate a preset.
+	ChannelOnly bool `gorm:"not null;default:false"`
+	// Only newly created, machine-only engineers can receive a first Web preset.
+	WebPresetPending     bool  `gorm:"not null;default:false"`
+	DefaultTeamID        int64 `gorm:"not null;default:0"`
+	DefaultTeamSuspended bool  `gorm:"not null;default:false"`
 }
 
 func (SiteAccessUser) TableName() string { return "site_access_user" }
 
+func (u SiteAccessUser) IsEngineer() bool {
+	return u.LocalWeb || u.GroupID > 0
+}
+
 type SiteAccessAudit struct {
-	ID        int64  `gorm:"primaryKey"`
-	PersonID  string `gorm:"size:64;not null"`
-	SiteID    string `gorm:"size:64;not null"`
-	TargetID  int64  `gorm:"not null"`
-	RequestID string `gorm:"size:96;not null"`
-	Before    string `gorm:"size:64;not null"`
-	After     string `gorm:"size:64;not null"`
-	CreatedAt int64  `gorm:"not null"`
+	ID           int64  `gorm:"primaryKey"`
+	PersonID     string `gorm:"size:64;not null"`
+	SiteID       string `gorm:"size:64;not null"`
+	TargetID     int64  `gorm:"not null"`
+	RequestID    string `gorm:"size:96;not null"`
+	Before       string `gorm:"size:64;not null"`
+	After        string `gorm:"size:64;not null"`
+	CreatedAt    int64  `gorm:"not null"`
+	LocalUserID  int64  `gorm:"not null;default:0"`
+	GrantID      string `gorm:"size:64;not null;default:''"`
+	GrantVersion uint64 `gorm:"not null;default:0"`
+	Operation    string `gorm:"size:191;not null;default:''"`
+	Method       string `gorm:"size:8;not null;default:''"`
+	Resource     string `gorm:"size:255;not null;default:''"`
 }
 
 func (SiteAccessAudit) TableName() string { return "site_access_audit" }

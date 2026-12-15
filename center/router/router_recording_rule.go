@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ccfos/nightingale/v6/models"
+	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/strx"
 
@@ -23,7 +24,13 @@ func (rt *Router) recordingRuleGets(c *gin.Context) {
 
 func (rt *Router) recordingRuleGetsByGids(c *gin.Context) {
 	gids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "gids", ""), ",")
-	if len(gids) > 0 {
+	if managedWeb(c) {
+		gids = rt.managedWebGroups(c, "/recording-rules", gids)
+		if len(gids) == 0 {
+			ginx.NewRender(c).Data([]int{}, nil)
+			return
+		}
+	} else if len(gids) > 0 {
 		for _, gid := range gids {
 			rt.bgroCheck(c, gid)
 		}
@@ -64,6 +71,9 @@ func (rt *Router) recordingRuleGet(c *gin.Context) {
 		return
 	}
 
+	if managedWeb(c) {
+		rt.bgroCheck(c, ar.GroupId)
+	}
 	ginx.NewRender(c).Data(ar, err)
 }
 
@@ -124,7 +134,7 @@ func (rt *Router) recordingRulePutByFE(c *gin.Context) {
 	}
 
 	rt.bgrwCheck(c, ar.GroupId)
-	rt.bgroCheck(c, f.GroupId)
+	rt.bgrwCheck(c, f.GroupId)
 
 	if err := RuleChangeHook(c, &f); err != nil {
 		ginx.Bomb(http.StatusForbidden, "%s", err.Error())
@@ -139,9 +149,9 @@ func (rt *Router) recordingRuleDel(c *gin.Context) {
 	var f idsForm
 	ginx.BindJSON(c, &f)
 	f.Verify()
-
-	ginx.NewRender(c).Message(models.RecordingRuleDels(rt.Ctx, f.Ids, ginx.UrlParamInt64(c, "id")))
-
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.RecordingRule{}, f.Ids, func(ctx *nctx.Context) error {
+		return models.RecordingRuleDels(ctx, f.Ids, ginx.UrlParamInt64(c, "id"))
+	}))
 }
 
 type recordRuleFieldForm struct {
@@ -152,6 +162,7 @@ type recordRuleFieldForm struct {
 func (rt *Router) recordingRulePutFields(c *gin.Context) {
 	var f recordRuleFieldForm
 	ginx.BindJSON(c, &f)
+	checkManagedFields(c, f.Fields, "disabled", "note", "prom_eval_interval", "cron_pattern", "datasource_ids", "datasource_queries", "cluster")
 
 	if len(f.Fields) == 0 {
 		ginx.Bomb(http.StatusBadRequest, "fields empty")
@@ -182,16 +193,18 @@ func (rt *Router) recordingRulePutFields(c *gin.Context) {
 		f.Fields["datasource_ids"] = string(bytes)
 	}
 
-	for i := 0; i < len(f.Ids); i++ {
-		ar, err := models.RecordingRuleGetById(rt.Ctx, f.Ids[i])
-		ginx.Dangerous(err)
+	ginx.NewRender(c).Message(rt.mutateGroupRows(c, &models.RecordingRule{}, f.Ids, func(ctx *nctx.Context) error {
+		for i := 0; i < len(f.Ids); i++ {
+			ar, err := models.RecordingRuleGetById(ctx, f.Ids[i])
+			ginx.Dangerous(err)
 
-		if ar == nil {
-			continue
+			if ar == nil {
+				continue
+			}
+
+			ginx.Dangerous(ar.UpdateFieldsMap(ctx, f.Fields))
 		}
 
-		ginx.Dangerous(ar.UpdateFieldsMap(rt.Ctx, f.Fields))
-	}
-
-	ginx.NewRender(c).Message(nil)
+		return nil
+	}))
 }

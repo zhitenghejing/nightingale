@@ -14,8 +14,9 @@ import { errorText } from '@/pages/collection/errors';
 
 export default function CatalogBrowser({ components, onOpen, reload }: { components: Component[]; onOpen: (component: Component) => void; reload: () => void }) {
   const commonState = useContext(CommonStateContext);
-  const { profile } = commonState;
-  const canEdit = !!profile.admin;
+  const { profile, perms } = commonState;
+  const canEdit = !!profile?.admin || !!perms?.includes('/components/put');
+  const canDelete = !!profile?.admin || !!perms?.includes('/components/del');
   const [creating, setCreating] = useState(false);
   const [createForm] = Form.useForm();
   const [catalog, setCatalog] = useState<Catalog>();
@@ -79,7 +80,7 @@ export default function CatalogBrowser({ components, onOpen, reload }: { compone
   return (
     <div className='builtin-catalog'>
       <aside className='builtin-catalog-tree'>
-        <CatalogCategoryMenu catalog={catalog} selected={category} onSelect={setCategory} onChanged={changed} canEdit={canEdit} canDelete={canEdit} />
+        <CatalogCategoryMenu catalog={catalog} selected={category} onSelect={setCategory} onChanged={changed} canEdit={canEdit} canDelete={canDelete} />
       </aside>
       <main className='builtin-catalog-content'>
         <div className='builtin-catalog-breadcrumb'>

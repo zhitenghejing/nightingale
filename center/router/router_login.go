@@ -20,7 +20,6 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/ldapx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/oauth2x"
-	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/ccfos/nightingale/v6/pkg/secu"
 
 	"github.com/dgrijalva/jwt-go"
@@ -143,7 +142,7 @@ func (rt *Router) logoutPost(c *gin.Context) {
 	rt.deleteIdToken(c.Request.Context(), user.Id)
 
 	switch user.Belong {
-	case "oidc":
+	case "oidc", models.ManagedOIDCSource:
 		if oidc := rt.Sso.CurrentOIDC(); oidc != nil {
 			logoutAddr = oidc.GetSsoLogoutAddr(idToken)
 		}
@@ -294,7 +293,7 @@ func (rt *Router) loginRedirect(c *gin.Context) {
 		}
 	}
 
-	if oidc := rt.Sso.CurrentOIDC(); oidc == nil || !oidc.Enable {
+	if !rt.browserOIDCEnabled() {
 		ginx.NewRender(c).Data("", nil)
 		return
 	}
@@ -354,6 +353,10 @@ type CallbackOutput struct {
 }
 
 func (rt *Router) loginCallback(c *gin.Context) {
+	if !rt.browserOIDCEnabled() {
+		ginx.NewRender(c).Data(CallbackOutput{}, errors.New("OIDC login unavailable"))
+		return
+	}
 	rctx := c.Request.Context()
 	code := ginx.QueryStr(c, "code", "")
 	state := ginx.QueryStr(c, "state", "")
@@ -392,7 +395,7 @@ func (rt *Router) loginCallback(c *gin.Context) {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site identity service unavailable"))
 			return
 		}
-		user, sessionVersion, err = access.LocalEmployee(rctx, ret.Issuer, ret.Subject)
+		user, sessionVersion, err = access.LoginEmployee(rctx, ret.Issuer, ret.Subject, ret.Username)
 		if err != nil {
 			ginx.NewRender(c).Data(CallbackOutput{}, errors.New("site access not approved"))
 			return
@@ -847,8 +850,8 @@ type SsoConfigOutput struct {
 
 func (rt *Router) ssoConfigNameGet(c *gin.Context) {
 	var oidcDisplayName, casDisplayName, oauthDisplayName, dingTalkDisplayName, feiShuDisplayName string
-	if oidc := rt.Sso.CurrentOIDC(); oidc != nil {
-		oidcDisplayName = oidc.GetDisplayName()
+	if rt.browserOIDCEnabled() {
+		oidcDisplayName = rt.Sso.CurrentOIDC().GetDisplayName()
 	}
 
 	if rt.Sso.CAS != nil {
@@ -978,11 +981,7 @@ func (rt *Router) ssoConfigUpdate(c *gin.Context) {
 		ginx.Dangerous(err)
 		rt.Sso.LDAP.Reload(config)
 	case "OIDC":
-		var config oidcx.Config
-		err := toml.Unmarshal([]byte(f.Content), &config)
-		ginx.Dangerous(err)
-		err = rt.Sso.SetOIDC(config)
-		ginx.Dangerous(err)
+		ginx.Dangerous(rt.Sso.ReloadOIDC(f.Content))
 	case "CAS":
 		var config cas.Config
 		err := toml.Unmarshal([]byte(f.Content), &config)

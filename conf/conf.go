@@ -68,13 +68,18 @@ func InitCenterConfig(configDir, cryptoKey string) (*ConfigType, error) {
 
 func initConfig(configDir, cryptoKey string, isCenter bool) (*ConfigType, error) {
 	var config = new(ConfigType)
-	// Load deployment overrides after the default so an explicit false still wins.
-	config.Center.Collection.Enable = isCenter
+	// Apply defaults before decoding so an explicit false survives an upgrade.
+	if isCenter {
+		config.Center.SiteAccess.Enable = true
+		config.Center.SiteAccess.LANBrandedLogin = true
+		// Center resolves legacy collection defaults after loading the migration state.
+		config.Center.Collection.Enable = true
+	}
 
 	if err := cfg.LoadConfigByDir(configDir, config); err != nil {
 		return nil, fmt.Errorf("failed to load configs of directory: %s error: %s", configDir, err)
 	}
-	if isCenter && config.Center.Collection.Enable && config.Center.Collection.KeyFile == "" {
+	if isCenter && config.Center.Collection.KeyFile == "" {
 		config.Center.Collection.KeyFile = filepath.Join(configDir, "secrets", "collection-keys.json")
 	}
 

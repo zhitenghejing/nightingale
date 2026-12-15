@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/common/model"
 	"github.com/toolkits/pkg/logger"
+	"gorm.io/gorm"
 )
 
 type TargetQuery struct {
@@ -28,13 +29,35 @@ type TargetQuery struct {
 	Limit   int                `json:"limit"`
 }
 
+// Keep selector and tag helpers inside the same scope as the device
+// list. Service-authenticated callers have no UI principal.
+func (rt *Router) scopedTargetQuery(c *gin.Context, query *gorm.DB) *gorm.DB {
+	me, ok := collectionUIUser(c)
+	if !ok || me.IsAdmin() {
+		return query
+	}
+	var groups []int64
+	if managedWeb(c) {
+		groups = rt.managedWebGroups(c, "/targets", nil)
+	} else {
+		var err error
+		groups, err = models.MyBusiGroupIds(rt.Ctx, me.Id)
+		ginx.Dangerous(err)
+	}
+	if len(groups) == 0 {
+		return query.Where("1=0")
+	}
+	ids := models.DB(rt.Ctx).Model(&models.TargetBusiGroup{}).Select("target_ident").Where("group_id IN ?", groups)
+	return query.Where("target.ident IN (?)", ids)
+}
+
 func (rt *Router) targetGetsByHostFilter(c *gin.Context) {
 	var f TargetQuery
 	ginx.BindJSON(c, &f)
 
 	query := models.GetHostsQuery(f.Filters)
 
-	base := rt.collectionTargetFilter(c)(models.TargetFilterQueryBuild(rt.Ctx, query, 0, 0))
+	base := rt.scopedTargetQuery(c, rt.collectionTargetFilter(c)(models.TargetFilterQueryBuild(rt.Ctx, query, 0, 0)))
 	var total int64
 	ginx.Dangerous(base.Count(&total).Error)
 	var hosts []*models.Target
@@ -248,6 +271,14 @@ func (rt *Router) downtimeFilter(downtime int64) (option models.BuildTargetWhere
 
 func (rt *Router) targetExtendInfoByIdent(c *gin.Context) {
 	ident := ginx.QueryStr(c, "ident", "")
+	if me, ok := collectionUIUser(c); ok && !me.IsAdmin() {
+		q := rt.scopedTargetQuery(c, rt.collectionTargetFilter(c)(models.DB(rt.Ctx).Model(&models.Target{})))
+		var count int64
+		ginx.Dangerous(q.Where("target.ident = ?", ident).Count(&count).Error)
+		if count == 0 {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+	}
 	key := models.WrapExtendIdent(ident)
 	vals := storage.MGet(context.Background(), rt.Redis, []string{key})
 	if len(vals) > 0 {
@@ -276,7 +307,8 @@ func (rt *Router) targetGetTags(c *gin.Context) {
 	idents := ginx.QueryStr(c, "idents", "")
 	idents = strings.ReplaceAll(idents, ",", " ")
 	ignoreHostTag := ginx.QueryBool(c, "ignore_host_tag", false)
-	lst, err := models.TargetGetTags(rt.Ctx, strings.Fields(idents), ignoreHostTag, "")
+	q := rt.scopedTargetQuery(c, rt.collectionTargetFilter(c)(models.DB(rt.Ctx).Model(&models.Target{})))
+	lst, err := models.TargetGetTagsForQuery(q, strings.Fields(idents), ignoreHostTag, "")
 	ginx.NewRender(c).Data(lst, err)
 }
 
@@ -565,6 +597,7 @@ func (rt *Router) targetBindBgids(c *gin.Context) {
 		groupIds = append(groupIds, f.Bgids...)
 
 		for _, bgid := range groupIds {
+			checkManagedWebWriteGroup(c, bgid)
 			bg := BusiGroup(rt.Ctx, bgid)
 			can, err := user.CanDoBusiGroup(rt.Ctx, bg, "rw")
 			ginx.Dangerous(err)

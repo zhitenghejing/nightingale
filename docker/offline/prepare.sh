@@ -22,6 +22,7 @@ ENV
 secret 12 >"$data/initial-root"
 echo >>"$data/initial-root"
 sed -e 's/^IP = ""/IP = "127.0.0.1"/;/^\[Ibex\]/,/^\[Center.Collection\]/s/^Enable = true/Enable = false/' \
+ -e '/^\[Center.Collection\]/,/^\[/s|^KeyFile = .*|KeyFile = "data/collection-keys.json"|' \
  -e 's/^PProf = true/PProf = false/' \
  -e 's/^# \[HTTP.APIForAgent.BasicAuth\]/[HTTP.APIForAgent.BasicAuth]/' \
  -e "s/^# user001 = .*/collector = \"$agent\"/" -e '/^user001 = /d' \

@@ -33,6 +33,9 @@ func TestTopologyRoutesProtectAllFileVersions(t *testing.T) {
 	v, err := rt.Topology.AddVersion(ctx, 0, 0, "root", topology.Metadata{Title: "Network", Category: "network"}, topology.Upload{Name: "网络图.png", Body: bytes.NewReader(data.Bytes())}, nil)
 	require.NoError(t, err)
 	url := fmt.Sprintf("/api/n9e/topology/%d/versions/%d", v.DiagramID, v.ID)
+	require.Equal(t, http.StatusForbidden, archiveRequest(r, "GET", url+"/original", nil, reader.Username).Code)
+	require.Equal(t, http.StatusOK, archiveRequest(r, "GET", url+"/preview", nil, reader.Username).Code)
+	require.NoError(t, db.Create(&models.RoleOperation{RoleName: "Guest", Operation: "/targets/topology/download"}).Error)
 	for _, kind := range []string{"/original", "/preview"} {
 		w := archiveRequest(r, "GET", url+kind, nil, "")
 		require.Equal(t, http.StatusUnauthorized, w.Code)

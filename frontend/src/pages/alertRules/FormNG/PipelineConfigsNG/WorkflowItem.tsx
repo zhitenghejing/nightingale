@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Space, Spin, Switch, Dropdown, Menu, Button, Form, Row, Col, Tag, Tooltip, Modal, Input, Popover, message, Alert } from 'antd';
 import { PlusOutlined, DeleteOutlined, QuestionCircleOutlined } from '@ant-design/icons';
@@ -46,6 +47,7 @@ export interface WorkflowItemRef {
 }
 
 const WorkflowItem = React.forwardRef<WorkflowItemRef, Props>((props, ref) => {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
   const { field, namePath = [], prefixNamePath = [], workflowId, workflowEnabled, isMultiWorkflow, collapsed = false, remove } = props;
   const { workflows: workflowList, workflowMap, workflowItemsLoading, workflowsLoading, permissions, refreshWorkflows } = useFormNGData();
@@ -302,13 +304,15 @@ const WorkflowItem = React.forwardRef<WorkflowItemRef, Props>((props, ref) => {
                 </Tooltip>
               </Col>
               <Col flex='none'>
-                <TestModal
-                  disabled={!canSaveWorkflow}
-                  type='pipeline'
-                  config={{
-                    processors,
-                  }}
-                />
+                {can('/event-pipelines/execute') && (
+                  <TestModal
+                    disabled={!canSaveWorkflow}
+                    type='pipeline'
+                    config={{
+                      processors,
+                    }}
+                  />
+                )}
               </Col>
               <Col flex='auto'>
                 <Button

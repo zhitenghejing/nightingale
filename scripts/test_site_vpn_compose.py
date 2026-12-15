@@ -5,9 +5,30 @@ from pathlib import Path
 import shutil
 import subprocess
 import unittest
+import tempfile
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class OfflineConfigurationTests(unittest.TestCase):
+    def test_fresh_config_uses_automatic_site_and_persistent_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            shutil.copy(ROOT / "docker/offline/prepare.sh", bundle)
+            shutil.copy(ROOT / "etc/config.toml", bundle / "config.template")
+            shutil.copy(ROOT / "docker/compose-postgres/categraf/conf/config.toml", bundle / "collector.template")
+            (bundle / "VERSION").write_text("testonly")
+            data = bundle / "data"
+            subprocess.run(["bash", "prepare.sh", str(data)], cwd=bundle, check=True)
+            center = tomllib.loads((data / "config/config.toml").read_text())["Center"]
+            self.assertTrue(center["SiteAccess"]["Enable"])
+            self.assertFalse(center["SiteAccess"].get("SiteID"))
+            self.assertFalse(center["SiteAccess"]["AllowStandaloneOIDC"])
+            self.assertTrue(center["Collection"]["Enable"])
+            self.assertFalse(center["Collection"]["ProviderEnable"])
+            self.assertEqual(center["Collection"]["KeyFile"], "data/collection-keys.json")
 
 
 @unittest.skipUnless(shutil.which("docker"), "requires Docker Compose")

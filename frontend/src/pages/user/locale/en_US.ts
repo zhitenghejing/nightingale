@@ -1,6 +1,10 @@
 const en_US = {
   delete_confirm: 'Are you sure you want to delete?',
   user: {
+    person_type: 'Person type',
+    engineer: 'ZT engineer',
+    employee: 'Employee',
+    local_admin: 'Local administrator',
     title: 'User management',
     search_placeholder: 'Username, email or phone number',
     create: 'Create user',

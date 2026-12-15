@@ -50,6 +50,11 @@ export const defaultColumnsConfigs = [
     visible: true,
   },
   {
+    name: 'person_type',
+    i18nKey: 'user.person_type',
+    visible: true,
+  },
+  {
     name: 'busi_groups',
     i18nKey: 'user.busi_groups',
     visible: true,

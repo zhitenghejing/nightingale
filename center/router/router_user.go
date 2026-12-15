@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/ccfos/nightingale/v6/models"
@@ -44,6 +45,85 @@ func (rt *Router) userFindAll(c *gin.Context) {
 	ginx.NewRender(c).Data(list, err)
 }
 
+// Personnel classification is independent of roles, login name and OIDC
+// provider. Explicit links to older local accounts are classified as well.
+func (rt *Router) fillPersonTypes(users []models.User) error {
+	if len(users) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(users))
+	for i := range users {
+		ids = append(ids, users[i].Id)
+	}
+	var links []models.SiteAccessUser
+	if err := rt.Ctx.DB.Select("local_id", "local_web", "group_id").Where("local_id IN ?", ids).Find(&links).Error; err != nil {
+		return err
+	}
+	byID := make(map[int64]string, len(links))
+	for _, link := range links {
+		if link.IsEngineer() {
+			byID[link.LocalID] = "engineer"
+		} else {
+			byID[link.LocalID] = "employee"
+		}
+	}
+	for i := range users {
+		user := &users[i]
+		user.PersonType = byID[user.Id]
+		if user.PersonType == "" && user.Admin && user.Belong == "" {
+			user.PersonType = "local_admin"
+		}
+	}
+	return nil
+}
+
+func (rt *Router) managedAccount(id int64) bool {
+	var count int64
+	ginx.Dangerous(rt.Ctx.DB.Model(&models.SiteAccessUser{}).Where("local_id = ?", id).Count(&count).Error)
+	return count > 0
+}
+
+func (rt *Router) validateRoleAssignment(c *gin.Context, target *models.User, roles []string) {
+	for _, role := range roles {
+		if role == "" || len(strings.Fields(role)) != 1 || strings.TrimSpace(role) != role {
+			ginx.Bomb(http.StatusBadRequest, "invalid role name")
+		}
+	}
+	if len(roles) > 0 {
+		found, err := models.RoleGets(rt.Ctx, "name IN ?", roles)
+		ginx.Dangerous(err)
+		valid := map[string]bool{}
+		for _, role := range found {
+			valid[role.Name] = true
+		}
+		for _, name := range roles {
+			if !valid[name] {
+				ginx.Bomb(http.StatusBadRequest, "unknown or duplicate role")
+			}
+			delete(valid, name)
+		}
+	}
+	isAdmin := slices.Contains(roles, models.AdminRole)
+	if operator, ok := c.Get("user"); ok && !operator.(*models.User).IsAdmin() && (isAdmin || (target != nil && target.IsAdmin())) {
+		ginx.Bomb(http.StatusForbidden, "only administrators can manage administrators")
+	}
+	if target == nil {
+		return
+	}
+	if target.Username == "root" && !isAdmin {
+		ginx.Bomb(http.StatusForbidden, "root must remain an administrator")
+	}
+	if isAdmin || len(roles) == 0 {
+		managed := rt.managedAccount(target.Id)
+		if isAdmin && managed {
+			ginx.Bomb(http.StatusForbidden, "managed accounts cannot be administrators")
+		}
+		if len(roles) == 0 && (!managed || roles == nil) {
+			ginx.Bomb(http.StatusBadRequest, "roles empty")
+		}
+	}
+}
+
 func (rt *Router) userGets(c *gin.Context) {
 	stime, etime := getTimeRange(c)
 	limit := ginx.QueryInt(c, "limit", 20)
@@ -79,6 +159,7 @@ func (rt *Router) userGets(c *gin.Context) {
 
 	list, err := models.UserGets(rt.Ctx, query, limit, ginx.Offset(c, limit), stime, etime, order, desc, usernames, phones, emails, disabled)
 	ginx.Dangerous(err)
+	ginx.Dangerous(rt.fillPersonTypes(list))
 
 	user := c.MustGet("user").(*models.User)
 
@@ -122,6 +203,7 @@ func (rt *Router) userAddPost(c *gin.Context) {
 		ginx.Bomb(http.StatusBadRequest, "roles empty")
 	}
 
+	rt.validateRoleAssignment(c, nil, f.Roles)
 	username := Username(c)
 
 	u := models.User{
@@ -142,8 +224,9 @@ func (rt *Router) userAddPost(c *gin.Context) {
 }
 
 func (rt *Router) userProfileGet(c *gin.Context) {
-	user := User(rt.Ctx, ginx.UrlParamInt64(c, "id"))
-	ginx.NewRender(c).Data(user, nil)
+	users := []models.User{*User(rt.Ctx, ginx.UrlParamInt64(c, "id"))}
+	ginx.Dangerous(rt.fillPersonTypes(users))
+	ginx.NewRender(c).Data(users[0], nil)
 }
 
 type userProfileForm struct {
@@ -166,6 +249,7 @@ func (rt *Router) userProfilePutByService(c *gin.Context) {
 	ginx.Dangerous(err)
 
 	target := User(rt.Ctx, ginx.UrlParamInt64(c, "id"))
+	rt.validateRoleAssignment(c, target, f.RolesLst)
 	target.Nickname = f.Nickname
 	target.Password = password
 	target.Phone = f.Phone
@@ -182,11 +266,8 @@ func (rt *Router) userProfilePut(c *gin.Context) {
 	var f userProfileForm
 	ginx.BindJSON(c, &f)
 
-	if len(f.Roles) == 0 {
-		ginx.Bomb(http.StatusBadRequest, "roles empty")
-	}
-
 	target := User(rt.Ctx, ginx.UrlParamInt64(c, "id"))
+	rt.validateRoleAssignment(c, target, f.Roles)
 	oldInfo := models.User{
 		Username: target.Username,
 		Phone:    target.Phone,
@@ -215,6 +296,9 @@ func (rt *Router) userPasswordPut(c *gin.Context) {
 	ginx.BindJSON(c, &f)
 
 	target := User(rt.Ctx, ginx.UrlParamInt64(c, "id"))
+	if rt.managedAccount(target.Id) || (target.IsAdmin() && !c.MustGet("user").(*models.User).IsAdmin()) {
+		ginx.Bomb(http.StatusForbidden, "cannot change password for this account")
+	}
 
 	authPassWord := f.Password
 	if rt.HTTP.RSA.OpenRSA {
@@ -280,6 +364,10 @@ func (rt *Router) userDel(c *gin.Context) {
 	if target == nil {
 		ginx.NewRender(c).Message(nil)
 		return
+	}
+
+	if target.Username == "root" || rt.managedAccount(target.Id) || (target.IsAdmin() && !c.MustGet("user").(*models.User).IsAdmin()) {
+		ginx.Bomb(http.StatusForbidden, "cannot delete this account")
 	}
 
 	// 「不能删掉最后一个可用管理员」在 Del 的事务里判：它和禁用账号共用同一把锁，

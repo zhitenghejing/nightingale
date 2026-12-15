@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useRequest } from 'ahooks';
 import { Space, Spin, Switch, Dropdown, Menu, Button, Form, Row, Col, Tag, Tooltip, Modal, Input, Popover, message, Alert } from 'antd';
@@ -48,6 +49,7 @@ export interface WorkflowItemRef {
 }
 
 const WorkflowItem = React.forwardRef<WorkflowItemRef, Props>((props, ref) => {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
   const { field, namePath = [], prefixNamePath = [], workflowId, workflowEnabled, isMultiWorkflow, collapsed = false, remove } = props;
   const [saveModalVisible, setSaveModalVisible] = useState(false);
@@ -309,13 +311,15 @@ const WorkflowItem = React.forwardRef<WorkflowItemRef, Props>((props, ref) => {
                 </Tooltip>
               </Col>
               <Col flex='none'>
-                <TestModal
-                  disabled={!canSaveWorkflow}
-                  type='pipeline'
-                  config={{
-                    processors,
-                  }}
-                />
+                {can('/event-pipelines/execute') && (
+                  <TestModal
+                    disabled={!canSaveWorkflow}
+                    type='pipeline'
+                    config={{
+                      processors,
+                    }}
+                  />
+                )}
               </Col>
               <Col flex='auto'>
                 <Button className='w-full' type='dashed' onClick={() => add(DEFAULT_VALUES.processors[0])} icon={<PlusOutlined />}>

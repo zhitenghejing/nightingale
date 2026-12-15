@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState, useMemo, useContext } from 'react';
 import { Button, Modal, message, Dropdown, Switch, Select, Space } from 'antd';
 import { useHistory, useLocation } from 'react-router-dom';
@@ -46,6 +47,7 @@ const exportIgnoreAttrsObj = {
 };
 
 const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
+  const can = useCanOperate();
   const [severity] = useState<number>();
   const { t } = useTranslation('recordingRules');
   const history = useHistory();
@@ -171,14 +173,18 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
         const groupName = !(businessGroup.isLeaf && gids !== '-2') ? _.find(busiGroups, { id: record.group_id })?.name : undefined;
         return (
           <div className='flex flex-col gap-0.5'>
-            <div
-              className='table-active-text'
-              onClick={() => {
-                handleClickEdit(record.id);
-              }}
-            >
-              {data}
-            </div>
+            {can('/recording-rules/put') ? (
+              <div
+                className='table-active-text'
+                onClick={() => {
+                  handleClickEdit(record.id);
+                }}
+              >
+                {data}
+              </div>
+            ) : (
+              data
+            )}
             {groupName && <span className='text-soft text-xs'>{groupName}</span>}
           </div>
         );
@@ -203,6 +209,7 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
 
       render: (disabled, record) => (
         <Switch
+          disabled={!can('/recording-rules/put')}
           checked={disabled === strategyStatus.Enable}
           size='small'
           onChange={() => {
@@ -237,73 +244,81 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
   const menu = useMemo(() => {
     return (
       <ul className='ant-dropdown-menu'>
-        <li
-          className='ant-dropdown-menu-item'
-          onClick={() => {
-            if (businessGroup.id) {
-              Import({
-                busiId: businessGroup.id,
-                refreshList,
-              });
-            }
-          }}
-        >
-          <span>{t('batch.import.title')}</span>
-        </li>
-        <li
-          className='ant-dropdown-menu-item'
-          onClick={() => {
-            if (selectedRows.length) {
-              const exportData = selectedRows.map((item) => {
-                return { ...item, ...exportIgnoreAttrsObj };
-              });
-              Export({
-                data: JSON.stringify(exportData, null, 2),
-              });
-            } else {
-              message.warning(t('batch.must_select_one'));
-            }
-          }}
-        >
-          <span>{t('batch.export.title')}</span>
-        </li>
-        <li
-          className='ant-dropdown-menu-item'
-          onClick={() => {
-            if (selectRowKeys.length) {
-              confirm({
-                title: t('common:confirm.delete'),
-                onOk: () => {
-                  if (businessGroup.id) {
-                    deleteRecordingRule(selectRowKeys as number[], businessGroup.id).then(() => {
-                      message.success(t('common:success.delete'));
-                      clearSelection();
-                      refreshList();
-                    });
-                  }
-                },
+        {can('/recording-rules/add') && (
+          <li
+            className='ant-dropdown-menu-item'
+            onClick={() => {
+              if (businessGroup.id) {
+                Import({
+                  busiId: businessGroup.id,
+                  refreshList,
+                });
+              }
+            }}
+          >
+            <span>{t('batch.import.title')}</span>
+          </li>
+        )}
+        {can('/recording-rules/export') && (
+          <li
+            className='ant-dropdown-menu-item'
+            onClick={() => {
+              if (selectedRows.length) {
+                const exportData = selectedRows.map((item) => {
+                  return { ...item, ...exportIgnoreAttrsObj };
+                });
+                Export({
+                  data: JSON.stringify(exportData, null, 2),
+                });
+              } else {
+                message.warning(t('batch.must_select_one'));
+              }
+            }}
+          >
+            <span>{t('batch.export.title')}</span>
+          </li>
+        )}
+        {can('/recording-rules/del') && (
+          <li
+            className='ant-dropdown-menu-item'
+            onClick={() => {
+              if (selectRowKeys.length) {
+                confirm({
+                  title: t('common:confirm.delete'),
+                  onOk: () => {
+                    if (businessGroup.id) {
+                      deleteRecordingRule(selectRowKeys as number[], businessGroup.id).then(() => {
+                        message.success(t('common:success.delete'));
+                        clearSelection();
+                        refreshList();
+                      });
+                    }
+                  },
 
-                onCancel() {},
-              });
-            } else {
-              message.warning(t('batch.must_select_one'));
-            }
-          }}
-        >
-          <span>{t('batch.delete')}</span>
-        </li>
-        <li
-          className='ant-dropdown-menu-item'
-          onClick={() => {
-            if (selectRowKeys.length == 0) {
-              message.warning(t('batch.must_select_one'));
-              return;
-            }
-            setisModalVisible(true);
-          }}
-        >
-          <span>{t('batch.update.title')}</span>
-        </li>
+                  onCancel() {},
+                });
+              } else {
+                message.warning(t('batch.must_select_one'));
+              }
+            }}
+          >
+            <span>{t('batch.delete')}</span>
+          </li>
+        )}
+        {can('/recording-rules/put') && (
+          <li
+            className='ant-dropdown-menu-item'
+            onClick={() => {
+              if (selectRowKeys.length == 0) {
+                message.warning(t('batch.must_select_one'));
+                return;
+              }
+              setisModalVisible(true);
+            }}
+          >
+            <span>{t('batch.update.title')}</span>
+          </li>
+        )}
       </ul>
     );
   }, [selectRowKeys, t, businessGroup.id]);
@@ -389,20 +404,24 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
         {businessGroup.isLeaf && gids !== '-2' && (
           <div className='strategy-table-search-right'>
             <Space>
-              <Button type='primary' onClick={goToAddWarningStrategy} className='strategy-table-search-right-create'>
-                {t('common:btn.add')}
-              </Button>
+              {can('/recording-rules/add') && (
+                <Button type='primary' onClick={goToAddWarningStrategy} className='strategy-table-search-right-create'>
+                  {t('common:btn.add')}
+                </Button>
+              )}
               <div className={'table-more-options'}>
-                <Dropdown overlay={menu} trigger={['click']}>
-                  <Button onClick={(e) => e.stopPropagation()}>
-                    {t('common:btn.more')}
-                    <DownOutlined
-                      style={{
-                        marginLeft: 2,
-                      }}
-                    />
-                  </Button>
-                </Dropdown>
+                {(can('/recording-rules/add') || can('/recording-rules/put') || can('/recording-rules/export') || can('/recording-rules/del')) && (
+                  <Dropdown overlay={menu} trigger={['click']}>
+                    <Button onClick={(e) => e.stopPropagation()}>
+                      {t('common:btn.more')}
+                      <DownOutlined
+                        style={{
+                          marginLeft: 2,
+                        }}
+                      />
+                    </Button>
+                  </Dropdown>
+                )}
               </div>
             </Space>
           </div>
@@ -436,6 +455,7 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
         rowActions={(record) => ({
           inline: [
             {
+              visible: can('/recording-rules/add'),
               key: 'clone',
               icon: 'copy',
               text: t('common:btn.clone'),
@@ -444,6 +464,7 @@ const PageTable: React.FC<Props> = ({ gids, groupSwitchCount = 0 }) => {
               },
             },
             {
+              visible: can('/recording-rules/del'),
               key: 'delete',
               icon: 'delete',
               text: t('common:btn.delete'),

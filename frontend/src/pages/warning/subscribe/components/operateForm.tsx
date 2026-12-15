@@ -32,7 +32,7 @@ import SectionCard, { SectionItem } from '@/pages/alertRules/FormNG/components/S
 import RuleDropdownSelect from '@/pages/notificationRules/components/RuleDropdownSelect';
 import { getItems as getNotificationRules, RuleItem as NotificationRuleItem } from '@/pages/notificationRules/services';
 import { PERM as notificationRulesPerm } from '@/pages/notificationRules/constants';
-import { useIsAuthorized } from '@/components/AuthorizationWrapper';
+import { useCanOperate, useIsAuthorized } from '@/components/AuthorizationWrapper';
 import { CommonStateContext } from '@/App';
 import { DatasourceCateSelect } from '@/components/DatasourceSelect';
 import { allCates, getCateDisplayLabel } from '@/components/AdvancedWrap/utils';
@@ -78,6 +78,7 @@ const FIELD_SECTION_MAP: Record<string, string> = {
 };
 
 const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) => {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation('alertSubscribes');
   const [form] = Form.useForm(null as any);
   const history = useHistory();
@@ -731,19 +732,21 @@ const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) =>
                   {t('common:btn.delete')}
                 </Button>
               )}
-              <AlertEventRuleTesterWithButton
-                onClick={() => {
-                  return form.validateFields();
-                }}
-                onTest={(eventID) => {
-                  return form.validateFields().then((values: any) => {
-                    return alertSubscribesTryrun({
-                      event_id: eventID,
-                      config: processFormValues(values, selectedRules),
+              {can('/alert-subscribes/test') && (
+                <AlertEventRuleTesterWithButton
+                  onClick={() => {
+                    return form.validateFields();
+                  }}
+                  onTest={(eventID) => {
+                    return form.validateFields().then((values: any) => {
+                      return alertSubscribesTryrun({
+                        event_id: eventID,
+                        config: processFormValues(values, selectedRules),
+                      });
                     });
-                  });
-                }}
-              />
+                  }}
+                />
+              )}
               <Button onClick={() => window.history.back()}>{t('common:btn.cancel')}</Button>
             </Space>
           </Card>

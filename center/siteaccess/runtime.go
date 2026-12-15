@@ -57,6 +57,11 @@ func (r *Runtime) Current() *Managed {
 	return nil
 }
 
+// Ready requires a recent, acknowledged authorization snapshot.
+func (s *Service) Ready() bool {
+	return time.Since(time.Unix(s.lastSync.Load(), 0)) < staleWindow
+}
+
 func (r *Runtime) State(siteID string) string {
 	if r == nil {
 		return "pending"
@@ -65,7 +70,7 @@ func (r *Runtime) State(siteID string) string {
 		if current.Service.cfg.SiteID != siteID {
 			return "pending"
 		}
-		if time.Since(time.Unix(current.Service.lastSync.Load(), 0)) >= staleWindow {
+		if !current.Service.Ready() {
 			return "sync_failed"
 		}
 		return "ready"

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="{{.Language}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>致慧平台</title>
+  {{range .Preconnect}}<link rel="preconnect" href="{{.}}">
+  {{end}}<link rel="icon" href="/image/brand/mark.svg">
+  <link rel="stylesheet" href="/login-choice.css">
+</head>
+<body>
+<main class="ops-login gva-login">
+  <div class="gva-login-content">
+    <header>
+      <div class="ops-login-brand"><img class="ops-login-mark" src="/image/brand/mark.svg" height="38" alt="">致慧平台</div>
+      <div class="gva-theme-mode-selector" role="group" aria-label="{{.Text "主题色" "Theme"}}" hidden>
+        <button class="gva-theme-mode-item" type="button" value="light" aria-label="{{.Text "浅色" "Light"}}">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <span>{{.Text "浅色" "Light"}}</span>
+        </button>
+        <button class="gva-theme-mode-item" type="button" value="dark" aria-label="{{.Text "深色" "Dark"}}">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M20.98 13A9 9 0 0 1 11 3.02 9 9 0 1 0 20.98 13Z"/></svg>
+          <span>{{.Text "深色" "Dark"}}</span>
+        </button>
+        <button class="gva-theme-mode-item" type="button" value="auto" aria-label="{{.Text "跟随系统" "System"}}">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
+          <span>{{.Text "跟随系统" "System"}}</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="gva-login-form" aria-labelledby="choice-heading">
+      <h1 id="choice-heading">{{if .Expired}}{{.Text "登录链接已失效" "Sign-in link expired"}}{{else}}{{.Text "统一登录暂不可用" "Sign-in unavailable"}}{{end}}</h1>
+      <p class="gva-login-subtitle">
+        {{if .Expired}}{{.Text "此链接已过期或已使用，请重新登录。" "This link expired or was already used. Sign in again."}}
+        {{else}}{{.Text "暂时无法启动统一登录，请稍后重试。" "Unable to start sign-in. Please try again shortly."}}{{end}}
+      </p>
+      <a id="login-destination" class="login-choice-action" href="{{.Destination}}"
+         data-wait="{{.Text "正在连接认证中心…" "Connecting to the sign-in service…"}}"
+         data-retry="{{.Text "重新连接" "Retry connection"}}">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M3 21a9 9 0 0 1 18 0"/></svg>
+        <span aria-live="polite">{{.Text "重试统一登录" "Retry sign-in"}}</span>
+      </a>
+      <a id="local-login" class="login-choice-action" href="{{.LocalLogin}}">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4m-5 5v2"/></svg>
+        <span>{{.Text "本地管理员登录" "Local administrator login"}}</span>
+      </a>
+      <p id="login-status" role="status" data-slow="{{.Text "登录响应较慢，可继续等待或重新连接。" "Sign-in is taking longer than usual. You can wait or retry."}}"></p>
+    </section>
+
+    <nav class="nightingale-services" aria-label="{{.Text "运维系统" "Operations systems"}}">
+      <button class="nightingale-service" type="button" aria-pressed="true" disabled>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+        <span class="nightingale-service-copy"><strong>{{.Text "基础架构运维" "Infrastructure operations"}}</strong><span>{{.Text "当前服务" "Current service"}}</span></span>
+      </button>
+      <button class="nightingale-service" type="button" aria-pressed="false" disabled>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/><path d="M9 2v2m6-2v2M9 20v2m6-2v2M2 9h2m-2 6h2M20 9h2m-2 6h2"/></svg>
+        <span class="nightingale-service-copy"><strong>{{.Text "算力运维" "Compute operations"}}</strong><span>{{.Text "未开通" "Unavailable"}}</span></span>
+      </button>
+      <button class="nightingale-service" type="button" aria-pressed="false" disabled>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/></svg>
+        <span class="nightingale-service-copy"><strong>{{.Text "数据库运维" "Database operations"}}</strong><span>{{.Text "未开通" "Unavailable"}}</span></span>
+      </button>
+      <div class="nightingale-service-notice" role="status" data-hint="{{.Text "未开通该运维服务，请联系致腾客服咨询。" "This service is unavailable. Contact Zhiteng support for details."}}"></div>
+    </nav>
+  </div>
+</main>
+<script nonce="{{.Nonce}}">
+  const root = document.querySelector('.gva-login');
+  const modes = document.querySelector('.gva-theme-mode-selector');
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const storageKey = 'nightingale.login.theme';
+  let mode = 'auto';
+  function loadMode() {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      mode = saved === 'dark' || saved === 'light' ? saved : 'auto';
+    } catch {}
+    renderMode();
+  }
+  function renderMode() {
+    root.dataset.theme = mode === 'auto' ? (system.matches ? 'dark' : 'light') : mode;
+    for (const button of modes.querySelectorAll('button')) button.setAttribute('aria-pressed', String(mode === button.value));
+  }
+  loadMode();
+  modes.hidden = false;
+  system.addEventListener('change', renderMode);
+  modes.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    mode = button.value;
+    renderMode();
+    try { localStorage.setItem(storageKey, mode); } catch {}
+  });
+
+  const notice = document.querySelector('.nightingale-service-notice');
+  for (const button of document.querySelectorAll('.nightingale-service')) {
+    button.disabled = false;
+    button.addEventListener('click', () => {
+      notice.textContent = button.getAttribute('aria-pressed') === 'true' ? '' : notice.dataset.hint;
+    });
+  }
+
+  // Keep both destinations as ordinary links, including when scripts are blocked.
+  const login = document.getElementById('login-destination');
+  const label = login.querySelector('span');
+  const initial = label.textContent;
+  const feedback = document.getElementById('login-status');
+  let timer;
+  function restore(text, message) {
+    clearTimeout(timer);
+    login.removeAttribute('aria-busy');
+    label.textContent = text;
+    feedback.textContent = message;
+  }
+  login.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (login.hasAttribute('aria-busy')) {
+      event.preventDefault();
+      return;
+    }
+    login.setAttribute('aria-busy', 'true');
+    label.textContent = login.dataset.wait;
+    feedback.textContent = '';
+    timer = setTimeout(() => restore(login.dataset.retry, feedback.dataset.slow), 5000);
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      restore(initial, '');
+      loadMode();
+    }
+  });
+</script>
+</body>
+</html>

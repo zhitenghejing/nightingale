@@ -36,7 +36,7 @@ func collectionRouterFixture(t *testing.T) (*gin.Engine, *Router, models.Monitor
 	require.NoError(t, db.Create(&models.Datasource{Id: 1, Name: "fixture", PluginType: "prometheus"}).Error)
 	require.NoError(t, db.Create(&models.UserGroupMember{GroupId: 10, UserId: 2}).Error)
 	require.NoError(t, db.Create(&models.BusiGroupMember{BusiGroupId: 1, UserGroupId: 10, PermFlag: "ro"}).Error)
-	require.NoError(t, db.Create(&models.RoleOperation{RoleName: "CollectionReader", Operation: "/collection/read"}).Error)
+	require.NoError(t, models.RoleOperationBind(nctx.NewContext(context.Background(), db, true), "CollectionReader", []string{"/collection/read", "/targets", "/components"}))
 	store := &collection.Store{DB: db, Keys: &collection.Keyring{Active: "fixture", Keys: map[string]string{"fixture": base64.StdEncoding.EncodeToString(make([]byte, 32))}}, Writers: map[string]bool{"fixture-writer": true}}
 	require.NoError(t, store.Migrate())
 	collector, secret, err := store.CreateCollector(collection.Scope{Admin: true, ActorID: 1}, collection.CollectorInput{Name: "fixture", AgentIdent: "fixture", DatasourceID: 1, GroupIDs: []int64{1}, Networks: []string{"192.0.2.0/24"}, WriterUser: "fixture-writer"})

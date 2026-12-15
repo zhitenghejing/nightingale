@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate, useIsLocalAdmin } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext } from 'react';
 import { Button, Input, Tooltip, message, Modal, Switch, Space, Tag, Select } from 'antd';
 import { ColumnsType } from 'antd/lib/table';
@@ -59,6 +60,8 @@ export const FILTER_SESSION_STORAGE_KEY = 'alert-mutes-filter';
 const DOC_PATH = 'https://flashcat.cloud/docs/content/flashcat-monitor/nightingale-v9/usage/alert-notify/rules/alert-mute/';
 
 const Shield: React.FC = () => {
+  const can = useCanOperate();
+  const isLocalAdmin = useIsLocalAdmin();
   const { t, i18n } = useTranslation('alertMutes');
   const history = useHistory();
   const location = useLocation();
@@ -99,14 +102,18 @@ const Shield: React.FC = () => {
         const groupName = !(businessGroup.isLeaf && gids !== '-2') ? _.find(busiGroups, { id: record.group_id })?.name : undefined;
         return (
           <div className='flex flex-col gap-0.5'>
-            <Link
-              to={{
-                pathname: `/alert-mutes/edit/${record.id}`,
-                search: `?bgid=${record.group_id}&page=${current}`,
-              }}
-            >
-              {data}
-            </Link>
+            {can('/alert-mutes/put') ? (
+              <Link
+                to={{
+                  pathname: `/alert-mutes/edit/${record.id}`,
+                  search: `?bgid=${record.group_id}&page=${current}`,
+                }}
+              >
+                {data}
+              </Link>
+            ) : (
+              data
+            )}
             {groupName && <span className='text-soft text-xs'>{groupName}</span>}
           </div>
         );
@@ -255,6 +262,7 @@ const Shield: React.FC = () => {
       width: 80,
       render: (disabled, record) => (
         <Switch
+          disabled={!can('/alert-mutes/put')}
           checked={disabled === strategyStatus.Enable}
           size='small'
           onChange={() => {
@@ -341,7 +349,7 @@ const Shield: React.FC = () => {
   };
 
   // 只有选中了叶子业务组才能新建屏蔽规则
-  const canAdd = businessGroup.isLeaf && gids !== '-2';
+  const canAdd = can('/alert-mutes/add') && businessGroup.isLeaf && gids !== '-2';
   const openDoc = () => {
     DocumentDrawer({
       language: i18n.language,
@@ -422,13 +430,15 @@ const Shield: React.FC = () => {
                   {t('common:btn.add')}
                 </Button>
               )}
-              <Button
-                onClick={() => {
-                  setDeleteMutesModalVisible(true);
-                }}
-              >
-                {t('delete_mutes.title')}
-              </Button>
+              {isLocalAdmin && (
+                <Button
+                  onClick={() => {
+                    setDeleteMutesModalVisible(true);
+                  }}
+                >
+                  {t('delete_mutes.title')}
+                </Button>
+              )}
             </Space>
           </div>
           <EnhancedTable
@@ -479,6 +489,7 @@ const Shield: React.FC = () => {
             rowActions={(record: shieldItem) => ({
               inline: [
                 {
+                  visible: can('/alert-mutes/add'),
                   key: 'clone',
                   icon: 'copy',
                   text: t('common:btn.clone'),
@@ -490,6 +501,7 @@ const Shield: React.FC = () => {
                   },
                 },
                 {
+                  visible: can('/alert-mutes/del'),
                   key: 'delete',
                   icon: 'delete',
                   text: t('common:btn.delete'),

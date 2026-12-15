@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
@@ -44,6 +45,7 @@ func TestLANTrustDownloadIsBoundToDisplayedCA(t *testing.T) {
 	defer agent.Close()
 	rt := &Router{}
 	rt.Center.SiteVPNSocket = socket
+	rt.Center.SiteAccess.Enable = true
 	engine := gin.New()
 	engine.GET("/ca", rt.siteVPNLANCA)
 	for _, hash := range []string{"", strings.Repeat("b", 64), fingerprint} {
@@ -91,5 +93,34 @@ func TestDisconnectedSiteProtectsMappedIdentitiesAndLocalRecovery(t *testing.T) 
 		if allowed, _ := rt.siteLANAccess(c, 2, managed, 0, true); allowed {
 			t.Fatal("site link leaked an unmanaged session after disconnect")
 		}
+	}
+}
+
+func TestDefaultManagedPolicyUsesPairedRuntime(t *testing.T) {
+	link := &linkedSite{current: &siteaccess.Managed{Service: &siteaccess.Service{}}}
+	rt := &Router{PairedSite: link}
+	rt.Center.SiteAccess.Enable = true
+	state := func() string {
+		return rt.siteVPNRuntimeStatus(sitevpn.Status{Access: &sitevpn.AccessStatus{SiteID: "test", State: "pending"}}).Access.State
+	}
+	if rt.currentSite() != link.current.Service || state() != "ready" || rt.validLANClient(map[string]any{}) {
+		t.Fatal("default managed policy masked automatic site or accepted unbound session")
+	}
+	link.current = nil
+	rec := httptest.NewRecorder()
+	engine := gin.New()
+	engine.GET("/health", rt.siteAccessHealth)
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusServiceUnavailable || rt.browserOIDCEnabled() {
+		t.Fatal("disconnected site reported healthy or allowed login")
+	}
+	rt.Center.SiteAccess.Enable = false
+	if state() != "disabled" {
+		t.Fatal("opt out must be visible")
+	}
+	rt.Center.SiteAccess.Enable = true
+	rt.Center.SiteAccess.SiteID = "manual"
+	if state() != "static" {
+		t.Fatal("failed manual site must not be replaced")
 	}
 }

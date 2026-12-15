@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState, useContext } from 'react';
 import moment from 'moment';
 import _ from 'lodash';
@@ -23,7 +24,7 @@ import PageLayout, { HelpLink } from '@/components/pageLayout';
 import { Button, Input, message, List, Row, Col, Modal, Space, Tag } from 'antd';
 import { EditOutlined, DeleteOutlined, SearchOutlined, UserOutlined, InfoCircleOutlined, PlusSquareOutlined } from '@ant-design/icons';
 import UserInfoModal from './component/createModal';
-import { getTeamInfoList, getTeamInfo, deleteTeam, deleteMember } from '@/services/manage';
+import { getTeamManagementList, getTeamInfo, deleteTeam, deleteMember } from '@/services/manage';
 import { User, Team, UserType, ActionType, TeamInfo } from '@/store/manageInterface';
 import { ColumnsType } from 'antd/lib/table';
 import { useTranslation } from 'react-i18next';
@@ -60,6 +61,7 @@ export function setLocaleExpandedKeys(nodes: string[]) {
 }
 
 const Resource: React.FC = () => {
+  const can = useCanOperate();
   const { siteInfo } = useContext(CommonStateContext);
   const teamDisplayMode = siteInfo?.teamDisplayMode || 'list';
   const pagination = usePagination({ PAGESIZE_KEY: 'userGroups' });
@@ -127,7 +129,7 @@ const Resource: React.FC = () => {
 
   // 获取团队列表
   const getTeamList = (search?: string, isDelete?: boolean) => {
-    getTeamInfoList({ query: search || '' }).then((data) => {
+    getTeamManagementList({ query: search || '' }).then((data) => {
       setTeamList(data.dat || []);
       if ((!teamId || isDelete) && data.dat.length > 0) {
         setTeamId(data.dat[0].id);
@@ -212,17 +214,19 @@ const Resource: React.FC = () => {
           <div className='left-tree-area'>
             <div className='sub-title'>
               {t('team.list')}
-              <Button
-                style={{
-                  height: '30px',
-                }}
-                size='small'
-                type='link'
-                onClick={() => {
-                  handleClick(ActionType.CreateTeam);
-                }}
-                icon={<PlusSquareOutlined />}
-              />
+              {can('/user-groups/add') && (
+                <Button
+                  style={{
+                    height: '30px',
+                  }}
+                  size='small'
+                  type='link'
+                  onClick={() => {
+                    handleClick(ActionType.CreateTeam);
+                  }}
+                  icon={<PlusSquareOutlined />}
+                />
+              )}
             </div>
             <div style={{ display: 'flex', margin: '5px 0px 12px' }}>
               <Input
@@ -289,31 +293,35 @@ const Resource: React.FC = () => {
                   }}
                 >
                   {teamInfo && teamInfo.name}
-                  <EditOutlined
-                    style={{
-                      marginLeft: '8px',
-                      fontSize: '14px',
-                    }}
-                    onClick={() => handleClick(ActionType.EditTeam, teamId)}
-                  ></EditOutlined>
-                  <DeleteOutlined
-                    style={{
-                      marginLeft: '8px',
-                      fontSize: '14px',
-                    }}
-                    onClick={() => {
-                      confirm({
-                        title: t('common:confirm.delete'),
-                        onOk: () => {
-                          deleteTeam(teamId).then((_) => {
-                            message.success(t('common:success.delete'));
-                            handleClose(true);
-                          });
-                        },
-                        onCancel: () => {},
-                      });
-                    }}
-                  />
+                  {can('/user-groups/put') && (
+                    <EditOutlined
+                      style={{
+                        marginLeft: '8px',
+                        fontSize: '14px',
+                      }}
+                      onClick={() => handleClick(ActionType.EditTeam, teamId)}
+                    ></EditOutlined>
+                  )}
+                  {can('/user-groups/del') && (
+                    <DeleteOutlined
+                      style={{
+                        marginLeft: '8px',
+                        fontSize: '14px',
+                      }}
+                      onClick={() => {
+                        confirm({
+                          title: t('common:confirm.delete'),
+                          onOk: () => {
+                            deleteTeam(teamId).then((_) => {
+                              message.success(t('common:success.delete'));
+                              handleClose(true);
+                            });
+                          },
+                          onCancel: () => {},
+                        });
+                      }}
+                    />
+                  )}
                 </Col>
                 <Col
                   style={{
@@ -356,14 +364,16 @@ const Resource: React.FC = () => {
                     onPressEnter={(e) => handleSearch('member', searchMemberValue)}
                   />
                 </Col>
-                <Button
-                  type='primary'
-                  onClick={() => {
-                    handleClick(ActionType.AddUser, teamId);
-                  }}
-                >
-                  {t('team.add_member')}
-                </Button>
+                {can('/user-groups/put') && (
+                  <Button
+                    type='primary'
+                    onClick={() => {
+                      handleClick(ActionType.AddUser, teamId);
+                    }}
+                  >
+                    {t('team.add_member')}
+                  </Button>
+                )}
               </Row>
 
               <EnhancedTable
@@ -378,6 +388,7 @@ const Resource: React.FC = () => {
                 rowActions={(record) => ({
                   inline: [
                     {
+                      visible: can('/user-groups/put'),
                       key: 'delete',
                       icon: 'delete',
                       text: t('common:btn.delete'),
@@ -409,7 +420,7 @@ const Resource: React.FC = () => {
               </p>
               <p>
                 {t('team.empty')}&nbsp;
-                <a onClick={() => handleClick(ActionType.CreateTeam)}>{t('team.create')}</a>
+                {can('/user-groups/add') && <a onClick={() => handleClick(ActionType.CreateTeam)}>{t('team.create')}</a>}
               </p>
             </div>
           )}

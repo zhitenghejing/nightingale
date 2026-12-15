@@ -6,6 +6,7 @@ import { useDebounceFn } from 'ahooks';
 import _ from 'lodash';
 import moment from 'moment';
 
+import { CommonStateContext } from '@/App';
 import { postSourceToken } from '@/services/common';
 import { SIZE } from '@/utils/constant';
 import { copy2ClipBoard } from '@/utils';
@@ -24,7 +25,10 @@ const expireUnitOptions = [
 export default function SharingLinkModal(props: Props) {
   const { t } = useTranslation('AlertCurEvents');
   const { eventId, visible, onClose } = props;
-  const [allowAnonymous, setAllowAnonymous] = useState<boolean>(false);
+  const { profile, perms } = React.useContext(CommonStateContext);
+  const canIssue = !profile?.managed_site && (profile?.admin || (perms?.includes('/alert-his-events') && perms?.includes('/alert-his-events/export')));
+  const [requested, setAllowAnonymous] = useState<boolean>(false);
+  const allowAnonymous = canIssue && requested;
   const [expireValue, setExpireValue] = useState<number>(7);
   const [expireUnit, setExpireUnit] = useState<string>('day'); // day, hour
   const [token, setToken] = useState<string>();
@@ -54,15 +58,17 @@ export default function SharingLinkModal(props: Props) {
   return (
     <Modal title={t('sharing_link.title')} visible={visible} footer={null} width={800} onCancel={onClose}>
       <div className='mb-2'>
-        <Checkbox
-          style={{ height: 32, lineHeight: '32px' }}
-          value={allowAnonymous}
-          onChange={(e) => {
-            setAllowAnonymous(e.target.checked);
-          }}
-        >
-          {t('sharing_link.allow_anonymous')}
-        </Checkbox>
+        {canIssue && (
+          <Checkbox
+            style={{ height: 32, lineHeight: '32px' }}
+            checked={allowAnonymous}
+            onChange={(e) => {
+              setAllowAnonymous(e.target.checked);
+            }}
+          >
+            {t('sharing_link.allow_anonymous')}
+          </Checkbox>
+        )}
         {allowAnonymous && (
           <Space>
             <span>,</span>

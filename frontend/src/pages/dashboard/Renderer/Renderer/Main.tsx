@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useRef } from 'react';
 import _ from 'lodash';
 import classNames from 'classnames';
@@ -111,6 +112,7 @@ function index(
     dataRevision: revision,
     onOverridesChange,
   };
+  const can = useCanOperate();
   const menuItems: MenuProps['items'] = [
     {
       key: 'review_btn',
@@ -181,20 +183,24 @@ function index(
           },
         ]
       : []),
-    {
-      key: 'share_btn',
-      label: (
-        <Space>
-          <ShareAltOutlined />
-          {t('share_btn')}
-        </Space>
-      ),
-      onClick: () => {
-        setVisible(false);
-        onShareClick?.();
-      },
-    },
-    ...(values.type === 'table'
+    ...(can('/dashboards/share')
+      ? [
+          {
+            key: 'share_btn',
+            label: (
+              <Space>
+                <ShareAltOutlined />
+                {t('share_btn')}
+              </Space>
+            ),
+            onClick: () => {
+              setVisible(false);
+              onShareClick?.();
+            },
+          },
+        ]
+      : []),
+    ...(can('/dashboards/export') && values.type === 'table'
       ? [
           {
             key: 'export_btn',
@@ -211,7 +217,7 @@ function index(
           },
         ]
       : []),
-    ...(values.type === 'tableNG'
+    ...(can('/dashboards/export') && values.type === 'tableNG'
       ? [
           {
             key: 'export_btn',

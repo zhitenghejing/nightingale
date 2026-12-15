@@ -1,6 +1,10 @@
 const fr_FR = {
   "delete_confirm": "Confirmer la suppression ?",
   "user": {
+    "person_type": "Type de compte",
+    "engineer": "Ingénieur ZT",
+    "employee": "Employé",
+    "local_admin": "Administrateur local",
     "title": "Gestion des utilisateurs",
     "search_placeholder": "Nom d'utilisateur, e-mail ou téléphone",
     "create": "Créer un utilisateur",

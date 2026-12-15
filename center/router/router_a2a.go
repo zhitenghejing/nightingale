@@ -126,7 +126,9 @@ func (rt *Router) configRegisterA2A(r *gin.Engine) {
 					logger.Warning("[A2A] HTTP.RSAuth Provider=oauth2 is in userinfo mode — token audience is NOT enforced (the UserInfo response carries no aud), so any valid token from this IdP is accepted. Set RSVerifyMethod=introspect (RFC 7662) when stronger assurance is required.")
 				}
 			}
-		} else if client := rt.Sso.CurrentOIDC(); client == nil || !client.Enable {
+		} else if !rt.Center.SiteAccess.StandaloneOIDCEnabled() {
+			logger.Warning("[A2A] OIDC resource server unavailable: standalone OIDC login is disabled")
+		} else if client := rt.Sso.CurrentOIDC(); !client.Enabled() {
 			logger.Warning("[A2A] HTTP.RSAuth.Enable=true but OIDC login is not enabled — RSAuth reuses the OIDC provider's JWKS to verify tokens, so enable OIDC for the trusted IdP.")
 		}
 	}

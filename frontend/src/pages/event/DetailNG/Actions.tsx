@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState } from 'react';
 import { Space, Button, message } from 'antd';
 import { ShareAltOutlined } from '@ant-design/icons';
@@ -22,6 +23,7 @@ interface Options {
 }
 
 export default function getActions(options: Options) {
+  const can = useCanOperate();
   const { t } = useTranslation('AlertCurEvents');
   const { eventDetail, showDeleteBtn, showSharingLink = true, showAckBtn, onDeleteSuccess, onRefresh } = options;
   const [sharingLinkModalVisible, setSharingLinkModalVisible] = useState(false);
@@ -34,21 +36,23 @@ export default function getActions(options: Options) {
     return [
       <div className='action-btns'>
         <Space>
-          <Link
-            to={{
-              pathname: '/alert-mutes/add',
-              search: queryString.stringify({
-                busiGroup: eventDetail.group_id,
-                prod: eventDetail.rule_prod,
-                cate: eventDetail.cate,
-                datasource_ids: [eventDetail.datasource_id],
-                tags: eventDetail.tags,
-              }),
-            }}
-          >
-            <Button type='primary'>{t('shield')}</Button>
-          </Link>
-          {showDeleteBtn && (
+          {can('/alert-mutes/add') && (
+            <Link
+              to={{
+                pathname: '/alert-mutes/add',
+                search: queryString.stringify({
+                  busiGroup: eventDetail.group_id,
+                  prod: eventDetail.rule_prod,
+                  cate: eventDetail.cate,
+                  datasource_ids: [eventDetail.datasource_id],
+                  tags: eventDetail.tags,
+                }),
+              }}
+            >
+              <Button type='primary'>{t('shield')}</Button>
+            </Link>
+          )}
+          {showDeleteBtn && can('/alert-cur-events/del') && (
             <Button
               danger
               onClick={() => {
@@ -103,16 +107,17 @@ export default function getActions(options: Options) {
     return [
       <div className='action-btns'>
         <Space>
-          {eventDetail?.rule_prod === 'firemap' && (
-            <Button
-              type='primary'
-              onClick={() => {
-                window.open(eventDetail.rule_config.detail_url + '&mute=1', '_blank');
-              }}
-            >
-              {t('shield')}
-            </Button>
-          )}
+          {eventDetail?.rule_prod === 'firemap' &&
+            (can('/alert-mutes/add') ? (
+              <Button
+                type='primary'
+                onClick={() => {
+                  window.open(eventDetail.rule_config.detail_url + '&mute=1', '_blank');
+                }}
+              >
+                {t('shield')}
+              </Button>
+            ) : null)}
           {showSharingLink && (
             <Button
               icon={<ShareAltOutlined />}

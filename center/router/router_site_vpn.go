@@ -24,7 +24,9 @@ func (rt *Router) siteVPNSocket() string {
 func (rt *Router) siteVPNRuntimeStatus(status sitevpn.Status) sitevpn.Status {
 	if s := status.Access; s != nil && s.State == "pending" {
 		switch {
-		case rt.Center.SiteAccess.Enable:
+		case !rt.Center.SiteAccess.Enable:
+			s.State = "disabled"
+		case rt.SiteAccess != nil || rt.Center.SiteAccess.SiteID != "":
 			s.State = "static"
 		case rt.PairedSite != nil:
 			s.State = rt.PairedSite.State(s.SiteID)
@@ -115,8 +117,8 @@ func (rt *Router) siteVPNEnable(c *gin.Context) {
 
 func (rt *Router) siteVPNLANCA(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	socket := rt.siteVPNSocket()
-	if socket == "" || rt.Center.SiteAccess.Enable {
+	socket := rt.Center.AutomaticSiteSocket()
+	if socket == "" || rt.SiteAccess != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}

@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Drawer, Modal, Space, Table, Tag, message } from 'antd';
 import { Link } from 'react-router-dom';
@@ -118,6 +119,7 @@ export default function HistoryPanel({
   onClose: () => void;
   onRestored: () => void;
 }) {
+  const can = useCanOperate();
   const [rows, setRows] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -236,9 +238,11 @@ export default function HistoryPanel({
                     阅读
                   </Link>
                 )}
-                <Button type='link' size='small' onClick={() => restore(v)}>
-                  恢复
-                </Button>
+                {can('/archives/restore') && (
+                  <Button type='link' size='small' onClick={() => restore(v)}>
+                    恢复
+                  </Button>
+                )}
               </Space>
             ),
           },

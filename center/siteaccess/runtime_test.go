@@ -140,7 +140,11 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 			expected := transaction.Load().(url.Values)
 			id, secret, ok := r.BasicAuth()
 			verifier := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-			if !ok || id != "lan" || secret != "s2" || r.FormValue("code") != "test-code" || r.FormValue("redirect_uri") != expected.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(verifier[:]) != expected.Get("code_challenge") {
+			wantID, wantSecret := "lan", "s2"
+			if expected.Get("client_id") == "remote" {
+				wantID, wantSecret = "remote", "s3"
+			}
+			if !ok || id != wantID || secret != wantSecret || r.FormValue("code") != "test-code" || r.FormValue("redirect_uri") != expected.Get("redirect_uri") || base64.RawURLEncoding.EncodeToString(verifier[:]) != expected.Get("code_challenge") {
 				t.Error("unexpected OIDC client or missing PKCE verifier")
 				w.WriteHeader(403)
 				return
@@ -227,10 +231,22 @@ func TestConnectorHotActivationWithMutualTLSAndLANSSO(t *testing.T) {
 	if managed.Service.webClient() != nil || discoveries.Load() != 0 || managed.Service.cfg.GVALocalMobileIssuer != "https://gva.example.test/api/site-wechat/local" {
 		t.Fatal("pairing enabled SSO or lost mobile identity")
 	}
-	manual = fixtureOIDC(t, runtime.socket, &inst, oidcx.Config{Enable: true, SsoAddr: issuer, ClientId: "lan", ClientSecret: "s2", RedirectURL: "http://192.168.0.30:17000/callback", Scopes: []string{"openid"}}, trustFile)
+	manual = fixtureOIDC(t, runtime.socket, &inst, oidcx.Config{Enable: true, SsoAddr: issuer, ClientId: "lan", ClientSecret: "s2", RemoteClientId: "remote", RemoteClientSecret: "s3", RedirectURL: "https://lan.example.test/callback", Scopes: []string{"openid"}}, trustFile)
 	remote := managed.Service.webClient()
-	if remote == nil || remote == manual || remote.Config.ClientID != "lan" || remote.Config.RedirectURL != "https://site.example.test/site/v17/callback" || manual.Config.RedirectURL != "http://192.168.0.30:17000/callback" || discoveries.Load() != 1 {
+	if remote == nil || remote == manual || remote.Config.ClientID != "remote" || remote.Config.ClientSecret != "s3" || remote.Config.RedirectURL != "https://site.example.test/site/v17/callback" || manual.Config.RedirectURL != "https://lan.example.test/callback" || discoveries.Load() != 1 {
 		t.Fatal("manual and remote clients mixed")
+	}
+	redirect, err := remote.AuthorizeSilentBrowser(ctx, s.cache, "/", "remote-browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorization, err := url.Parse(redirect)
+	if err != nil || authorization.Query().Get("client_id") != "remote" || authorization.Query().Get("redirect_uri") != remote.CallbackAddr {
+		t.Fatal("wrong remote client or redirect")
+	}
+	transaction.Store(authorization.Query())
+	if identity, err := remote.CallbackBrowser(ctx, s.cache, "test-code", authorization.Query().Get("state"), "remote-browser"); err != nil || identity.Subject != "approved" {
+		t.Fatalf("remote exchange failed: %v", err)
 	}
 	saved := manual
 	manual = &oidcx.SsoClient{}

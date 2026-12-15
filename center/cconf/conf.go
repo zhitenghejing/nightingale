@@ -6,6 +6,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/httpx"
 	remotediag "github.com/ccfos/nightingale/v6/pkg/remotediag/config"
 	"github.com/ccfos/nightingale/v6/pkg/sandbox"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 )
 
 type Center struct {
@@ -155,6 +156,8 @@ type TopologyConfig struct {
 type CollectionConfig struct {
 	// BackgroundDisabled serves APIs on a secondary Center without duplicate collection workers.
 	BackgroundDisabled bool
+	// ManagementDisabled explicitly opts out, including on the first upgrade from Enable=false.
+	ManagementDisabled bool
 	Enable             bool
 	ProviderEnable     bool
 	KeyFile            string
@@ -164,9 +167,10 @@ type CollectionConfig struct {
 	FutureSeconds      int
 }
 
-// SiteAccessConfig enables the optional GVA-managed access endpoints.
+// SiteAccessConfig selects the site's login policy independently of enrollment.
 type SiteAccessConfig struct {
 	Enable                bool
+	AllowStandaloneOIDC   bool
 	SiteID                string
 	TenantID              string
 	ControlOrigin         string
@@ -184,6 +188,7 @@ type SiteAccessConfig struct {
 	CustomerMobileTeam    string
 	ClientID              string
 	OIDCSecretFile        string
+	OIDCBackchannelURL    string
 	AlertPush             bool
 	AllowLANReadonlyGrace bool
 	LANBrandedLogin       bool
@@ -193,4 +198,19 @@ type SiteAccessConfig struct {
 	ServerCertFile        string
 	ServerKeyFile         string
 	IngressCAFile         string
+}
+
+// AutomaticSiteSocket is selected only for an enabled, unprovisioned site.
+// Never fall back to a different identity if a static deployment fails to start.
+func (c Center) AutomaticSiteSocket() string {
+	if !c.SiteAccess.Enable || c.SiteAccess.SiteID != "" {
+		return ""
+	}
+	return sitevpn.Socket(c.SiteVPNSocket)
+}
+
+// StandaloneOIDCEnabled permits username-based login and provisioning only
+// when explicitly requested on a non-managed site.
+func (s SiteAccessConfig) StandaloneOIDCEnabled() bool {
+	return !s.Enable && s.AllowStandaloneOIDC
 }

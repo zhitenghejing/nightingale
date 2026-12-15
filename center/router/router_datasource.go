@@ -532,6 +532,9 @@ func (rt *Router) datasourceGet(c *gin.Context) {
 	var req models.Datasource
 	ginx.BindJSON(c, &req)
 	err := req.Get(rt.Ctx)
+	if !c.MustGet("user").(*models.User).IsAdmin() {
+		req.RedactSecrets()
+	}
 	Render(c, req, err)
 }
 

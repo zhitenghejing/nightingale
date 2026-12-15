@@ -62,8 +62,12 @@ refresh 重建，destroy 关闭监听并删除绑定，不生成需要额外清�
 需要通过多个主机网络接口访问的开发实例，可显式执行
 `python3 -B scripts/preview.py refresh --listen-all`。网关在同一个开发槽位端口监听
 `0.0.0.0`，status 显示 `listenAll: true`。后续刷新保留该绑定，使用 `--lan-host`
-或 `--no-lan` 可切回单地址或仅回环监听。VPN 容器内的隧道 IP 仍由连接器提供转发，
-在连接器设置 `N9E_SITE_VPN_PORT` 和 `N9E_SITE_VPN_NIGHTINGALE` 指向该开发网关。
+或 `--no-lan` 可切回单地址或仅回环监听。
+
+[站点 VPN 自动接入](api/site-vpn.md)使用预览专属的 `--site-vpn-socket`，保留托管接入默认值且留空 `SiteID`。
+连接器的 `N9E_SITE_VPN_PORT` 默认为 8443。将 `N9E_SITE_VPN_NIGHTINGALE` 指向连接器可达的夜莺专用双向 TLS 入口，禁止指向普通开发网关。
+原生预览默认监听 `127.0.0.1:9443`，独立容器无法直接访问宿主机回环。网关不会透传任意环境变量。
+需要跨网络命名空间验证时，使用带独立站点网络的隔离 Compose 部署，分别验证握手、授权同步和网页登录。
 
 status 的 `url` 保留公网语义，额外返回 `lanUrl` 和 `lan.ok/buildId`。
 up/refresh 要求所有启用入口的探测通过且构建身份一致；`--local-only` 仍只跳过公网，
@@ -80,6 +84,12 @@ SSO/外部 OAuth 客户端需按实际地址单独验证。公网 HTTPS 入口�
 验证双入口身份、真实登录、访问限制、刷新保留地址、停止、销毁、槽位复用和显式关闭 LAN。
 
 ## 隔离与身份
+
+托管预览与 Keycloak 部署在同一台主机时，可在实例私有的 `site-access.json` 的
+`site` 对象中设置 `OIDCBackchannelURL`，例如 `http://127.0.0.1:18080`。
+预览仅接受带端口的 IPv4 回环 HTTP 地址。此项用于站点托管客户端，员工登录客户端
+单独配置 OIDC 的 `BackchannelURL`。两处都保留原 HTTPS 发行方和浏览器回调地址。
+刷新后核对站点名册时间持续更新，并检查 `/login` 能跳转至认证中心。
 
 ### SNMP 分支本地测试约定
 
@@ -174,9 +184,33 @@ Docker 网桥私有 IP 和独占端口。配置下发和指标写入分别核对
 临时文件与 sandbox socket 使用 `/tmp/n9ep-<instance-id>` 私有目录，避免长 worktree
 路径超出 Unix socket 长度限制。destroy 同时清理该目录。
 
-网关独立会话后台运行，并管理同组 n9e 子进程。Ctrl-C 或关闭 Agent 不停止实例。
+网关独立会话后台运行，并管理同组 n9e 子进程。关闭终端不影响独立会话，但上级服务停止时可能清理整个控制组。
 stop 校验 PID 与 Linux starttime，防止误杀复用 PID；先 SIGTERM 优雅关闭，再按需
 强制退出。网关被杀时子进程也会结束。销毁只删除 manager 所属实例数据，不删源码。
+
+### 开机和异常退出恢复
+
+默认状态目录的主机可安装用户级定时器。确保用户已启用 linger、Docker 和预览隧道已设为开机启动。
+在仓库根目录执行以下命令，管理脚本升级后也用同一组命令更新主机副本。
+
+```bash
+install -d -m 700 ~/.local/lib/n9e-preview ~/.config/systemd/user
+install -m 600 scripts/{preview.py,preview_services.py,preview_recover.py} ~/.local/lib/n9e-preview/
+install -m 600 scripts/n9e-preview-recover.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now n9e-preview-recover.timer
+```
+
+启动后约 10 秒首次检查，随后每次检查结束约 15 秒再查。恢复程序与管理器共用
+`manager.lock`，仅恢复 dev0 到 dev9 中保留 PID 和启动时间但原进程已退出的实例。
+复用原有 manifest、二进制、配置和数据库，不触发构建。手动停用请用
+`python3 -B scripts/preview.py stop` 或 `destroy`，直接结束进程会触发恢复。
+已停止、已销毁、未完成构建及 stable 实例不自动启动。外部采集器、站点代理等由各自服务管理。
+检查 `journalctl --user -u n9e-preview-recover.service` 及各实例的 preview.log 定位失败。
+停用全机自动恢复用 `systemctl --user disable --now n9e-preview-recover.timer`。
+可用 `python3 -B scripts/test_preview_recovery_systemd.py` 做独立临时进程的退出恢复测试。
+
+### 构建和健康检查
 
 源码指纹包含 Git 跟踪文件（包括已跟踪但被 ignore 的 statik）及未跟踪、未 ignore
 文件；不包含运行数据和依赖缓存。构建中源码变化会失败，停止编辑后 refresh。
@@ -260,13 +294,17 @@ QA 前端语料固定来自同仓 `frontend/src/`，不再通过 FE_REF/FE_LOCAL
 最后删除测试实例、共享测试容器和数据卷；不会修改日常预览绑定。此检查包含多次构建，不在每次
 make verify 中机械重复。
 
-开发预览默认启用新版模板中心、设备列表的「新增采集设备」「采集管理」和采集筛选，
-按账号权限展示。默认关闭后台采集任务和 Provider，与已有的
-`{"enable":true,"catalogOnly":true}` 设置一致。Center 首次启动自动创建实例私有的
-`collection-keys.json`，刷新时复用。已有加密数据时若密钥丢失，须恢复原密钥。
+预览默认开启采集管理。管理员能看到「新增采集设备」和「采集管理」，其他用户分别需要
+`/collection/write` 和 `/collection/read` 权限。默认不运行后台采集任务，也不开启 Provider。
+首次启动时 Center 检查数据库后生成该实例独有的 `collection-keys.json`，后续刷新复用。
+若数据库已有加密数据但缺少密钥，需恢复该实例的原密钥。
 
-SNMP 功能开发可在同一私有实例目录创建权限为 `0600` 的 `collection.json`，
-内容为 `{"enable":true}`。刷新会启用后台采集任务。实际 Provider 路由还要求上面的
-`collector.json` 和采集入口启用，公开网关继续阻断该路由。stable 拒绝此开发覆盖。
+开发预览需要运行后台任务时，在实例目录创建权限为 `0600` 的 `collection.json`，
+内容为 `{"enable":true}`，然后刷新。已有的 `{"enable":true,"catalogOnly":true}`
+继续关闭后台任务及 Provider。需要手动关闭两个入口时，使用 `{"enable":false}` 并刷新。
+此设置在后续重启和升级时保留，模板中心仍可访问。删除该覆盖并刷新可恢复默认入口。
+实际 Provider 路由还要求上面的 `collector.json`
+和采集入口启用，公开网关继续阻断该路由。stable 拒绝此开发覆盖。
+
 销毁前先撤销该实例的采集及探测任务；有配置 API 断连时先在采集器侧停止任务，
 不能把删除令牌或销毁实例当作远端任务已停止。完整协议见 [SNMP 接口](api/collection.md)。

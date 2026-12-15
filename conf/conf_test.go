@@ -9,6 +9,63 @@ import (
 	"github.com/ccfos/nightingale/v6/tsdb/tconf"
 )
 
+func TestCenterManagedLoginDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, site       string
+		enabled, branded bool
+	}{
+		{"no section", "", true, true},
+		{"credentials only", "[Center.SiteAccess]\nSiteID = 'customer'", true, true},
+		{"no branding", "[Center.SiteAccess]\nLANBrandedLogin = false", true, false},
+		{"explicit opt out", "[Center.SiteAccess]\nEnable = false\nLANBrandedLogin = false", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[Alert.Heartbeat]\nIP = '127.0.0.1'\n"+tc.site), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := c.Center.SiteAccess
+			if site.Enable != tc.enabled || site.LANBrandedLogin != tc.branded || site.AllowStandaloneOIDC {
+				t.Fatalf("managed = %v, branded = %v, standalone = %v", site.Enable, site.LANBrandedLogin, site.AllowStandaloneOIDC)
+			}
+		})
+	}
+}
+
+func TestShippedCenterLoginPolicy(t *testing.T) {
+	files, err := filepath.Glob("../docker/compose*/*/config.toml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("find bundled configs: %v", err)
+	}
+	for _, file := range append(files, "../etc/config.toml") {
+		t.Run(file, func(t *testing.T) {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			site := cfg.Center.SiteAccess
+			if roles := cfg.HTTP.ProxyAuth.DefaultRoles; len(roles) != 0 {
+				t.Errorf("proxy auth should require an explicit role selection, got %v", roles)
+			}
+			if !site.Enable || !site.LANBrandedLogin || site.AllowStandaloneOIDC || site.SiteID != "" {
+				t.Fatal("expected unprovisioned managed site with standalone login off")
+			}
+		})
+	}
+}
+
 func TestCenterCollectionDefaults(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct {
@@ -27,9 +84,34 @@ func TestCenterCollectionDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if tc.enabled && cfg.Center.Collection.KeyFile != filepath.Join(dir, "secrets", "collection-keys.json") {
+			t.Fatal("unexpected default key location")
+		}
 		if cfg.Center.Collection.Enable != tc.enabled || cfg.Center.Collection.ProviderEnable {
 			t.Fatalf("unexpected collection defaults for %q: %+v", tc.config, cfg.Center.Collection)
 		}
+	}
+}
+
+func TestCollectionConfigKeepsDeploymentKeyPath(t *testing.T) {
+	dir := t.TempDir()
+	content := "[Alert.Heartbeat]\nIP = \"127.0.0.1\"\n[Center.Collection]\nKeyFile = \"private/kept.json\""
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := InitCenterConfig(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Center.Collection.Enable || cfg.Center.Collection.KeyFile != "private/kept.json" {
+		t.Fatal("explicit collection key path was not preserved")
+	}
+	other, err := InitConfig(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.Center.Collection.Enable {
+		t.Fatal("non-Center process inherited the Center default")
 	}
 }
 
@@ -103,5 +185,29 @@ Dir = "data/tsdb"
 	}
 	if len(other.Pushgw.Writers) != 0 {
 		t.Fatalf("non-center process should get no writer, got %+v", other.Pushgw.Writers)
+	}
+}
+
+func TestAutomaticSiteEnrollmentSelection(t *testing.T) {
+	t.Setenv("N9E_SITE_VPN_SOCKET", "/run/connector.sock")
+	for _, tc := range []struct{ name, config, want string }{
+		{"fresh install", "", "/run/connector.sock"},
+		{"preview override", "[Center]\nSiteVPNSocket = '/preview/vpn.sock'", "/preview/vpn.sock"},
+		{"manual credentials take precedence", "[Center.SiteAccess]\nSiteID = 'manual'", ""},
+		{"opt out", "[Center.SiteAccess]\nEnable = false", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[Alert.Heartbeat]\nIP = '127.0.0.1'\n"+tc.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := InitCenterConfig(dir, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Center.AutomaticSiteSocket(); got != tc.want {
+				t.Fatalf("socket %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

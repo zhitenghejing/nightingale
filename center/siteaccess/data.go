@@ -54,6 +54,21 @@ func (row targetRow) summary(channel string) targetSummary {
 	return result
 }
 
+// A channel-only grant covers just its own read endpoints. It cannot grant a
+// native role, override a local assignment, or bypass the group intersection.
+func (a access) channelRead(operation string) bool {
+	if !a.link.ChannelOnly || !a.link.Generated || a.link.GroupID <= 0 || a.link.LocalWeb || a.user.Roles != "" {
+		return false
+	}
+	switch a.grant.Channel {
+	case "mobile":
+		return operation == opAlerts || operation == opTargets
+	case "notify":
+		return operation == opAlerts
+	}
+	return false
+}
+
 func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write bool) ([]int64, error) {
 	local, err := a.localGroups(ctx, db, operation, write)
 	if len(local) > 0 || (err != nil && !errors.Is(err, errForbidden)) {
@@ -83,17 +98,19 @@ func (a access) groups(ctx context.Context, db *gorm.DB, operation string, write
 
 func (a access) localGroups(ctx context.Context, db *gorm.DB, operation string, write bool) ([]int64, error) {
 	mctx := nctx.NewContext(ctx, db, true)
-	allowed, err := a.user.CheckPerm(mctx, operation)
-	if err != nil {
-		return nil, err
-	}
-	if !allowed {
-		return nil, errForbidden
+	if write || !a.channelRead(operation) {
+		allowed, err := a.user.CheckPerm(mctx, operation)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, errForbidden
+		}
 	}
 	if a.user.IsAdmin() {
 		return a.grant.GroupIDs, nil // Even an approved local administrator stays in the channel scope.
 	}
-	teams, err := models.MyGroupIds(mctx, a.user.Id)
+	teams, err := a.teams(mctx)
 	if err != nil {
 		return nil, err
 	}
@@ -107,11 +124,25 @@ func (a access) localGroups(ctx context.Context, db *gorm.DB, operation string, 
 	}
 	intersection := make([]int64, 0, len(local))
 	for _, id := range local {
-		if id > 0 && slices.Contains(a.grant.GroupIDs, id) && !slices.Contains(intersection, id) {
+		if id > 0 && (a.grant.localWeb() || slices.Contains(a.grant.GroupIDs, id)) && !slices.Contains(intersection, id) {
 			intersection = append(intersection, id)
 		}
 	}
 	return intersection, nil
+}
+
+func (a access) teams(ctx *nctx.Context) ([]int64, error) {
+	teams, err := models.MyGroupIds(ctx, a.user.Id)
+	if err == nil && a.link.GroupID > 0 {
+		switch {
+		case a.grant.localWeb():
+			teams = slices.DeleteFunc(teams, func(id int64) bool { return id == a.link.GroupID })
+		case a.link.LocalWeb && !slices.Contains(teams, a.link.GroupID):
+			// Keep the machine-channel projection independent of native Web ACLs.
+			teams = append(teams, a.link.GroupID)
+		}
+	}
+	return teams, err
 }
 
 func recordID(raw string) (int64, error) {

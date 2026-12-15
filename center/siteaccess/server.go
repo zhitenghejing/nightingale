@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,13 +51,14 @@ type access struct {
 	actor      Actor
 	grant      Grant
 	user       *models.User
+	link       models.SiteAccessUser
 	mobileRole string
 	mobileTeam string
 }
 
 func (s *Service) grantAccess(user *models.User, link models.SiteAccessUser, grant Grant) access {
-	auth := access{grant: grant, user: user}
-	if grant.Channel == "mobile" && link.Generated && link.GroupID == 0 && link.Issuer == s.cfg.Issuer {
+	auth := access{grant: grant, user: user, link: link}
+	if grant.Channel == "mobile" && link.Generated && !link.IsEngineer() && link.Issuer == s.cfg.Issuer {
 		auth.mobileRole = s.cfg.CustomerMobileRole
 		auth.mobileTeam = s.cfg.CustomerMobileTeam
 	}
@@ -112,7 +114,7 @@ func (s *Service) verifyActor(r *http.Request, channel string, now time.Time) (A
 	if r.Body != nil {
 		limit := 32 << 10
 		if channel == "web" {
-			limit = 1 << 20
+			limit = webBodyLimit(r)
 		}
 		body, err = io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 		_ = r.Body.Close()
@@ -125,7 +127,8 @@ func (s *Service) verifyActor(r *http.Request, channel string, now time.Time) (A
 	if err != nil {
 		return actor, errForbidden
 	}
-	message := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, digest(string(body)), encoded, timestamp, nonce}, "\n")
+	hash := sha256.Sum256(body)
+	message := strings.Join([]string{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, hex.EncodeToString(hash[:]), encoded, timestamp, nonce}, "\n")
 	signer := hmac.New(sha256.New, key)
 	_, _ = signer.Write([]byte(message))
 	if !hmac.Equal(provided, signer.Sum(nil)) {
@@ -154,6 +157,9 @@ func singleHeader(headers http.Header, name string) string {
 }
 
 func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now time.Time, lock bool) (access, error) {
+	if actor.Channel == "web" && s.webDiscoveryPending() {
+		return access{}, errForbidden
+	}
 	snapshot, err := s.projection(db.WithContext(ctx), now, lock)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -177,7 +183,7 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 	for i := range snapshot.Grants {
 		item := &snapshot.Grants[i]
 		if item.ID == actor.GrantID && item.PersonID == actor.PersonID && item.Channel == actor.Channel && item.Version == actor.Version &&
-			item.Active && !now.Before(item.StartsAt) && now.Before(item.EndsAt) && len(item.GroupIDs) > 0 {
+			item.Active && !now.Before(item.StartsAt) && now.Before(item.EndsAt) && item.validFor(*person, s.cfg) {
 			grant = item
 			break
 		}
@@ -192,7 +198,7 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 		}
 		return access{}, err
 	}
-	if link.Issuer != person.Issuer || link.Subject != person.Subject {
+	if link.Issuer != person.Issuer || link.Subject != person.Subject || link.IsEngineer() != (person.Kind == "engineer") || (grant.localWeb() && !link.LocalWeb) {
 		return access{}, errForbidden
 	}
 	user, err := models.UserGetById(nctx.NewContext(ctx, db, true), link.LocalID)
@@ -211,7 +217,12 @@ func (s *Service) authorize(ctx context.Context, db *gorm.DB, actor Actor, now t
 // ClientBinding scopes paired browser transactions and sessions to a site
 // and a manually configured OAuth client, independently of certificate renewal.
 func (s *Service) ClientBinding(client *oidcx.SsoClient) string {
-	if client == nil || !client.Enable || client.SsoAddr != s.cfg.Issuer || client.Config.ClientID == "" {
+	if client == nil {
+		return ""
+	}
+	client.RLock()
+	defer client.RUnlock()
+	if !client.Enable || client.SsoAddr != s.cfg.Issuer || client.Config.ClientID == "" {
 		return ""
 	}
 	return digest(strings.Join([]string{s.cfg.TenantID, s.cfg.SiteID, s.cfg.RemoteOrigin, client.SsoAddr, client.Config.ClientID, client.CallbackAddr}, "\x00"))
@@ -431,6 +442,10 @@ func (s *Service) health(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	if c.Request.TLS == nil || len(c.Request.TLS.VerifiedChains) == 0 {
 		c.Status(http.StatusForbidden)
+		return
+	}
+	if s.webDiscoveryPending() {
+		c.Status(http.StatusServiceUnavailable)
 		return
 	}
 	if _, err := s.projection(s.db.WithContext(c.Request.Context()), time.Now(), false); err != nil {

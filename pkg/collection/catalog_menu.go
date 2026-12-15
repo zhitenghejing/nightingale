@@ -141,7 +141,7 @@ func categoryDepth(byID map[string]models.MonitorCategory, id string) int {
 
 // Move within the same semantic level and persist sibling order atomically.
 func (s *Store) MoveCategory(scope Scope, id string, f CategoryMoveInput) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {
@@ -222,7 +222,7 @@ type CatalogMoveInput struct {
 }
 
 func (s *Store) MoveCatalog(scope Scope, id uint64, f CatalogMoveInput) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {

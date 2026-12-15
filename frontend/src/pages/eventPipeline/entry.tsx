@@ -1,4 +1,5 @@
 import React from 'react';
+import { executionListPath } from '@/utils/managedSite';
 import { NS } from './constants';
 
 import './locale';
@@ -21,12 +22,12 @@ export default {
       exact: true,
     },
     {
-      path: `/${NS}-executions`,
+      path: executionListPath,
       component: Executions,
       exact: true,
     },
     {
-      path: `/${NS}-executions/detail/:id`,
+      path: `${executionListPath}/detail/:id`,
       component: ExecutionDetail,
       exact: true,
     },

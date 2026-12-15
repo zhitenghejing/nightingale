@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useEffect, useState } from 'react';
 import { Card, Space, Form, Select, Tooltip, Modal, Tag } from 'antd';
 import { MinusCircleOutlined, CopyOutlined, UpCircleOutlined, DownCircleOutlined, DownOutlined } from '@ant-design/icons';
@@ -56,6 +57,7 @@ const TYPE_CATEGORY: Record<string, string> = {
 };
 
 export default function NotifyConfig(props: Props) {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation(NS);
   const { darkMode } = useContext(CommonStateContext);
   const { disabled, fields, field, add, remove, move, dragHandle, expandSignal, validateForTest } = props;
@@ -219,7 +221,9 @@ export default function NotifyConfig(props: Props) {
         {processorType === 'ai_summary' && <AISummary field={field} namePath={[field.name, 'config']} prefixNamePath={['processors']} />}
         <PlusProcessor processorType={processorType} field={field} />
 
-        <TestModal type='processor' config={processorConfig} onBeforeOpen={validateForTest ? () => validateForTest(['processors', field.name]) : undefined} />
+        {can('/event-pipelines/execute') && (
+          <TestModal type='processor' config={processorConfig} onBeforeOpen={validateForTest ? () => validateForTest(['processors', field.name]) : undefined} />
+        )}
       </div>
     </Card>
   );

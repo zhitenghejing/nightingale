@@ -42,7 +42,7 @@ export default function Administration({ access, onChanged }: { access?: { permi
     setPurging({ all, targets: targets.map(({ id, version }) => ({ id, version: version ?? 0 })) });
   };
   const purge = async () => {
-    if (!purging || busy) return;
+    if (!purging || busy || !access?.permissions.purge) return;
     setBusy(true);
     setPurgeError('');
     try {
@@ -171,7 +171,7 @@ export default function Administration({ access, onChanged }: { access?: { permi
               <Button disabled={busy || loading} onClick={() => open('devices?deleted=true')}>
                 刷新回收站
               </Button>
-              <Button danger disabled={!access?.permissions.delete || busy || loading || !!error || !rows.length} onClick={() => confirmPurge(rows, true)}>
+              <Button danger disabled={!access?.permissions.purge || busy || loading || !!error || !rows.length} onClick={() => confirmPurge(rows, true)}>
                 一键清空
               </Button>
             </Space>
@@ -189,7 +189,7 @@ export default function Administration({ access, onChanged }: { access?: { permi
                   render: (_, row: Device) => (
                     <Space>
                       <Button
-                        disabled={!access?.permissions.edit || busy || loading}
+                        disabled={!access?.permissions.restore || busy || loading}
                         onClick={async () => {
                           setBusy(true);
                           try {
@@ -206,7 +206,7 @@ export default function Administration({ access, onChanged }: { access?: { permi
                       >
                         恢复
                       </Button>
-                      <Button danger disabled={!access?.permissions.delete || busy || loading} onClick={() => confirmPurge([row], false)}>
+                      <Button danger disabled={!access?.permissions.purge || busy || loading} onClick={() => confirmPurge([row], false)}>
                         彻底删除
                       </Button>
                     </Space>

@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
 import { useDebounceEffect } from 'ahooks';
 import usePagination from '@/components/usePagination';
 import Export from '@/pages/dashboard/List/Export';
-import AuthorizationWrapper, { useIsAuthorized } from '@/components/AuthorizationWrapper';
+import AuthorizationWrapper, { useCanOperate, useIsAuthorized } from '@/components/AuthorizationWrapper';
 import { CommonStateContext } from '@/App';
 import { HelpLink } from '@/components/pageLayout';
 import EnhancedTable from '@/components/EnhancedTable';
@@ -31,6 +31,7 @@ interface Props {
 }
 
 export default function index(props: Props) {
+  const can = useCanOperate();
   const { component_id, componentIdent, onPackStepDone } = props;
   const markImported = () => {
     if (!componentIdent) return;
@@ -153,40 +154,44 @@ export default function index(props: Props) {
               {t('common:btn.create')}
             </Button>
           </AuthorizationWrapper>
-          <Button
-            onClick={() => {
-              if (_.isEmpty(selectedRows.current)) {
-                message.warning(t('formModal.no_select.alert'));
-                return;
-              }
-              Import({
-                data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
-                busiGroups,
-                onSuccess: markImported,
-                groupedDatasourceList,
-                reloadGroupedDatasourceList,
-                datasourceCateOptions,
-                notificationRulesAuthorized,
-                // 弹窗里的「通知规则」选择器要就地建规则/建媒介，这些都要读 CommonStateContext
-                commonState,
-              });
-            }}
-          >
-            {t('import_to_buisGroup')}
-          </Button>
-          <Button
-            onClick={() => {
-              if (_.isEmpty(selectedRows.current)) {
-                message.warning(t('formModal.no_select.alert'));
-                return;
-              }
-              Export({
-                data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
-              });
-            }}
-          >
-            {t('common:btn.batch_export')}
-          </Button>
+          {can('/alert-rules/import') && (
+            <Button
+              onClick={() => {
+                if (_.isEmpty(selectedRows.current)) {
+                  message.warning(t('formModal.no_select.alert'));
+                  return;
+                }
+                Import({
+                  data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
+                  busiGroups,
+                  onSuccess: markImported,
+                  groupedDatasourceList,
+                  reloadGroupedDatasourceList,
+                  datasourceCateOptions,
+                  notificationRulesAuthorized,
+                  // 弹窗里的「通知规则」选择器要就地建规则/建媒介，这些都要读 CommonStateContext
+                  commonState,
+                });
+              }}
+            >
+              {t('import_to_buisGroup')}
+            </Button>
+          )}
+          {can('/components/export') && (
+            <Button
+              onClick={() => {
+                if (_.isEmpty(selectedRows.current)) {
+                  message.warning(t('formModal.no_select.alert'));
+                  return;
+                }
+                Export({
+                  data: formatBeautifyJsons(_.map(selectedRows.current, 'content')),
+                });
+              }}
+            >
+              {t('common:btn.batch_export')}
+            </Button>
+          )}
         </Space>
       </div>
       <EnhancedTable
@@ -259,6 +264,7 @@ export default function index(props: Props) {
           return {
             inline: [
               {
+                visible: can('/alert-rules/import'),
                 key: 'import',
                 icon: 'import',
                 text: t('import_to_buisGroup'),
@@ -276,6 +282,7 @@ export default function index(props: Props) {
                 },
               },
               {
+                visible: can('/components/export'),
                 key: 'export',
                 icon: 'open',
                 text: t('common:btn.export'),

@@ -6,28 +6,28 @@ Provider snapshots. The UI stays under Infrastructure → Targets.
 
 ## Deployment
 
-`Center.Collection.Enable` defaults to true. Authorized users can add devices,
-manage collection and filter by collection method or collector. An explicit
-`Enable = false` still disables managed collection. When upgrading a configuration
-that contains the previous default `false`, set it to `true` to enable these features.
+Center enables collection management by default. At first startup after the
+upgrade, a legacy `[Center.Collection]` section with `Enable = false` also gets
+management access. This does not enable Provider. The existing login and
+`/collection/write` and `/collection/read` permissions still apply.
 
-The shipped configuration stores the AES-256 keyring in `data/collection-keys.json`.
-If `KeyFile` is omitted, Center uses `secrets/collection-keys.json` under the
-configuration directory. On first use, Center creates a private (`0600`) file with
-a random key. It reuses existing files and refuses to generate a replacement
-when encrypted credentials, publications or probes exist. Persist this path
-across redeployments. Multiple Centers sharing a database must use the same
-keyring. The JSON format is
+To explicitly disable management, set `ManagementDisabled = true` under
+`[Center.Collection]` and restart Center. This takes precedence even on the first
+upgrade. To re-enable, set `Enable = true` and `ManagementDisabled = false`.
+Center records the transition in `monitor_audit` without rewriting configuration
+files. The legacy default remains effective until Center sees an enabled
+configuration or an explicit opt-out. After that, `Enable = false` is respected
+on subsequent restarts and upgrades. Preserve the migration records when
+moving the database and keep replica configurations consistent.
 
-```json
-{"active":"key-v1","keys":{"key-v1":"BASE64_ENCODED_32_RANDOM_BYTES"}}
-```
-
-Retain the keyring with the controlled database backup and never commit it.
-To rotate encryption, retain the previous key entries and select
-a new active key. Existing encrypted publications still need their original key.
-Credentials, snapshots and temporary probe TOML are AES-GCM sealed with object-bound
-associated data. Missing keys and authentication failures never produce empty snapshots.
+The packaged configuration uses `etc.local/collection-keys.json`. If `KeyFile`
+is omitted, Center uses `secrets/collection-keys.json` under the configuration
+directory. On first startup with no encrypted collection data, Center creates
+a private AES-256 keyring (0600). Persist this location across deployments and
+back it up with the database. For multiple Centers, provision the same keyring
+on every replica before startup. If encrypted credentials, publications or
+probes already exist, restore the original file. Center refuses to regenerate
+a missing keyring in that case. When rotating keys, retain the old entries.
 
 Also set `Center.Collection.ProviderEnable=true` and `HTTP.APIForAgent.Enable=true`
 to expose the exact `GET /v1/n9e/collection/configs` route. `APIForService` can remain
@@ -234,10 +234,10 @@ N9E_TEST_MYSQL_DSN=... N9E_TEST_POSTGRES_DSN=... \
 make verify
 ```
 
-Worktree previews enable management by default with background workers and the
-Provider disabled. To run workers, create private `collection.json` containing
-`{"enable":true}` in the instance directory. Refresh retains `collection-keys.json`;
-destroy removes that instance's private key with its data. A private `collector.json` and the existing
+Worktree previews enable management without starting collection workers by default.
+To run workers, create private `collection.json` containing `{"enable":true}` in
+the instance directory. Refresh retains `collection-keys.json`. Destroy removes
+that instance's private key with its data. A private `collector.json` and the existing
 host-owned shared-Prometheus write opt-in are also required for real collection.
 Stable previews reject this development override. Never replace stable credentials
 or migrate Dev01 merely to run fixture tests.
@@ -330,10 +330,6 @@ alerts until a pack is selected explicitly.
 
 
 ## 分类模板与完整监控包
-
-Center 默认启用新版模板中心。即使 `Center.Collection.Enable=false`，登录后也可以浏览分类、查看模板和图标，管理员可以按权限编辑并发布监控包。仅使用模板中心无需配置采集密钥。设备管理、采集任务与 Provider 仍由采集配置控制。
-
-`GET /api/n9e/collection/features` 返回的 `catalog_enabled` 表示新版模板中心可用，`enabled` 表示托管采集可用。连接未返回 `catalog_enabled` 的旧版 Center 时，前端沿用 `enabled` 选择模板界面。
 
 `/components` 的白色卡片只显示图标、名称。悬停铅笔编辑名称、图标、三级分类和启停；卡片本体进入完整监控包编辑器。卡片/列表切换、分类全部展开/折叠保留筛选状态。图标沿用原生图库、URL/Base64、本地 PNG/JPG/SVG/WebP，原图上限 2 MiB。模板中心没有新增设备入口。
 
@@ -498,8 +494,23 @@ Linux 仪表盘按「CPU信息」与「内存信息」分类：CPU信息仅展�
 
 设备列表在 IP 地址后展示「责任人」列，读取设备自定义标签 `owner`（如 `owner=张三`），缺失时回退到上报标签中的 `owner`，未设置则显示「—」。托管采集设备可在新增和编辑表单的「责任人」字段维护，保存时写入 `owner` 标签，清空后删除该自定义标签。列表优先读取托管设备保存的完整姓名。责任人列支持独立调整宽度并保存布局。
 
-启用托管采集的实例启动时，程序会在「主机系统 → Linux → X86」补齐内置「SNMP采集」v2。内置定义包含采集参数、34 项指标、一个 23 面板的仪表盘和 5 条告警模板。绑定设备时仍须提供本环境的采集器和 SNMP 凭据，默认通知方式为仅记录事件。同目录同名模板和已导入的旧身份保留原版本，之后的启动也保留本地修改或删除。
+### 主机系统内置目录
 
-「主机系统 → Linux → ARM」包含两个独立模板。「SNMP采集」v1 复用 Net-SNMP 的 CPU、内存、Swap、负载、磁盘 I/O 和运行时间定义，并提供 ARM 版本的说明与仪表盘；实际指标取决于目标主机开放的 MIB 视图。「Agent采集」提供手动接入说明及原生 Linux Categraf 指标、仪表盘和告警，目标主机需自行安装匹配架构的 Agent，资源可导入对应业务组。ARM 模板同样遵循首次补齐的规则，保留已有的同名模板和用户修改。
+Center 启动时将以下模板和发布快照写入数据库。模板中心在未开启托管采集时也显示目录。
+`GET /api/n9e/collection/features` 分别返回目录开关 `catalog_enabled` 和托管采集开关 `enabled`。
+目录编辑沿用管理员和组件操作权限。托管采集关闭时，设备、凭据、采集器和 Provider 接口保持关闭。
 
-「主机系统 → Linux → X86」也提供独立的「Agent采集」手动接入模板，复用 Linux Categraf 指标、仪表盘和告警。64 位 x86 目标主机使用 Linux AMD64 构建。
+| 主机系统下的路径 | 内置发布版本 | 指标 | 仪表盘 | 告警 |
+|---|---|---:|---:|---:|
+| Linux → x86/ARM → SSH采集 | v3 | 56 | 1 | 2 |
+| Linux → x86/ARM → SNMP采集 | v4 | 34 | 1 | 5 |
+| Windows → x86 → SNMP采集 | v2 | 11 | 1 | 7 |
+
+Windows 模板从仓库的 Windows_SNMP 资源生成独立快照，保留「操作系统」下的原生模板。
+Linux SNMP 适用于开放相应 MIB 的 x86 和 ARM 主机。设备绑定仍需配置当前环境的采集器和凭据。
+
+首次启动在同一事务中补齐缺失模板并执行 `host_catalog_unified_v1` 迁移。
+只有安装审计、原始目录和记录版本均匹配时，旧 X86 SNMP 才会迁入合并目录并新增发布版本。
+旧 ARM SNMP 和两份 Agent 模板未被设备引用时才会标记删除，空的原始型号目录随之清理。
+已发布的旧版本和已有设备绑定不变。用户修改、移动、禁用、删除的模板及同名冲突均保留。
+升级前备份数据库，升级后核对 `monitor_audit` 的迁移记录、模板目录及设备绑定。失败时事务回滚，修复后重启重试。

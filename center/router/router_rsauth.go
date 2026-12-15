@@ -43,8 +43,7 @@ func (rt *Router) rsAuthEnabled() bool {
 		}
 		return rt.Sso.OAuth2.UserInfoAddr != ""
 	default:
-		client := rt.Sso.CurrentOIDC()
-		return client != nil && client.Enable
+		return rt.Center.SiteAccess.StandaloneOIDCEnabled() && rt.Sso.CurrentOIDC().Enabled()
 	}
 }
 
@@ -57,7 +56,7 @@ func (rt *Router) oidcDiscoveryURL() string {
 		return ""
 	}
 	client := rt.Sso.CurrentOIDC()
-	if client == nil || !client.Enable {
+	if !client.Enabled() {
 		return ""
 	}
 	return strings.TrimSuffix(client.SsoAddr, "/") + "/.well-known/openid-configuration"
@@ -71,7 +70,7 @@ func (rt *Router) rsAuthServerAddr() string {
 		return rt.Sso.OAuth2.SsoAddr
 	}
 	client := rt.Sso.CurrentOIDC()
-	if client == nil || !client.Enable {
+	if !client.Enabled() {
 		return ""
 	}
 	return client.SsoAddr
@@ -266,8 +265,11 @@ func (rt *Router) authByIdPAccessToken(ctx context.Context, rawToken string) (*m
 		defaultRoles = rt.Sso.OAuth2.DefaultRoles
 		defaultTeams = rt.Sso.OAuth2.GetDefaultTeams()
 	default:
+		if !rt.Center.SiteAccess.StandaloneOIDCEnabled() {
+			return nil, fmt.Errorf("standalone OIDC is disabled")
+		}
 		client := rt.Sso.CurrentOIDC()
-		if client == nil || !client.Enable {
+		if !client.Enabled() {
 			return nil, fmt.Errorf("OIDC disabled")
 		}
 		out, err := client.VerifyAccessToken(ctx, rawToken, rt.HTTP.RSAuth.Audience)

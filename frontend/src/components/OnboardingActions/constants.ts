@@ -6,15 +6,15 @@ export const NS = 'n9e-onboarding';
 
 /**
  * 各动作放行所需的权限点，与后端路由的 rt.perm 对齐（center/router/router.go）：
- * - pack：POST /busi-group/:id/boards 要 /dashboards/add，POST …/alert-rules/import 要 /alert-rules/add
+ * - pack：POST /busi-group/:id/boards 要 /dashboards/add，POST …/alert-rules/import 要 /alert-rules/import
  * - notify：POST /notify-rules 要 /notification-rules/add
- * - test：GET /notify-rules 与 POST /notify-rule/test 都挂在 /notification-rules 查看权限下
+ * - test：GET /notify-rules 与 POST /notify-rule/test 分别要求查看与测试权限
  * 业务组级写权限（bgrw）无法在打开弹窗前判定，仍由后端把关、在弹窗内逐条展示失败。
  */
 export const ACTION_PERMS: Record<OnboardingActionKey, string[]> = {
-  pack: ['/dashboards/add', '/alert-rules/add'],
+  pack: ['/dashboards/add', '/alert-rules/import'],
   notify: ['/notification-rules/add'],
-  test: ['/notification-rules'],
+  test: ['/notification-rules', '/notification-rules/test'],
 };
 
 /** 内置 Linux 集成的 component ident，基础包的模板都取自它 */

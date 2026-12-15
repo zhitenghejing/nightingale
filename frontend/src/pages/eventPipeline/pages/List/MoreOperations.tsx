@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React from 'react';
 import _ from 'lodash';
 import { Dropdown, Menu, Button, Modal, message } from 'antd';
@@ -18,6 +19,7 @@ interface MoreOperationsProps {
 const ignoreFields = ['id', 'create_at', 'create_by', 'update_at', 'update_by'];
 
 export default function MoreOperations(props: MoreOperationsProps) {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { selectedRows, onFinished } = props;
   const hasSelected = selectedRows.length > 0;
@@ -89,20 +91,28 @@ export default function MoreOperations(props: MoreOperationsProps) {
 
   const overlay = (
     <Menu>
-      <Menu.Item key='enable' onClick={() => handleToggleDisabled(false)}>
-        {t('batch.enable')}
-      </Menu.Item>
-      <Menu.Item key='disable' onClick={() => handleToggleDisabled(true)}>
-        {t('batch.disable')}
-      </Menu.Item>
+      {can('/event-pipelines/put') && (
+        <Menu.Item key='enable' onClick={() => handleToggleDisabled(false)}>
+          {t('batch.enable')}
+        </Menu.Item>
+      )}
+      {can('/event-pipelines/put') && (
+        <Menu.Item key='disable' onClick={() => handleToggleDisabled(true)}>
+          {t('batch.disable')}
+        </Menu.Item>
+      )}
       <Menu.Divider />
-      <Menu.Item key='export' onClick={handleExport}>
-        {t('batch.export.title')}
-      </Menu.Item>
+      {can('/event-pipelines/export') && (
+        <Menu.Item key='export' onClick={handleExport}>
+          {t('batch.export.title')}
+        </Menu.Item>
+      )}
       <Menu.Divider />
-      <Menu.Item key='delete' danger onClick={handleDelete}>
-        {t('batch.delete')}
-      </Menu.Item>
+      {can('/event-pipelines/del') && (
+        <Menu.Item key='delete' danger onClick={handleDelete}>
+          {t('batch.delete')}
+        </Menu.Item>
+      )}
     </Menu>
   );
 

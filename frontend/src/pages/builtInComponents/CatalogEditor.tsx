@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Menu, message, Modal, Select, Space, Switch, Table, Tag } from 'antd';
 import ImportDashboard from './Dashboards/Import';
@@ -14,6 +15,7 @@ const emptyPack = (id: number): TemplatePack => ({ component_id: id, name: '', r
 
 // All five sections edit one draft value. No resource-library writes happen here.
 export default function CatalogEditor({ componentId }: { componentId: number }) {
+  const can = useCanOperate();
   const commonState = useContext(CommonStateContext);
   const { profile: account, perms, busiGroups } = commonState;
   const [entry, setEntry] = useState<CatalogEntry>();
@@ -112,19 +114,26 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
             <Button loading={busy} onClick={() => save(false)}>
               保存草稿
             </Button>
-            <Button type='primary' loading={busy} onClick={() => save(true)}>
-              发布新版本
-            </Button>
+            {can('/components/publish') && (
+              <Button type='primary' loading={busy} onClick={() => save(true)}>
+                发布新版本
+              </Button>
+            )}
           </Space>
         </AuthorizationWrapper>
       </div>
       {error && <Alert className='mb-3' type='error' message={error} showIcon />}
       <div className='template-package-layout'>
-        <Menu mode='horizontal' selectedKeys={[String(section)]} onClick={({ key }) => setSection(Number(key))} items={sections.map((label, key) => ({ key: String(key), label }))} />
+        <Menu
+          mode='horizontal'
+          selectedKeys={[String(section)]}
+          onClick={({ key }) => setSection(Number(key))}
+          items={sections.map((label, key) => ({ key: String(key), label }))}
+        />
         <div className='template-package-content'>
           <h3>{sections[section]}</h3>
           {section === 0 && (
-            <Form layout='vertical'>
+            <Form disabled={!can('/components/put')} layout='vertical'>
               <Alert className='mb-4' type='info' message='名称、图标、分类和启用状态由卡片右上角的基本信息按钮编辑。这里配置完整监控包。' />
               <Form.Item label='采集方式'>
                 <Select
@@ -133,7 +142,12 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                   onChange={(adapter) => patch({ adapter, ...(draft.fields.length === 0 ? { fields: connectionFields(adapter) } : {}) })}
                 />
               </Form.Item>
-              <Alert className='mb-4' type='info' message='默认基础采集：ICMP 可达性' description='启用设备后，采集器独立执行 ping，并将结果码、丢包率和延迟写入时序数据库。结果码 ping_result_code：0 可达、1 不可达、2 探测异常；丢包率 ping_percent_packet_loss，平均延迟 ping_average_response_ms。ICMP 不代替本模板的协议采集状态。' />
+              <Alert
+                className='mb-4'
+                type='info'
+                message='默认基础采集：ICMP 可达性'
+                description='启用设备后，采集器独立执行 ping，并将结果码、丢包率和延迟写入时序数据库。结果码 ping_result_code：0 可达、1 不可达、2 探测异常；丢包率 ping_percent_packet_loss，平均延迟 ping_average_response_ms。ICMP 不代替本模板的协议采集状态。'
+              />
               <Form.Item label='执行位置'>
                 <Select
                   value={draft.execution || 'collector'}
@@ -152,7 +166,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
           {section === 1 && (
             <>
               <p>新增设备按照本表生成控件、条件字段和校验。密码加密保存；隐藏字段不会参与校验或下发。</p>
-              <Form layout='vertical'>
+              <Form disabled={!can('/components/put')} layout='vertical'>
                 <Form.Item label='设备控制台默认协议' extra='新增设备时可选填该设备的账号和密码。'>
                   <Select
                     value={draft.console_protocol || 'auto'}
@@ -167,10 +181,12 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                 </Form.Item>
               </Form>
               <Space className='mb-3'>
-                <Button onClick={() => editField(draft.fields.length)}>添加字段</Button>
-                <Button onClick={() => Modal.confirm({ title: '替换为此采集方式的连接字段？', onOk: () => patch({ fields: connectionFields(draft.adapter) }) })}>
-                  装入标准连接字段
-                </Button>
+                {can('/components/put') && <Button onClick={() => editField(draft.fields.length)}>添加字段</Button>}
+                {can('/components/put') && (
+                  <Button onClick={() => Modal.confirm({ title: '替换为此采集方式的连接字段？', onOk: () => patch({ fields: connectionFields(draft.adapter) }) })}>
+                    装入标准连接字段
+                  </Button>
+                )}
               </Space>
               <Table
                 rowKey='key'
@@ -195,12 +211,16 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                     title: '操作',
                     render: (_, field: DeviceField, index) => (
                       <Space>
-                        <Button size='small' onClick={() => editField(index)}>
-                          编辑
-                        </Button>
-                        <Button size='small' danger onClick={() => patch({ fields: draft.fields.filter((_, i) => i !== index) })}>
-                          删除
-                        </Button>
+                        {can('/components/put') && (
+                          <Button size='small' onClick={() => editField(index)}>
+                            编辑
+                          </Button>
+                        )}
+                        {can('/components/put') && (
+                          <Button size='small' danger onClick={() => patch({ fields: draft.fields.filter((_, i) => i !== index) })}>
+                            删除
+                          </Button>
+                        )}
                       </Space>
                     ),
                   },
@@ -209,7 +229,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
             </>
           )}
           {section === 2 && (
-            <Form layout='vertical'>
+            <Form disabled={!can('/components/put')} layout='vertical'>
               <Form.Item label='采集说明'>
                 <Input.TextArea rows={8} value={pack.readme} onChange={(e) => patchPack({ readme: e.target.value })} />
               </Form.Item>
@@ -218,9 +238,11 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
               </Form.Item>
               <Space className='mb-2'>
                 <b>指标说明</b>
-                <Button size='small' onClick={() => patchPack({ metrics: [...pack.metrics, { name: '', expression: '', unit: '', note: '' }] })}>
-                  添加指标
-                </Button>
+                {can('/components/put') && (
+                  <Button size='small' onClick={() => patchPack({ metrics: [...pack.metrics, { name: '', expression: '', unit: '', note: '' }] })}>
+                    添加指标
+                  </Button>
+                )}
               </Space>
               <Table
                 rowKey={(_, i) => String(i)}
@@ -239,11 +261,12 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                   })),
                   {
                     title: '',
-                    render: (_, row, index) => (
-                      <Button danger size='small' onClick={() => patchPack({ metrics: pack.metrics.filter((_, i) => i !== index) })}>
-                        删除
-                      </Button>
-                    ),
+                    render: (_, row, index) =>
+                      can('/components/put') ? (
+                        <Button danger size='small' onClick={() => patchPack({ metrics: pack.metrics.filter((_, i) => i !== index) })}>
+                          删除
+                        </Button>
+                      ) : null,
                   },
                 ]}
               />
@@ -256,9 +279,11 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                 type='info'
                 message={section === 3 ? '发布后，每台设备创建独立仪表盘。编辑此草稿不会修改已有设备。' : '告警使用致腾慧运维现有规则与通知引擎。未映射有效通知规则时只保留事件。'}
               />
-              <Button className='mb-3' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', pack[section === 3 ? 'dashboards' : 'alerts'].length)}>
-                添加{section === 3 ? '仪表盘' : '告警规则'}
-              </Button>
+              {can('/components/put') && (
+                <Button className='mb-3' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', pack[section === 3 ? 'dashboards' : 'alerts'].length)}>
+                  添加{section === 3 ? '仪表盘' : '告警规则'}
+                </Button>
+              )}
               <Table
                 rowKey='id'
                 pagination={false}
@@ -269,29 +294,35 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                     title: '操作',
                     render: (_, row, index) => (
                       <Space>
-                        <Button size='small' onClick={() => importResource(row, section === 3 ? 'dashboards' : 'alerts')}>
-                          导入到业务组
-                        </Button>
-                        <Button size='small' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', index)}>
-                          编辑模板内容
-                        </Button>
-                        <Button
-                          danger
-                          size='small'
-                          onClick={() => {
-                            const kind = section === 3 ? 'dashboards' : 'alerts';
-                            patchPack({ [kind]: pack[kind].filter((_, i) => i !== index) });
-                          }}
-                        >
-                          删除
-                        </Button>
+                        {can(section === 3 ? '/dashboards/add' : '/alert-rules/import') && (
+                          <Button size='small' onClick={() => importResource(row, section === 3 ? 'dashboards' : 'alerts')}>
+                            导入到业务组
+                          </Button>
+                        )}
+                        {can('/components/put') && (
+                          <Button size='small' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', index)}>
+                            编辑模板内容
+                          </Button>
+                        )}
+                        {can('/components/put') && (
+                          <Button
+                            danger
+                            size='small'
+                            onClick={() => {
+                              const kind = section === 3 ? 'dashboards' : 'alerts';
+                              patchPack({ [kind]: pack[kind].filter((_, i) => i !== index) });
+                            }}
+                          >
+                            删除
+                          </Button>
+                        )}
                       </Space>
                     ),
                   },
                 ]}
               />
               {section === 4 && (
-                <Form layout='vertical' className='mt-4'>
+                <Form disabled={!can('/components/put')} layout='vertical' className='mt-4'>
                   <Form.Item label='默认通知方案'>
                     <Select
                       value={notify.mode}

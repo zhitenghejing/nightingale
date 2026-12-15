@@ -88,8 +88,11 @@ type Access struct {
 	Create bool  `json:"create"`
 	Edit   bool  `json:"edit"`
 	Delete bool  `json:"delete"`
-	Import bool  `json:"import"`
-	Export bool  `json:"export"`
+	// Runtime-only. The legacy ACL stores neither of these role operations.
+	Purge   bool `json:"purge" gorm:"-"`
+	Restore bool `json:"restore" gorm:"-"`
+	Import  bool `json:"import"`
+	Export  bool `json:"export"`
 }
 
 func (Access) TableName() string { return "cmdb_access" }
@@ -103,15 +106,25 @@ func (writeLock) TableName() string { return "cmdb_write_lock" }
 
 type Store struct{ DB *gorm.DB }
 
+// LegacyAccess resolves explicit per-account grants for local installations.
+// Managed identities always use the site role catalog instead.
+func (s *Store) LegacyAccess(ctx context.Context, u User) (Access, error) {
+	if u.ID < 1 || u.Disabled != 0 {
+		return Access{}, nil
+	}
+	return s.accessFor(ctx, u)
+}
+
 func (s *Store) accessFor(ctx context.Context, u User) (Access, error) {
 	access := Access{UserID: u.ID}
 	if u.Admin {
-		return Access{UserID: u.ID, Read: true, Create: true, Edit: true, Delete: true, Import: true, Export: true}, nil
+		return Access{UserID: u.ID, Read: true, Create: true, Edit: true, Delete: true, Restore: true, Purge: true, Import: true, Export: true}, nil
 	}
 	err := s.DB.WithContext(ctx).First(&access, "user_id = ?", u.ID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = nil
 	}
+	access.Purge, access.Restore = access.Delete, access.Edit
 	return access, err
 }
 

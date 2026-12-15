@@ -1,6 +1,7 @@
 package router
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/ccfos/nightingale/v6/alert/sender"
@@ -44,6 +45,22 @@ func (rt *Router) notificationRecordAdd(c *gin.Context) {
 
 func (rt *Router) notificationRecordList(c *gin.Context) {
 	eid := ginx.UrlParamInt64(c, "eid")
+	if managedWeb(c) || rt.Center.SiteAccess.Enable {
+		current, err := models.AlertCurEventGetById(rt.Ctx, eid)
+		ginx.Dangerous(err)
+		if current != nil {
+			rt.perm("/alert-cur-events")(c)
+			rt.bgroCheck(c, current.GroupId)
+		} else {
+			history, err := models.AlertHisEventGetById(rt.Ctx, eid)
+			ginx.Dangerous(err)
+			if history == nil {
+				ginx.Bomb(http.StatusNotFound, "No such alert event")
+			}
+			rt.perm("/alert-his-events")(c)
+			rt.bgroCheck(c, history.GroupId)
+		}
+	}
 	lst, err := models.NotificationRecordsGetByEventId(rt.Ctx, eid)
 	ginx.Dangerous(err)
 

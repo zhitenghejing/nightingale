@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext } from 'react';
 import { Input, Button, Dropdown, Modal, Space, message } from 'antd';
 import { SearchOutlined, DownOutlined } from '@ant-design/icons';
@@ -43,6 +44,7 @@ interface IProps {
 }
 
 export default function Header(props: IProps) {
+  const can = useCanOperate();
   const { businessGroup, busiGroups } = useContext(CommonStateContext);
   const { t } = useTranslation('dashboard');
   const {
@@ -92,92 +94,106 @@ export default function Header(props: IProps) {
           {gids === '-1' && <BusinessGroupSelectWithAll value={selectedBusinessGroup} onChange={setSelectedBusinessGroup} mode='multiple' />}
         </Space>
         <Space>
-          {businessGroup.isLeaf && gids && gids !== '-1' && gids !== '-2' && (
-            <Button
-              type='primary'
-              onClick={() => {
-                FormModal({
-                  action: 'create',
-                  busiId: businessGroup.id,
-                  onOk: refreshList,
-                });
-              }}
-            >
-              {t('common:btn.add')}
-            </Button>
-          )}
-          {businessGroup.isLeaf && gids && gids !== '-1' && gids !== '-2' && (
-            <Button
-              onClick={() => {
-                if (businessGroup.id) {
-                  setImportData({
-                    visible: true,
+          {businessGroup.isLeaf &&
+            gids &&
+            gids !== '-1' &&
+            gids !== '-2' &&
+            (can('/dashboards/add') ? (
+              <Button
+                type='primary'
+                onClick={() => {
+                  FormModal({
+                    action: 'create',
                     busiId: businessGroup.id,
-                    type: 'ImportBuiltin',
+                    onOk: refreshList,
                   });
-                }
-              }}
-            >
-              {t('common:btn.import')}
-            </Button>
-          )}
+                }}
+              >
+                {t('common:btn.add')}
+              </Button>
+            ) : null)}
+          {businessGroup.isLeaf &&
+            gids &&
+            gids !== '-1' &&
+            gids !== '-2' &&
+            (can('/dashboards/add') ? (
+              <Button
+                onClick={() => {
+                  if (businessGroup.id) {
+                    setImportData({
+                      visible: true,
+                      busiId: businessGroup.id,
+                      type: 'ImportBuiltin',
+                    });
+                  }
+                }}
+              >
+                {t('common:btn.import')}
+              </Button>
+            ) : null)}
           {businessGroup.isLeaf && gids && gids !== '-1' && gids !== '-2' && (
             <div className={'table-more-options'}>
-              <Dropdown
-                overlay={
-                  <ul className='ant-dropdown-menu'>
-                    <li
-                      className='ant-dropdown-menu-item'
-                      onClick={() => {
-                        if (selectRowKeys.length) {
-                          BatchClone({
-                            board_ids: selectRowKeys,
-                            busiGroups,
-                            onOk: () => {
-                              setSelectRowKeys([]);
-                            },
-                          });
-                        } else {
-                          message.warning(t('batch.noSelected'));
-                        }
-                      }}
-                    >
-                      <span>{t('common:btn.batch_clone')}</span>
-                    </li>
-                    <li
-                      className='ant-dropdown-menu-item'
-                      onClick={() => {
-                        if (selectRowKeys.length) {
-                          Modal.confirm({
-                            title: t('common:confirm.delete'),
-                            onOk: async () => {
-                              removeDashboards(selectRowKeys).then(() => {
-                                message.success(t('common:success.delete'));
-                                setSelectRowKeys([]);
-                                refreshList();
+              {(can('/dashboards/add') || can('/dashboards/del')) && (
+                <Dropdown
+                  overlay={
+                    <ul className='ant-dropdown-menu'>
+                      {can('/dashboards/add') && (
+                        <li
+                          className='ant-dropdown-menu-item'
+                          onClick={() => {
+                            if (selectRowKeys.length) {
+                              BatchClone({
+                                board_ids: selectRowKeys,
+                                busiGroups,
+                                onOk: () => {
+                                  setSelectRowKeys([]);
+                                },
                               });
-                            },
-                          });
-                        } else {
-                          message.warning(t('batch.noSelected'));
-                        }
+                            } else {
+                              message.warning(t('batch.noSelected'));
+                            }
+                          }}
+                        >
+                          <span>{t('common:btn.batch_clone')}</span>
+                        </li>
+                      )}
+                      {can('/dashboards/del') && (
+                        <li
+                          className='ant-dropdown-menu-item'
+                          onClick={() => {
+                            if (selectRowKeys.length) {
+                              Modal.confirm({
+                                title: t('common:confirm.delete'),
+                                onOk: async () => {
+                                  removeDashboards(selectRowKeys).then(() => {
+                                    message.success(t('common:success.delete'));
+                                    setSelectRowKeys([]);
+                                    refreshList();
+                                  });
+                                },
+                              });
+                            } else {
+                              message.warning(t('batch.noSelected'));
+                            }
+                          }}
+                        >
+                          <span>{t('common:btn.batch_delete')}</span>
+                        </li>
+                      )}
+                    </ul>
+                  }
+                  trigger={['click']}
+                >
+                  <Button onClick={(e) => e.stopPropagation()}>
+                    {t('common:btn.more')}
+                    <DownOutlined
+                      style={{
+                        marginLeft: 2,
                       }}
-                    >
-                      <span>{t('common:btn.batch_delete')}</span>
-                    </li>
-                  </ul>
-                }
-                trigger={['click']}
-              >
-                <Button onClick={(e) => e.stopPropagation()}>
-                  {t('common:btn.more')}
-                  <DownOutlined
-                    style={{
-                      marginLeft: 2,
-                    }}
-                  />
-                </Button>
-              </Dropdown>
+                    />
+                  </Button>
+                </Dropdown>
+              )}
             </div>
           )}
           <TableColumnSelect

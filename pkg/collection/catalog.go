@@ -83,10 +83,15 @@ type CatalogDraftInput struct {
 func defaultDeviceFields() []DeviceField {
 	return []DeviceField{
 		{Key: "protocol", Label: "SNMP 版本", Type: "select", Required: true, Default: "snmp_v2c", Options: []string{"snmp_v2c"}},
-		{Key: "port", Label: "SNMP 端口", Type: "number", Required: true, Default: 161},
+		{Key: "port", Label: "SNMP 端口", Type: "number", Required: true, Default: float64(161)},
 		{Key: "credential_id", Label: "SNMP 团体字凭据", Type: "credential", Required: true, Help: "凭据加密保存，可从下方创建；一个采集器可采集多台设备。"},
 	}
 }
+
+func seedCategoryID(parent, name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("nightingale-template-category:"+parent+":"+name)).String()
+}
+
 func seedCategory(tx *gorm.DB, path []string) (string, error) {
 	parent := ""
 	for _, name := range path {
@@ -98,7 +103,7 @@ func seedCategory(tx *gorm.DB, path []string) (string, error) {
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return "", err
 		}
-		id := uuid.NewSHA1(uuid.NameSpaceOID, []byte("nightingale-template-category:"+parent+":"+name)).String()
+		id := seedCategoryID(parent, name)
 		// A user may have renamed/moved the old deterministic seed ID.
 		if err := tx.First(&existing, "id = ?", id).Error; err == nil {
 			id = uuid.NewString()
@@ -353,7 +358,7 @@ func validLogo(value string) bool {
 	return err == nil && ((u.Scheme == "http" || u.Scheme == "https") && u.Host != "" || u.Scheme == "" && strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//"))
 }
 func (s *Store) SaveCatalogMetadata(scope Scope, id uint64, f CatalogMetadata) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)
@@ -383,7 +388,7 @@ func validateCatalogDefinition(d CatalogDefinition, publishing bool) error {
 	return validateDefinition(d, publishing)
 }
 func (s *Store) SaveCatalogDraft(scope Scope, id uint64, f CatalogDraftInput, publish bool) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	// Normalize numeric defaults even for callers using Go values.
@@ -562,7 +567,7 @@ func validatePublishedResources(doc templateDocument) error {
 	return nil
 }
 func (s *Store) SaveCategory(scope Scope, id string, f models.MonitorCategory) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)
@@ -643,7 +648,7 @@ func (s *Store) SaveCategory(scope Scope, id string, f models.MonitorCategory) e
 	})
 }
 func (s *Store) DeleteCategory(scope Scope, id string, version int64) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {
@@ -671,8 +676,26 @@ func (s *Store) DeleteCategory(scope Scope, id string, version int64) error {
 	})
 }
 
+// Include customized device snapshots, whose template keys differ from the catalog key.
+func catalogReferenced(tx *gorm.DB, id uint64) (bool, error) {
+	var versions []models.MonitorTemplateVersion
+	if err := tx.Where("id IN (?)", tx.Model(&models.MonitorDevice{}).Select("template_version_id")).Find(&versions).Error; err != nil {
+		return false, err
+	}
+	for _, v := range versions {
+		doc, err := templateDocumentFrom(v)
+		if err != nil {
+			return false, err
+		}
+		if doc.Profile != nil && doc.Profile.ComponentID == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (s *Store) DeleteCatalog(scope Scope, id uint64, version int64) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {
@@ -680,18 +703,12 @@ func (s *Store) DeleteCatalog(scope Scope, id uint64, version int64) error {
 		if err != nil {
 			return err
 		}
-		var versions []models.MonitorTemplateVersion
-		if err = tx.Joins("JOIN monitor_device ON monitor_device.template_version_id = monitor_template_version.id").Find(&versions).Error; err != nil {
+		used, err := catalogReferenced(tx, id)
+		if err != nil {
 			return err
 		}
-		for _, v := range versions {
-			doc, err := templateDocumentFrom(v)
-			if err != nil {
-				return err
-			}
-			if doc.Profile != nil && doc.Profile.ComponentID == id {
-				return conflict("template is referenced by a device; disable it instead")
-			}
+		if used {
+			return conflict("template is referenced by a device; disable it instead")
 		}
 		// Retain native resources and releases for historical links. The tombstone
 		// also prevents startup seeding from resurrecting a deleted builtin card.

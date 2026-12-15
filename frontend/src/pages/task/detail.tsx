@@ -23,6 +23,7 @@ import _ from 'lodash';
 import { useTranslation } from 'react-i18next';
 import request from '@/utils/request';
 import api from '@/utils/api';
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import PageLayout from '@/components/pageLayout';
 import { getPageFromSearch } from '@/utils/urlPage';
 import { CommonStateContext } from '@/App';
@@ -33,7 +34,8 @@ const Detail = (props: any) => {
   const history = useHistory();
   const location = useLocation();
   const { businessGroup } = useContext(CommonStateContext);
-  const curBusiId = businessGroup.id!;
+  const curBusiId = Number(new URLSearchParams(location.search).get('gid')) || businessGroup.id!;
+  const can = useCanOperate();
   const { t } = useTranslation('common');
   const taskId = _.get(props, 'match.params.id');
   const [loading, setLoading] = useState(false);
@@ -130,9 +132,11 @@ const Detail = (props: any) => {
               </div>
             </div>
             <div style={{ marginTop: 10 }}>
-              <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}` }}>
-                <Button type='primary'>{t('task.clone.new')}</Button>
-              </Link>
+              {can('/job-tasks/add') && (
+                <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}&gid=${curBusiId}` }}>
+                  <Button type='primary'>{t('task.clone.new')}</Button>
+                </Link>
+              )}
               <Link style={{ marginLeft: 8 }} to={{ pathname: `/job-tasks` }}>
                 <Button>{t('common:btn.back')}</Button>
               </Link>

@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { Form, Input, Card, Select, Col, Button, Row, message, DatePicker, Tooltip, Space, Radio, TimePicker, Checkbox, Alert } from 'antd';
 import { PlusCircleOutlined, MinusCircleOutlined, InfoCircleOutlined } from '@ant-design/icons';
@@ -80,6 +81,7 @@ interface Props {
 }
 
 const OperateForm: React.FC<Props> = ({ detail = {}, type }: any) => {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation('alertMutes');
   const btimeDefault = new Date().getTime();
   const etimeDefault = new Date().getTime() + 1 * 60 * 60 * 1000; // 默认时长1h
@@ -602,19 +604,21 @@ const OperateForm: React.FC<Props> = ({ detail = {}, type }: any) => {
                     });
                 }}
               />
-              <AlertEventRuleTesterWithButton
-                onClick={() => {
-                  return validateFields();
-                }}
-                onTest={(eventID) => {
-                  return validateFields().then((values: any) => {
-                    return alertMuteTryrun({
-                      event_id: eventID,
-                      config: processFormValues(values),
+              {can('/alert-mutes/test') && (
+                <AlertEventRuleTesterWithButton
+                  onClick={() => {
+                    return validateFields();
+                  }}
+                  onTest={(eventID) => {
+                    return validateFields().then((values: any) => {
+                      return alertMuteTryrun({
+                        event_id: eventID,
+                        config: processFormValues(values),
+                      });
                     });
-                  });
-                }}
-              />
+                  }}
+                />
+              )}
               <Button onClick={() => window.history.back()}>{t('common:btn.cancel')}</Button>
             </Space>
           </Card>

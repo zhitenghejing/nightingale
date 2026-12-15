@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import _ from 'lodash';
 import { useTranslation } from 'react-i18next';
 import { Button, List, Input, Modal, Space } from 'antd';
@@ -11,6 +11,8 @@ import { RoleType, OperationType } from './types';
 import { getRoles, deleteRoles, getOperations } from './services';
 import RoleFormModal from './RoleFormModal';
 import Operations from './Operations';
+import { isSiteRole } from './selection';
+import { CommonStateContext } from '@/App';
 import './locale';
 import '@/pages/user/index.less';
 
@@ -18,6 +20,9 @@ const { confirm } = Modal;
 
 export default function index() {
   const { t, i18n } = useTranslation('permissions');
+  const { perms, profile } = useContext(CommonStateContext);
+  const can = (op: string) => profile?.admin || perms?.includes(op);
+  const protectedRole = (role?: RoleType) => !role || role.name === 'Admin' || isSiteRole(role.name);
   const [roleList, setRoleList] = useState<RoleType[]>([]);
   const [activeRole, setActiveRole] = useState<RoleType>();
   const [roleSearchValue, setRoleSearchValue] = useState<string>('');
@@ -54,7 +59,7 @@ export default function index() {
           <div className='left-tree-area'>
             <div className='sub-title'>
               {t('roles')}
-              <Button
+              {can('/roles/add') && <Button
                 style={{
                   height: '30px',
                 }}
@@ -69,7 +74,7 @@ export default function index() {
                   });
                 }}
                 icon={<PlusSquareOutlined />}
-              />
+              />}
             </div>
             <div style={{ display: 'flex', margin: '5px 0px 12px' }}>
               <Input
@@ -109,9 +114,9 @@ export default function index() {
                 }}
               >
                 <span>{activeRole?.name}</span>
-                {activeRole?.name !== 'Admin' && (
+                {!protectedRole(activeRole) && (
                   <>
-                    <EditOutlined
+                    {can('/roles/put') && <EditOutlined
                       onClick={() => {
                         RoleFormModal({
                           action: 'put',
@@ -122,8 +127,8 @@ export default function index() {
                           },
                         });
                       }}
-                    />
-                    <DeleteOutlined
+                    />}
+                    {can('/roles/del') && <DeleteOutlined
                       disabled={activeRole?.name === 'Admin'}
                       onClick={() => {
                         confirm({
@@ -138,7 +143,7 @@ export default function index() {
                           },
                         });
                       }}
-                    />
+                    />}
                   </>
                 )}
               </Space>
@@ -146,7 +151,7 @@ export default function index() {
                 {t('common:table.note')}：{activeRole?.note || '-'}
               </div>
             </div>
-            <Operations data={operations} roleId={activeRole?.id} disabled={activeRole?.name === 'Admin'} />
+            <Operations key={activeRole?.id} data={operations} role={activeRole} disabled={activeRole?.name === 'Admin' || !can('/roles/put')} />
           </div>
         </div>
       </div>

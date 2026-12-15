@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router-dom';
@@ -7,6 +8,7 @@ import { Info } from 'lucide-react';
 import _ from 'lodash';
 
 import { CommonStateContext } from '@/App';
+import { executionListPath } from '@/utils/managedSite';
 import usePagination from '@/components/usePagination';
 import Tags from '@/components/TableTags/Tags';
 import EnhancedTable, { getEnabledStatusColumn } from '@/components/EnhancedTable';
@@ -47,6 +49,7 @@ const readFilter = (): Filter => {
 const getProcessorTypes = (item: Item): string[] => _.compact(_.map(item.processors, (p: any) => p?.typ ?? p?.type));
 
 export default function List({ embedded = false }: ListProps) {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation(NS);
   const history = useHistory();
   const { darkMode } = useContext(CommonStateContext);
@@ -209,24 +212,28 @@ export default function List({ embedded = false }: ListProps) {
           />
         </Space>
         <Space>
-          <Button
-            type='primary'
-            onClick={() => {
-              setEventPipelineDrawerState({
-                visible: true,
-                action: 'add',
-              });
-            }}
-          >
-            {t('common:btn.add')}
-          </Button>
-          <MoreOperations
-            selectedRows={selectedRows}
-            onFinished={() => {
-              setSelectedRowKeys([]);
-              featchData();
-            }}
-          />
+          {can('/event-pipelines/add') && (
+            <Button
+              type='primary'
+              onClick={() => {
+                setEventPipelineDrawerState({
+                  visible: true,
+                  action: 'add',
+                });
+              }}
+            >
+              {t('common:btn.add')}
+            </Button>
+          )}
+          {(can('/event-pipelines/put') || can('/event-pipelines/del') || can('/event-pipelines/export')) && (
+            <MoreOperations
+              selectedRows={selectedRows}
+              onFinished={() => {
+                setSelectedRowKeys([]);
+                featchData();
+              }}
+            />
+          )}
         </Space>
       </div>
       <EnhancedTable
@@ -253,14 +260,16 @@ export default function List({ embedded = false }: ListProps) {
                     }
                     actions={
                       <>
-                        <Button
-                          type='primary'
-                          onClick={() => {
-                            setEventPipelineDrawerState({ visible: true, action: 'add' });
-                          }}
-                        >
-                          {t('common:btn.add')}
-                        </Button>
+                        {can('/event-pipelines/add') && (
+                          <Button
+                            type='primary'
+                            onClick={() => {
+                              setEventPipelineDrawerState({ visible: true, action: 'add' });
+                            }}
+                          >
+                            {t('common:btn.add')}
+                          </Button>
+                        )}
                         <a onClick={openDoc}>{t('empty_guide.doc')}</a>
                       </>
                     }
@@ -274,7 +283,7 @@ export default function List({ embedded = false }: ListProps) {
             title: t('common:table.name'),
             dataIndex: 'name',
             render: (val, item: Item) => {
-              return (
+              return can('/event-pipelines/put') ? (
                 <a
                   onClick={() => {
                     setEventPipelineDrawerState({
@@ -286,6 +295,8 @@ export default function List({ embedded = false }: ListProps) {
                 >
                   {val}
                 </a>
+              ) : (
+                val
               );
             },
           },
@@ -322,7 +333,13 @@ export default function List({ embedded = false }: ListProps) {
             key: 'disabled',
             width: 90,
             render: (value, record: Item) => (
-              <Switch size='small' checked={value === false} loading={_.includes(togglingIds, record.id)} onChange={(checked) => toggleDisabled(record, checked)} />
+              <Switch
+                disabled={!can('/event-pipelines/put')}
+                size='small'
+                checked={value === false}
+                loading={_.includes(togglingIds, record.id)}
+                onChange={(checked) => toggleDisabled(record, checked)}
+              />
             ),
           },
         ]}
@@ -338,11 +355,13 @@ export default function List({ embedded = false }: ListProps) {
         rowActions={(item: Item) => ({
           inline: [
             {
+              visible: can('/event-pipelines-executions'),
               key: 'executions',
               text: t('executions.title'),
-              onClick: () => history.push(`/event-pipelines-executions?pipeline_id=${item.id}`),
+              onClick: () => history.push(`${executionListPath}?pipeline_id=${item.id}`),
             },
             {
+              visible: can('/event-pipelines/add'),
               key: 'clone',
               icon: 'copy',
               text: t('common:btn.clone'),
@@ -361,6 +380,7 @@ export default function List({ embedded = false }: ListProps) {
               },
             },
             {
+              visible: can('/event-pipelines/put'),
               key: 'edit',
               icon: 'edit',
               text: t('common:btn.edit'),
@@ -373,6 +393,7 @@ export default function List({ embedded = false }: ListProps) {
               },
             },
             {
+              visible: can('/event-pipelines/del'),
               key: 'delete',
               icon: 'delete',
               text: t('common:btn.delete'),
