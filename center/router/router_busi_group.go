@@ -139,8 +139,15 @@ func (rt *Router) busiGroupGetsByService(c *gin.Context) {
 
 // 这个接口只有在活跃告警页面才调用，获取各个BG的活跃告警数量
 func (rt *Router) busiGroupAlertingsGets(c *gin.Context) {
-	ids := ginx.QueryStr(c, "ids", "")
-	ret, err := models.AlertNumbers(rt.Ctx, strx.IdsInt64ForAPI(ids))
+	ids := strx.IdsInt64ForAPI(ginx.QueryStr(c, "ids", ""))
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		ids = rt.managedWebGroups(c, "/alert-cur-events", ids)
+		if len(ids) == 0 {
+			ginx.NewRender(c).Data(gin.H{}, nil)
+			return
+		}
+	}
+	ret, err := models.AlertNumbers(rt.Ctx, ids)
 	ginx.NewRender(c).Data(ret, err)
 }
 

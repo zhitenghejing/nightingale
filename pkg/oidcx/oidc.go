@@ -24,15 +24,16 @@ import (
 )
 
 type SsoClient struct {
-	Enable          bool
-	Verifier        *oidc.IDTokenVerifier
-	Config          oauth2.Config
-	SsoAddr         string
-	SsoLogoutAddr   string
-	CallbackAddr    string
-	CoverAttributes bool
-	DisplayName     string
-	Attributes      struct {
+	pendingDiscovery *Config
+	Enable           bool
+	Verifier         *oidc.IDTokenVerifier
+	Config           oauth2.Config
+	SsoAddr          string
+	SsoLogoutAddr    string
+	CallbackAddr     string
+	CoverAttributes  bool
+	DisplayName      string
+	Attributes       struct {
 		Username string
 		Nickname string
 		Phone    string
@@ -81,8 +82,11 @@ func New(cf Config) (*SsoClient, error) {
 func (s *SsoClient) Reload(cf Config) error {
 	s.Lock()
 	defer s.Unlock()
+
+	// Failed discovery must not leave an old verifier active under a new issuer.
+	s.pendingDiscovery = nil
+	s.Enable = false
 	if !cf.Enable {
-		s.Enable = cf.Enable
 		return nil
 	}
 
@@ -90,7 +94,6 @@ func (s *SsoClient) Reload(cf Config) error {
 		cf.Attributes.Username = "sub"
 	}
 
-	s.Enable = cf.Enable
 	s.SsoAddr = cf.SsoAddr
 	s.SsoLogoutAddr = cf.SsoLogoutAddr
 	s.CallbackAddr = cf.RedirectURL
@@ -111,8 +114,46 @@ func (s *SsoClient) Reload(cf Config) error {
 	s.Ctx = context.WithValue(context.Background(), oauth2.HTTPClient, client)
 	provider, err := oidc.NewProvider(s.Ctx, cf.SsoAddr)
 	if err != nil {
+		s.pendingDiscovery = &cf
 		return err
 	}
+	s.activateLocked(cf, provider)
+	return nil
+}
+
+// DiscoveryPending distinguishes an unreachable issuer from a disabled or
+// incomplete client. A replacement configuration supersedes any pending retry.
+func (s *SsoClient) DiscoveryPending() bool {
+	s.RLock()
+	defer s.RUnlock()
+	return s.pendingDiscovery != nil
+}
+
+func (s *SsoClient) RetryDiscovery() error {
+	s.RLock()
+	pending, ctx := s.pendingDiscovery, s.Ctx
+	s.RUnlock()
+	if pending == nil {
+		return nil
+	}
+
+	// A slow IdP must not block recovery login or a configuration change.
+	// Reuse the original HTTP client, but discard stale discovery results.
+	provider, err := oidc.NewProvider(ctx, pending.SsoAddr)
+	s.Lock()
+	defer s.Unlock()
+	if s.pendingDiscovery != pending {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.activateLocked(*pending, provider)
+	return nil
+}
+
+func (s *SsoClient) activateLocked(cf Config, provider *oidc.Provider) {
+	s.pendingDiscovery = nil
 	oidcConfig := &oidc.Config{
 		ClientID: cf.ClientId,
 	}
@@ -131,7 +172,7 @@ func (s *SsoClient) Reload(cf Config) error {
 		s.Config.Scopes = []string{oidc.ScopeOpenID, "profile", "email", "phone"}
 	}
 
-	return nil
+	s.Enable = true
 }
 
 func oidcHTTPClient(cf Config) (*http.Client, error) {

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/poster"
@@ -114,7 +115,7 @@ func PromBatchQueryInstant(ctx context.Context, pc *prom.PromClientMap, f BatchI
 }
 
 func (rt *Router) dsProxy(c *gin.Context) {
-	if managedWeb(c) {
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && !identity.LocalWeb {
 		// The form's autocomplete asks for metadata, while metric queries
 		// have their own permissions. Never send an unscoped query upstream.
 		switch c.Param("url") {

@@ -75,6 +75,7 @@ const UserForm = React.forwardRef<any, UserAndPasswordFormProps>((props, ref) =>
     });
   };
 
+  const mapped = initialValues?.person_type === 'employee' || initialValues?.person_type === 'engineer';
   return !loading ? (
     <Form layout='vertical' form={form} initialValues={initialValues} preserve={false}>
       {!userId && (
@@ -141,13 +142,13 @@ const UserForm = React.forwardRef<any, UserAndPasswordFormProps>((props, ref) =>
         name='roles'
         rules={[
           {
-            required: true,
+            required: !mapped,
           },
         ]}
       >
         <Select
           mode='multiple'
-          options={_.map(roleList, (item) => {
+          options={_.map(roleList.filter((role) => role.name !== 'Admin' || (!mapped && profile.admin)), (item) => {
             return {
               label: (
                 <div>

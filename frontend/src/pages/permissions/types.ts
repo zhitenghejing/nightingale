@@ -12,5 +12,7 @@ export interface OperationType {
   ops: {
     name: string;
     cname: string;
+    level?: string;
+    business?: boolean;
   }[];
 }

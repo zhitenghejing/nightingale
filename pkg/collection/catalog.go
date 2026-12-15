@@ -358,7 +358,7 @@ func validLogo(value string) bool {
 	return err == nil && ((u.Scheme == "http" || u.Scheme == "https") && u.Host != "" || u.Scheme == "" && strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//"))
 }
 func (s *Store) SaveCatalogMetadata(scope Scope, id uint64, f CatalogMetadata) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)
@@ -388,7 +388,7 @@ func validateCatalogDefinition(d CatalogDefinition, publishing bool) error {
 	return validateDefinition(d, publishing)
 }
 func (s *Store) SaveCatalogDraft(scope Scope, id uint64, f CatalogDraftInput, publish bool) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	// Normalize numeric defaults even for callers using Go values.
@@ -567,7 +567,7 @@ func validatePublishedResources(doc templateDocument) error {
 	return nil
 }
 func (s *Store) SaveCategory(scope Scope, id string, f models.MonitorCategory) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	f.Name = strings.TrimSpace(f.Name)
@@ -648,7 +648,7 @@ func (s *Store) SaveCategory(scope Scope, id string, f models.MonitorCategory) e
 	})
 }
 func (s *Store) DeleteCategory(scope Scope, id string, version int64) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {
@@ -695,7 +695,7 @@ func catalogReferenced(tx *gorm.DB, id uint64) (bool, error) {
 }
 
 func (s *Store) DeleteCatalog(scope Scope, id uint64, version int64) error {
-	if !scope.Admin {
+	if !scope.Admin && !scope.CatalogWrite {
 		return denied()
 	}
 	return s.write(func(tx *gorm.DB) error {

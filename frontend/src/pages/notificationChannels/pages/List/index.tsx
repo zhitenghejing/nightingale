@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Space, Button, Switch, Modal, Input, message } from 'antd';
 import { NotificationOutlined, SearchOutlined } from '@ant-design/icons';
@@ -17,6 +18,7 @@ import { NS } from '../../constants';
 import { ChannelItem } from '../../types';
 
 export default function List() {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const pagination = usePagination({ PAGESIZE_KEY: 'notification-channels-pagesize' });
   const [loading, setLoading] = useState(false);
@@ -70,43 +72,49 @@ export default function List() {
             />
           </Space>
           <Space>
-            <Link to={`/${NS}/add`}>
-              <Button type='primary'>{t('common:btn.add')}</Button>
-            </Link>
-            <Button
-              onClick={() => {
-                Import({
-                  title: t('common:btn.import'),
-                  onOk: (data) => {
-                    try {
-                      const newData = JSON.parse(data);
-                      postItems(newData).then(() => {
-                        fetchData();
-                        message.success(t('common:success.import'));
-                      });
-                    } catch (e) {
-                      console.error(e);
-                    }
-                  },
-                });
-              }}
-            >
-              {t('common:btn.import')}
-            </Button>
-            <Button
-              onClick={() => {
-                if (selectedRows.length) {
-                  Export({
-                    title: t('common:btn.export'),
-                    data: JSON.stringify(selectedRows, null, 4),
+            {can('/notification-channels/add') && (
+              <Link to={`/${NS}/add`}>
+                <Button type='primary'>{t('common:btn.add')}</Button>
+              </Link>
+            )}
+            {can('/notification-channels/add') && (
+              <Button
+                onClick={() => {
+                  Import({
+                    title: t('common:btn.import'),
+                    onOk: (data) => {
+                      try {
+                        const newData = JSON.parse(data);
+                        postItems(newData).then(() => {
+                          fetchData();
+                          message.success(t('common:success.import'));
+                        });
+                      } catch (e) {
+                        console.error(e);
+                      }
+                    },
                   });
-                } else {
-                  message.warning(t('common:batch.not_select'));
-                }
-              }}
-            >
-              {t('common:btn.export')}
-            </Button>
+                }}
+              >
+                {t('common:btn.import')}
+              </Button>
+            )}
+            {can('/notification-channels/export') && (
+              <Button
+                onClick={() => {
+                  if (selectedRows.length) {
+                    Export({
+                      title: t('common:btn.export'),
+                      data: JSON.stringify(selectedRows, null, 4),
+                    });
+                  } else {
+                    message.warning(t('common:batch.not_select'));
+                  }
+                }}
+              >
+                {t('common:btn.export')}
+              </Button>
+            )}
           </Space>
         </div>
         <EnhancedTable
@@ -119,7 +127,7 @@ export default function List() {
               title: t('common:table.name'),
               dataIndex: 'name',
               render: (val, record) => {
-                return (
+                return can('/notification-channels/put') ? (
                   <Link
                     to={{
                       pathname: `/${NS}/edit/${record.id}`,
@@ -127,6 +135,8 @@ export default function List() {
                   >
                     {val}
                   </Link>
+                ) : (
+                  val
                 );
               },
             },
@@ -165,6 +175,7 @@ export default function List() {
               width: 100,
               render: (val, record) => (
                 <Switch
+                  disabled={!can('/notification-channels/put')}
                   checked={val}
                   size='small'
                   onChange={(checked) => {
@@ -191,6 +202,7 @@ export default function List() {
           rowActions={(record) => ({
             inline: [
               {
+                visible: can('/notification-channels/add'),
                 key: 'clone',
                 icon: 'copy',
                 text: t('common:btn.clone'),
@@ -199,6 +211,7 @@ export default function List() {
                 },
               },
               {
+                visible: can('/notification-channels/del'),
                 key: 'delete',
                 icon: 'delete',
                 text: t('common:btn.delete'),

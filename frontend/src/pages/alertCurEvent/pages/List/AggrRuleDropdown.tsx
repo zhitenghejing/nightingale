@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Input, Form, Modal, Switch, message, Button, Space, Tag, Select, Divider } from 'antd';
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export default function AggrRuleDropdown(props: Props) {
+  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { profile } = useContext(CommonStateContext);
   const { cardList, filter, setFilter, reloadRuleCards } = props;
@@ -52,14 +54,16 @@ export default function AggrRuleDropdown(props: Props) {
                 {menu}
                 <Divider style={{ margin: 0 }} />
                 <div className='text-right bg-transparent m-0 p-0'>
-                  <Button
-                    type='link'
-                    onClick={() => {
-                      setVisibleAggrRuleModal(true);
-                    }}
-                  >
-                    + {t('add_rule')}
-                  </Button>
+                  {can('/alert-aggr-views/put') && (
+                    <Button
+                      type='link'
+                      onClick={() => {
+                        setVisibleAggrRuleModal(true);
+                      }}
+                    >
+                      + {t('add_rule')}
+                    </Button>
+                  )}
                 </div>
               </>
             )}
@@ -73,7 +77,7 @@ export default function AggrRuleDropdown(props: Props) {
                         {item.cate === 0 ? t('common:public') : t('common:private')}
                       </Tag>
 
-                      {(item.cate === 1 || profile.admin) && (
+                      {can('/alert-aggr-views/put') && (item.cate === 1 || profile.admin) && (
                         <div className='flex gap-2'>
                           <EditOutlined
                             onClick={(e) => {

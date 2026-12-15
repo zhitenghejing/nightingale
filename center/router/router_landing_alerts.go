@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/gin-gonic/gin"
@@ -37,10 +38,21 @@ func landingPositiveQuery(c *gin.Context, name string, fallback int64) int64 {
 }
 
 func (rt *Router) landingAlertsScope(c *gin.Context) []int64 {
-	if managedWeb(c) || c.GetBool(lanReadonlyKey) {
+	if c.GetBool(lanReadonlyKey) {
 		ginx.Bomb(http.StatusForbidden, "forbidden")
 	}
 	group := landingPositiveQuery(c, "bgid", 0)
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
+		if !identity.LocalWeb {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		var requested []int64
+		if group > 0 {
+			requested = []int64{group}
+		}
+		// A nil scope means all groups, an explicitly empty one means none.
+		return append([]int64{}, rt.managedWebGroups(c, "/alert-cur-events", requested)...)
+	}
 	user := c.MustGet("user").(*models.User)
 	if user.IsAdmin() {
 		if group > 0 {

@@ -38,6 +38,8 @@ import './locale';
 
 const { confirm } = Modal;
 
+const isMapped = (user: User) => user.person_type === 'employee' || user.person_type === 'engineer';
+
 const Resource: React.FC = () => {
   const { t } = useTranslation('user');
   const [visible, setVisible] = useState<boolean>(false);
@@ -78,7 +80,7 @@ const Resource: React.FC = () => {
       title: t('account:profile.role'),
       dataIndex: 'roles',
       width: 120,
-      render: (text: []) => text.join(', '),
+      render: (text: string[]) => text?.join(', ') || '—',
     },
     {
       // belong 由 SSO 登录/同步流程写入，本地创建的账号后端返回空字符串
@@ -87,6 +89,12 @@ const Resource: React.FC = () => {
       width: 120,
       ellipsis: true,
       render: (text: string) => text || t('user.belong_local'),
+    },
+    {
+      title: t('user.person_type'),
+      dataIndex: 'person_type',
+      width: 120,
+      render: (type: User['person_type']) => type ? t('user.' + type) : '—',
     },
     {
       title: t('user.busi_groups'),
@@ -294,10 +302,10 @@ const Resource: React.FC = () => {
                     _.includes(perms, '/users/put')
                       ? { key: 'edit', icon: 'edit', text: t('common:btn.edit'), onClick: () => handleClick(ActionType.EditUser, record.id) }
                       : undefined,
-                    _.includes(perms, '/users/put')
+                    !isMapped(record) && _.includes(perms, '/users/put')
                       ? { key: 'reset', icon: 'settings', text: t('account:password.reset'), onClick: () => handleClick(ActionType.Reset, record.id) }
                       : undefined,
-                    _.includes(perms, '/users/put')
+                    record.username !== 'root' && _.includes(perms, '/users/put')
                       ? {
                           key: 'disabled',
                           icon: record.disabled ? 'claim' : 'unclaim',
@@ -317,7 +325,7 @@ const Resource: React.FC = () => {
                           },
                         }
                       : undefined,
-                    _.includes(perms, '/users/del')
+                    record.username !== 'root' && !isMapped(record) && _.includes(perms, '/users/del')
                       ? {
                           key: 'delete',
                           icon: 'delete',

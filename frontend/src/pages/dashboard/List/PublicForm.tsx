@@ -26,6 +26,7 @@ interface DashboardVariableConfig {
 }
 
 interface IProps {
+  managedSite?: boolean;
   boardId: number;
   busiGroups: BusinessGroup[];
   initialValues: PublicDashboardValues;
@@ -34,7 +35,7 @@ interface IProps {
 
 function PublicForm(props: IProps & ModalWrapProps) {
   const { t } = useTranslation('dashboard');
-  const { visible, destroy, boardId, busiGroups, initialValues, onOk } = props;
+  const { visible, destroy, boardId, busiGroups, initialValues, onOk, managedSite } = props;
   const [form] = Form.useForm();
   const publicVal = Form.useWatch('public', form);
   const publicCate = Form.useWatch('public_cate', form);
@@ -54,8 +55,7 @@ function PublicForm(props: IProps & ModalWrapProps) {
     return item.type === 'hostIdent';
   });
   // 读不到配置一律按「不确定 → 不允许匿名」处理
-  const hostIdentState: HostIdentState =
-    configState === 'checking' ? 'checking' : configState === 'failed' || hasHostIdentVariable ? 'blocked' : 'allowed';
+  const hostIdentState: HostIdentState = configState === 'checking' ? 'checking' : configState === 'failed' || hasHostIdentVariable ? 'blocked' : 'allowed';
 
   useEffect(() => {
     if (boardId) {
@@ -172,6 +172,7 @@ function PublicForm(props: IProps & ModalWrapProps) {
         form={form}
         initialValues={{
           ...initialValues,
+          ...(managedSite && !initialValues.public_cate ? { public: 0, public_cate: 1 } : {}),
           bgids: initialValues.bgids || [], // TODO 兼容接口返回的 null 值
         }}
       >
@@ -185,7 +186,7 @@ function PublicForm(props: IProps & ModalWrapProps) {
           <>
             <Form.Item label={t('public.public_cate')} name='public_cate'>
               <Radio.Group>
-                <Radio value={0}>{t('public.cate.0')}</Radio>
+                {!managedSite && <Radio value={0}>{t('public.cate.0')}</Radio>}
                 <Radio value={1}>{t('public.cate.1')}</Radio>
                 <Radio value={2}>{t('public.cate.2')}</Radio>
               </Radio.Group>
@@ -213,7 +214,7 @@ function PublicForm(props: IProps & ModalWrapProps) {
       </Form>
       {/* 匿名访问在新版本由限时分享链接承载，故仅在该类型下展开链接生成器；
           「不公开」等其他类型如需临时分享，走仪表盘详情页的分享入口 */}
-      {publicVal === 1 && publicCate === 0 && (
+      {!managedSite && publicVal === 1 && publicCate === 0 && (
         <>
           <Divider style={{ margin: '16px 0 12px' }} />
           <div className='mb-1'>

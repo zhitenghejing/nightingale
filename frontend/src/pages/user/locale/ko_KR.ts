@@ -1,6 +1,10 @@
 const ko_KR = {
   "delete_confirm": "삭제할까요?",
   "user": {
+    "person_type": "사용자 유형",
+    "engineer": "ZT 엔지니어",
+    "employee": "직원",
+    "local_admin": "로컬 관리자",
     "title": "사용자 관리",
     "search_placeholder": "사용자 이름, 이메일 또는 휴대전화 번호",
     "create": "사용자 만들기",

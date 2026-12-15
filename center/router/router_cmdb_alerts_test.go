@@ -76,3 +76,27 @@ func TestCMDBRackAlertsAssociateIPAndRespectAccess(t *testing.T) {
 	require.NoError(t, db.Delete(&models.AlertCurEvent{}, 10).Error)
 	require.EqualValues(t, 3, load("collection-reader")[switchID][0].Severity)
 }
+
+func TestCMDBRolePermissionsSeparateRecoveryAndPurge(t *testing.T) {
+	r, rt, _, _ := collectionRouterFixture(t)
+	store := &cmdb.Store{DB: rt.Ctx.DB}
+	require.NoError(t, store.Migrate())
+	rt.CMDB = &cmdb.API{Store: store}
+	rt.configCMDB(r)
+	const user = "collection-reader"
+	call := func(method, path string) int { return collectionCall(r, method, "/api/cmdb/"+path, nil, user).Code }
+	require.Equal(t, 403, call("GET", "devices"))
+	require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", []string{"/targets/cmdb", "/targets/cmdb/put", "/targets/cmdb/del"}))
+	require.Equal(t, 200, call("GET", "devices"))
+	require.Equal(t, 403, call("POST", "purge"))
+	require.Equal(t, 403, call("POST", "restore"))
+	require.Equal(t, 403, call("GET", "acl"))
+	require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", []string{"/targets/cmdb", "/targets/cmdb/purge", "/targets/cmdb/restore"}))
+	require.NotEqual(t, 403, call("POST", "purge"))
+	require.NotEqual(t, 403, call("POST", "restore"))
+	require.Equal(t, 403, call("POST", "delete"))
+	require.NoError(t, models.RoleOperationBind(rt.Ctx, "CollectionReader", nil))
+	require.Equal(t, 403, call("GET", "devices"))
+	require.NoError(t, rt.Ctx.DB.Create(&cmdb.Access{UserID: 2, Read: true}).Error)
+	require.Equal(t, 200, call("GET", "devices"))
+}

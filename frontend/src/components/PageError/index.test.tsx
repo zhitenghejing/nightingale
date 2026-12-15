@@ -38,6 +38,12 @@ describe('PageError', () => {
     getAdminList.mockResolvedValue([]);
   });
 
+  it('does not query an administrator roster on a managed site', () => {
+    render(<PageError status={403} skipAdminLookup />);
+    expect(getAdminList).not.toHaveBeenCalled();
+    expect(screen.getByText('403.contact_admin')).toBeTruthy();
+  });
+
   it('renders the 404 copy', () => {
     render(<PageError status={404} />);
 

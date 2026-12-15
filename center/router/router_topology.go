@@ -29,7 +29,7 @@ func (rt *Router) configTopologyRoutes(pages *gin.RouterGroup) {
 	manage := group.Group("", rt.perm(topology.PermissionManage))
 	manage.POST("", rt.topologyUpload(false))
 	manage.PUT("/:id", rt.topologyUpdate)
-	manage.DELETE("/:id", rt.topologyDelete)
+	group.DELETE("/:id", rt.perm("/targets/topology/del"), rt.topologyDelete)
 	manage.POST("/:id/versions", rt.topologyUpload(true))
 	manage.POST("/:id/versions/:version/preview", rt.topologyAttachPreview)
 	manage.POST("/:id/versions/:version/retry", rt.topologyRetry)

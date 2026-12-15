@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React from 'react';
 import { Form, Button } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
@@ -10,6 +11,7 @@ import './style.less';
 export const name = ['rule_config', 'event_relabel_config'];
 
 export default function PrometheusV2() {
+  const can = useCanOperate();
   const { t } = useTranslation('alertRules');
 
   return (
@@ -35,7 +37,7 @@ export default function PrometheusV2() {
           </div>
         )}
       </Form.List>
-      <TestModal />
+      {can('/alert-rules/test') && <TestModal />}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import './style.less';
 import { HostKeyConfirmationCancelled } from '@/pages/remoteAccess/hostKeys';
 import SSHSettings, { SSHSettingsHandle } from '@/pages/remoteAccess/SSHSettings';
@@ -10,7 +11,18 @@ import { api as inventory } from '@/pages/cmdb/api';
 import type { Device as Asset } from '@/pages/cmdb/model';
 import { collectionRequest, CollectorOption, Credential, Device, getCollectorOptions, getCredentials, Probe, requestKey, saveDevice } from '@/services/collection';
 import TemplateSelection, { legacyFields, resetTemplateParameters } from './TemplateSelection';
-import { activeFields, adapterNames, Catalog, CatalogEntry, entryDefinition, executionNames, getCatalog, getCatalogEntry, NotificationPreset, PackResource } from '@/pages/builtInComponents/catalog';
+import {
+  activeFields,
+  adapterNames,
+  Catalog,
+  CatalogEntry,
+  entryDefinition,
+  executionNames,
+  getCatalog,
+  getCatalogEntry,
+  NotificationPreset,
+  PackResource,
+} from '@/pages/builtInComponents/catalog';
 import TemplateFields from './TemplateFields';
 import { getItems as getNotificationRules } from '@/pages/notificationRules/services';
 import { RequestMethod } from '@/store/common';
@@ -21,6 +33,7 @@ interface Props {
   onSaved: (d: Device) => void;
 }
 export default function DeviceEditor({ device, onClose, onSaved }: Props) {
+  const can = useCanOperate();
   const { t } = useTranslation('collection');
   const { owner: savedOwner, ...otherLabels } = device?.labels || {};
   const { busiGroups, profile: account, perms } = useContext(CommonStateContext);
@@ -85,7 +98,8 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
   const fieldSchema = chosen || selectedVersion ? selectedDefinition?.fields || (device && selectedVersion === device.template_version_id ? legacyFields : []) : [];
   const retainedSnapshot = !!device && selectedVersion === device.template_version_id;
   const activeEntry = fullEntry?.component_id === chosen?.component_id ? fullEntry || chosen : chosen;
-  const canBind = retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql', 'ssh'].includes(activeEntry.published.definition.adapter)));
+  const canBind =
+    retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql', 'ssh'].includes(activeEntry.published.definition.adapter)));
   const fetchOptions = () =>
     Promise.all([getCollectorOptions(), getCredentials(), getCatalog()])
       .then(([cs, cr, catalogData]) => {
@@ -205,11 +219,14 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
         <Space>
           <Button onClick={onClose}>{t('cancel')}</Button>
           {step > 0 && <Button onClick={() => setStep(step - 1)}>上一步</Button>}
-          {step === 0 && canBind && ['snmp_v2c', 'mysql', 'ssh'].includes(selectedDefinition?.adapter || '') && (
-            <Button disabled={!!probe && probe.state !== 'cleaned'} loading={busy} onClick={test}>
-              {t('test')}
-            </Button>
-          )}
+          {step === 0 &&
+            canBind &&
+            ['snmp_v2c', 'mysql', 'ssh'].includes(selectedDefinition?.adapter || '') &&
+            (can('/collection/probe') ? (
+              <Button disabled={!!probe && probe.state !== 'cleaned'} loading={busy} onClick={test}>
+                {t('test')}
+              </Button>
+            ) : null)}
           {step < 2 ? (
             <Button
               type='primary'
@@ -285,8 +302,17 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
         <div className='collection-wizard-layout'>
           <div>
             <div style={{ display: step === 0 ? undefined : 'none' }}>
-              <Form.Item name='collector_id' label={t('collector')} rules={[{ required: true }]} extra={device && collectorId && collectorId !== device.collector_id ? '更换采集器前，请先停用设备，等待旧任务撤回确认及观察期结束后再保存。' : undefined}>
-                <Select showSearch optionFilterProp='label' options={collectors.map((c) => ({ label: `${c.name}${c.name === c.agent_ident ? '' : ' (' + c.agent_ident + ')'}${c.enabled ? '' : ' · 已停用'}`, value: c.id, disabled: !c.enabled }))} />
+              <Form.Item
+                name='collector_id'
+                label={t('collector')}
+                rules={[{ required: true }]}
+                extra={device && collectorId && collectorId !== device.collector_id ? '更换采集器前，请先停用设备，等待旧任务撤回确认及观察期结束后再保存。' : undefined}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp='label'
+                  options={collectors.map((c) => ({ label: `${c.name}${c.name === c.agent_ident ? '' : ' (' + c.agent_ident + ')'}${c.enabled ? '' : ' · 已停用'}`, value: c.id, disabled: !c.enabled }))}
+                />
               </Form.Item>
               <Form.Item label='指标数据源'>
                 <Input readOnly value={collectors.find((c) => c.id === collectorId)?.datasource_id || ''} placeholder='随执行采集器的数据源绑定' />
@@ -319,7 +345,11 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                   description={
                     <div>
                       <p>接入方式：{executionNames[chosen.onboarding?.execution || selectedDefinition?.execution || 'collector'] || '按采集说明配置'}</p>
-                      <ul>{(chosen.onboarding?.issues || ['尚未发布监控包']).map((issue) => <li key={issue}>{issue}</li>)}</ul>
+                      <ul>
+                        {(chosen.onboarding?.issues || ['尚未发布监控包']).map((issue) => (
+                          <li key={issue}>{issue}</li>
+                        ))}
+                      </ul>
                       <p>下方展示此模板的表单草稿，尚不能保存或下发采集。请在模板中心补齐并发布监控包。</p>
                     </div>
                   }
@@ -328,7 +358,9 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
               {chosen && !canBind && (
                 <Collapse className='mb-3'>
                   <Collapse.Panel header='查看原模板的采集说明、仪表盘与告警规则' key={`guide-${chosen.component_id}`}>
-                    <p>指标说明 {pack?.metrics.length || 0} 项；仪表盘 {pack?.dashboards.length || 0} 份；告警规则 {pack?.alerts.length || 0} 条。</p>
+                    <p>
+                      指标说明 {pack?.metrics.length || 0} 项；仪表盘 {pack?.dashboards.length || 0} 份；告警规则 {pack?.alerts.length || 0} 条。
+                    </p>
                     <p>仪表盘：{pack?.dashboards.map((r) => r.name).join('、') || '待补齐'}</p>
                     <p>告警规则：{pack?.alerts.map((r) => r.name).join('、') || '待补齐'}</p>
                     <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 420, overflow: 'auto' }}>{loadingPack ? '加载采集说明…' : pack?.readme || '此模板尚未配置采集说明'}</pre>
@@ -653,7 +685,15 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
               <br />
               告警规则与通知方案
             </p>
-            <Tag>{chosen?.published ? `发布 v${chosen.published.version}` : chosen ? '草稿 · 待接入' : device?.profile?.catalog ? `绑定 v${device.profile.catalog.version}` : '尚未选择模板'}</Tag>
+            <Tag>
+              {chosen?.published
+                ? `发布 v${chosen.published.version}`
+                : chosen
+                ? '草稿 · 待接入'
+                : device?.profile?.catalog
+                ? `绑定 v${device.profile.catalog.version}`
+                : '尚未选择模板'}
+            </Tag>
           </aside>
         </div>
       </Form>
@@ -664,18 +704,19 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
           description={
             <>
               <p>{t('probe_hint')}</p>
-              {probe.state !== 'cleaned' && (
-                <Button
-                  onClick={() =>
-                    collectionRequest(`probes/${probe.id}`, RequestMethod.Delete)
-                      .then(() => collectionRequest(`probes/${probe.id}`))
-                      .then(setProbe)
-                      .catch((e) => setError(e.message))
-                  }
-                >
-                  {t('test_cancel')}
-                </Button>
-              )}
+              {probe.state !== 'cleaned' &&
+                (can('/collection/probe') ? (
+                  <Button
+                    onClick={() =>
+                      collectionRequest(`probes/${probe.id}`, RequestMethod.Delete)
+                        .then(() => collectionRequest(`probes/${probe.id}`))
+                        .then(setProbe)
+                        .catch((e) => setError(e.message))
+                    }
+                  >
+                    {t('test_cancel')}
+                  </Button>
+                ) : null)}
             </>
           }
         />

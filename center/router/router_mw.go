@@ -97,37 +97,34 @@ func (rt *Router) agentOAuthScope() gin.HandlerFunc {
 
 // setAuthUser 把认证结果写入请求上下文。账号被禁用时在这里统一拒绝，
 // 于是 session、固定 token、OAuth token 几种入口都会立刻失效，不必等 token 过期。
-// 这里直接读库而不是查用户缓存：缓存以 count(*) 与 max(update_at) 判断是否需要同步，
-// update_at 只有秒级精度，禁用若与上一次用户变更落在同一秒，两个统计值都不变，
-// 同步会被一直跳过，禁用迟迟不生效。取单列的主键查询，代价与 user() 里那次读库同级。
+// 每个请求读取最新用户状态及角色，避免缓存和旧会话延迟撤权。
 func (rt *Router) setAuthUser(c *gin.Context, userid int64, username string) {
-	exists, disabled, err := models.UserStatusById(rt.Ctx, userid)
-	if err != nil {
-		logger.Warningf("failed to check user(id=%d) status: %v", userid, err)
+	user, err := models.UserGetById(rt.Ctx, userid)
+	if err != nil || user == nil {
 		ginx.Bomb(http.StatusUnauthorized, "unauthorized")
 	}
-
-	// 账号已删除但 token 还没过期：不能放行，否则重建的同名账号会被旧凭证接管
-	if !exists {
-		ginx.Bomb(http.StatusUnauthorized, "unauthorized")
-	}
-
-	if disabled {
+	if user.IsDisabled() {
 		ginx.Bomb(http.StatusUnauthorized, models.ErrUserDisabled)
 	}
-
-	allowed, readOnly := rt.siteLANAccess(c, userid, c.GetBool(managedLANSessionKey), c.GetUint64(lanVersionKey), true)
-	if !allowed {
+	if c.GetBool(managedLANSessionKey) {
+		if !rt.Center.SiteAccess.Enable || rt.SiteAccess == nil {
+			ginx.Bomb(http.StatusUnauthorized, "site access is no longer available")
+		}
+		verified, readOnly, err := rt.SiteAccess.EmployeeSession(c.Request.Context(), user, c.GetUint64(lanVersionKey), true)
+		if err != nil {
+			ginx.Bomb(http.StatusUnauthorized, "site access is no longer available")
+		}
+		if readOnly {
+			if !safeLANRead(c.Request.Method, c.FullPath()) && c.FullPath() != "/api/n9e/auth/logout" {
+				ginx.Bomb(http.StatusForbidden, "site access is temporarily read-only")
+			}
+			c.Set(lanReadonlyKey, true)
+		}
+		c.Request = c.Request.WithContext(verified)
+	} else if allowed, _ := rt.siteLANAccess(c, userid, false, 0, false); !allowed {
 		ginx.Bomb(http.StatusUnauthorized, "site access is no longer available")
 	}
-	if readOnly {
-		if !safeLANRead(c.Request.Method, c.FullPath()) {
-			ginx.Bomb(http.StatusForbidden, "site access is temporarily read-only")
-		}
-		c.Set(lanReadonlyKey, true)
-	}
-	c.Set("userid", userid)
-	c.Set("username", username)
+	rt.authorizeBusiness(c, user)
 }
 
 // tokenAuth 支持两种方式的认证，固定 token 和 jwt token
@@ -269,7 +266,9 @@ func (rt *Router) user() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var user *models.User
 		var err error
-		if id, ok := c.Get("userid"); ok {
+		if authenticated, ok := c.Get("user"); ok {
+			user, _ = authenticated.(*models.User)
+		} else if id, ok := c.Get("userid"); ok {
 			user, err = models.UserGetById(rt.Ctx, id.(int64))
 		} else {
 			user, err = models.UserGetByUsername(rt.Ctx, c.MustGet("username").(string))
@@ -335,7 +334,7 @@ func (rt *Router) bgrw() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		me := c.MustGet("user").(*models.User)
 		gid := ginx.UrlParamInt64(c, "id")
-		checkManagedWebGroup(c, gid)
+		checkManagedWebWriteGroup(c, gid)
 		bg := BusiGroup(rt.Ctx, gid)
 
 		can, err := me.CanDoBusiGroup(rt.Ctx, bg, "rw")
@@ -352,7 +351,7 @@ func (rt *Router) bgrw() gin.HandlerFunc {
 
 // bgrwCheck 要逐渐替换掉bgrw方法，更安全
 func (rt *Router) bgrwCheck(c *gin.Context, bgid int64) {
-	checkManagedWebGroup(c, bgid)
+	checkManagedWebWriteGroup(c, bgid)
 	me := c.MustGet("user").(*models.User)
 	bg := BusiGroup(rt.Ctx, bgid)
 
@@ -434,11 +433,8 @@ func (rt *Router) perm(operation string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		me := c.MustGet("user").(*models.User)
 
-		can, err := me.CheckPerm(rt.Ctx, operation)
-		ginx.Dangerous(err)
-
-		if !can {
-			ginx.Bomb(http.StatusForbidden, "forbidden")
+		if c.GetString(checkedOperation) != operation {
+			rt.requireOperation(me, operation)
 		}
 
 		c.Next()

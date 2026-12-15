@@ -3,8 +3,10 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -22,6 +24,11 @@ func checkAnnotationPermission(c *gin.Context, ctx *ctx.Context, dashboardId int
 		ginx.Bomb(http.StatusNotFound, "dashboard not found")
 	}
 
+	checkManagedWebGroup(c, dashboard.GroupId)
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok &&
+		identity.LocalWeb && !slices.Contains(identity.WriteGroups, dashboard.GroupId) {
+		ginx.Bomb(http.StatusForbidden, "forbidden")
+	}
 	bg := BusiGroup(ctx, dashboard.GroupId)
 	me := c.MustGet("user").(*models.User)
 	can, err := me.CanDoBusiGroup(ctx, bg, "rw")
@@ -51,6 +58,12 @@ func (rt *Router) dashAnnotationAdd(c *gin.Context) {
 
 func (rt *Router) dashAnnotationGets(c *gin.Context) {
 	dashboardId := ginx.QueryInt64(c, "dashboard_id")
+	if managedWeb(c) {
+		rt.auth()(c)
+		rt.user()(c)
+		rt.perm("/dashboards")(c)
+		rt.bgroCheck(c, rt.Board(dashboardId).GroupId)
+	}
 	from := ginx.QueryInt64(c, "from")
 	to := ginx.QueryInt64(c, "to")
 	limit := ginx.QueryInt(c, "limit", 100)
@@ -68,6 +81,9 @@ func (rt *Router) dashAnnotationPut(c *gin.Context) {
 	ginx.Dangerous(err)
 
 	checkAnnotationPermission(c, rt.Ctx, annotation.DashboardId)
+	if managedWeb(c) && f.DashboardId != annotation.DashboardId {
+		checkAnnotationPermission(c, rt.Ctx, f.DashboardId)
+	}
 
 	f.Id = id
 	f.UpdateAt = time.Now().Unix()

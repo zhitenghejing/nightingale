@@ -14,13 +14,15 @@
  * limitations under the License.
  *
  */
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Divider, Tag, Row, Col, Button, Card } from 'antd';
 import { ColumnProps } from 'antd/lib/table';
 import _ from 'lodash';
 import { useTranslation } from 'react-i18next';
 
+import { CommonStateContext } from '@/App';
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import request from '@/utils/request';
 import api from '@/utils/api';
 import AutoRefresh from '@/components/TimeRangePicker/AutoRefresh';
@@ -49,6 +51,13 @@ const taskResultCls = 'job-task-result';
 
 const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAlias, initialOutputMode, onOutputOpen, onOutputClose }) => {
   const { t } = useTranslation('common');
+  const can = useCanOperate();
+  const canExecute = can('/job-tasks/add');
+  const { profile } = useContext(CommonStateContext);
+  const managed = profile?.person_type === 'employee' || profile?.person_type === 'engineer';
+  const canViewOutput = !managed || canExecute;
+  const canUpdate = can('/job-tasks/put') && canViewOutput;
+  const canClone = canExecute && !hideCloneTask;
   const [activeStatus, setActiveStatus] = useState<string[]>();
   const [data, setData] = useState({} as any);
   const [hosts, setHosts] = useState<HostItem[]>([]);
@@ -68,6 +77,7 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
         setData({
           ...data.dat.meta,
           action: data.dat.action,
+          group_id: data.dat.group_id,
         });
         setHosts(data.dat.hosts);
       })
@@ -81,7 +91,7 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
   }, []);
 
   useEffect(() => {
-    if (initialOutputMode) {
+    if (canViewOutput && initialOutputMode) {
       setOutputDrawer({ visible: true, host: initialOutputMode.host, outputType: initialOutputMode.outputType });
     }
   }, []);
@@ -154,7 +164,9 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
         return <Tag>{text}</Tag>;
       },
     },
-    {
+  ];
+  if (canViewOutput) {
+    columns.push({
       title: t('task.output'),
       render: (_text, record) => {
         return (
@@ -179,8 +191,8 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
           </span>
         );
       },
-    },
-  ];
+    });
+  }
 
   return (
     <>
@@ -200,31 +212,35 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
           <Row style={{ marginBottom: 20 }}>
             <Col span={18}>
               <div>
-                <a
-                  onClick={() => {
-                    setOutputDrawer({ visible: true, outputType: 'stdout' });
-                    onOutputOpen?.({ outputType: 'stdout' });
-                  }}
-                >
-                  stdouts
-                </a>
-                <Divider type='vertical' />
-                <a
-                  onClick={() => {
-                    setOutputDrawer({ visible: true, outputType: 'stderr' });
-                    onOutputOpen?.({ outputType: 'stderr' });
-                  }}
-                >
-                  stderrs
-                </a>
-                <Divider type='vertical' />
+                {canViewOutput && (
+                  <>
+                    <a
+                      onClick={() => {
+                        setOutputDrawer({ visible: true, outputType: 'stdout' });
+                        onOutputOpen?.({ outputType: 'stdout' });
+                      }}
+                    >
+                      stdouts
+                    </a>
+                    <Divider type='vertical' />
+                    <a
+                      onClick={() => {
+                        setOutputDrawer({ visible: true, outputType: 'stderr' });
+                        onOutputOpen?.({ outputType: 'stderr' });
+                      }}
+                    >
+                      stderrs
+                    </a>
+                    <Divider type='vertical' />
+                  </>
+                )}
                 <a onClick={() => setMetaDrawerVisible(true)}>{metaAlias ?? t('task.meta')}</a>
-                {!hideCloneTask && <Divider type='vertical' />}
-                {!hideCloneTask && <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}` }}>{t('task.clone')}</Link>}
+                {canClone && <Divider type='vertical' />}
+                {canClone && <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}&gid=${busiId}` }}>{t('task.clone')}</Link>}
               </div>
             </Col>
             <Col span={6} className='textAlignRight'>
-              {!data.done ? (
+              {canUpdate && !data.done ? (
                 <span>
                   {data.action === 'start' ? (
                     <Button className='success-btn' onClick={() => handleTaskAction('pause')}>
@@ -251,7 +267,7 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
             columns={columns as any}
             dataSource={hosts}
             loading={loading}
-            {...(!data.done
+            {...(canUpdate && !data.done
               ? {
                   rowActions: (record) => ({
                     inline: [
@@ -290,7 +306,7 @@ const ResultContent: React.FC<Props> = ({ taskId, busiId, hideCloneTask, metaAli
         title={`${data.title} - ${outputDrawer.host ? `${outputDrawer.host} - ` : ''}${outputDrawer.outputType}`}
         onOutputClose={onOutputClose}
       />
-      <MetaDrawer visible={metaDrawerVisible} onClose={() => setMetaDrawerVisible(false)} data={data} hosts={hosts} taskId={taskId} hideCloneTask={hideCloneTask} />
+      <MetaDrawer visible={metaDrawerVisible} onClose={() => setMetaDrawerVisible(false)} data={data} hosts={hosts} taskId={taskId} hideCloneTask={!canClone} />
     </>
   );
 };

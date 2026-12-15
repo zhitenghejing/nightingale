@@ -1,8 +1,13 @@
 package models
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/ccfos/nightingale/v6/pkg/ctx"
 	"github.com/pkg/errors"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Role struct {
@@ -39,12 +44,25 @@ func (r *Role) Add(ctx *ctx.Context) error {
 		return errors.New("role name already exists")
 	}
 
-	return DB(ctx).Create(r).Error
+	return DB(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := unusedRoleName(tx, r.Name); err != nil {
+			return err
+		}
+		return tx.Create(r).Error
+	})
 }
 
 // 删除角色
 func (r *Role) Del(ctx *ctx.Context) error {
-	return DB(ctx).Delete(r).Error
+	return r.withLockedRole(ctx, func(tx *gorm.DB) error {
+		if err := roleUnassigned(tx, r.Name); err != nil {
+			return err
+		}
+		if err := tx.Where("role_name = ?", r.Name).Delete(&RoleOperation{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(r).Error
+	})
 }
 
 // 更新角色
@@ -68,4 +86,65 @@ func RoleGet(ctx *ctx.Context, where string, args ...interface{}) (*Role, error)
 
 func RoleCount(ctx *ctx.Context, where string, args ...interface{}) (num int64, err error) {
 	return Count(DB(ctx).Model(&Role{}).Where(where, args...))
+}
+
+// Role grants and the space-delimited user memberships both reference
+// the name. Never let another role inherit stale bindings on name reuse.
+func roleUnassigned(tx *gorm.DB, name string) error {
+	var values []string
+	if err := tx.Model(&User{}).Distinct("roles").Pluck("roles", &values).Error; err != nil {
+		return err
+	}
+	for _, value := range values {
+		if slices.Contains(strings.Fields(value), name) {
+			return errors.New("role is assigned to users")
+		}
+	}
+	return nil
+}
+
+func unusedRoleName(tx *gorm.DB, name string) error {
+	if err := roleUnassigned(tx, name); err != nil {
+		return err
+	}
+	exists, err := Exists(tx.Model(&RoleOperation{}).Where("role_name = ?", name))
+	if err != nil {
+		return err
+	}
+	if exists {
+		return errors.New("role name has existing permissions")
+	}
+	return nil
+}
+
+func (r *Role) withLockedRole(ctx *ctx.Context, apply func(*gorm.DB) error) error {
+	return DB(ctx).Transaction(func(tx *gorm.DB) error {
+		var current Role
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, r.Id).Error; err != nil {
+			return err
+		}
+		if current.Name != r.Name {
+			return errors.New("role changed; reload and retry")
+		}
+		return apply(tx)
+	})
+}
+
+// UpdateDefinition keeps a role's settings on rename. Require reassignment
+// first so an offline or disabled account never inherits an unrelated role.
+func (r *Role) UpdateDefinition(ctx *ctx.Context, name, note string) error {
+	return r.withLockedRole(ctx, func(tx *gorm.DB) error {
+		if name != r.Name {
+			if err := roleUnassigned(tx, r.Name); err != nil {
+				return err
+			}
+			if err := unusedRoleName(tx, name); err != nil {
+				return err
+			}
+			if err := tx.Model(&RoleOperation{}).Where("role_name = ?", r.Name).Update("role_name", name).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&Role{}).Where("id = ?", r.Id).Updates(map[string]any{"name": name, "note": note}).Error
+	})
 }

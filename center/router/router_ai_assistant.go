@@ -15,6 +15,7 @@ import (
 	"github.com/ccfos/nightingale/v6/aiagent/chat"
 	"github.com/ccfos/nightingale/v6/aiagent/llm"
 	agenttools "github.com/ccfos/nightingale/v6/aiagent/tools" // register builtin tools
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
 	"github.com/ccfos/nightingale/v6/storage"
@@ -162,7 +163,34 @@ func (rt *Router) assistantMessageNew(c *gin.Context) {
 	// output to the UI language (see chat.LanguageDirective).
 	lang := c.GetHeader("X-Language")
 
-	result, status, err := rt.StartAssistantMessage(me.Id, chat, req.Query, lang)
+	var reauthorize func(context.Context) bool
+	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok && identity.LocalWeb {
+		// Managed chat uses the existing restricted document toolset. The
+		// general agent's native and external tools have independent ACLs.
+		req.Query.Mode = "knowledge_qa"
+		req.Query.Action = models.AssistantAction{}
+		reauthorize = func(ctx context.Context) bool {
+			if identity.Recheck(ctx) != nil {
+				return false
+			}
+			user, err := models.UserGetById(rt.Ctx, identity.UserID)
+			if err != nil || user == nil || user.IsDisabled() || user.IsAdmin() {
+				return false
+			}
+			for _, operation := range []string{"/nightingale-ai", "/archives", "/ops/knowledge"} {
+				allowed, err := user.CheckPerm(rt.Ctx, operation)
+				if err != nil || !allowed {
+					return false
+				}
+			}
+			return true
+		}
+		if !reauthorize(c.Request.Context()) {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+			return
+		}
+	}
+	result, status, err := rt.startAssistantMessage(me.Id, chat, req.Query, lang, reauthorize)
 	if err != nil {
 		// Business errors (status != 0, e.g. 409 busy) keep their explicit
 		// status code via Bomb. System errors (status == 0) fall through to

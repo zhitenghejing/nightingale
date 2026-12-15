@@ -2,6 +2,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { CommonStateContext } from '@/App';
 import HeaderActions from './HeaderActions';
 import { getPayloadByUUID } from '../services';
 import ImportDashboard from './Import';
@@ -14,7 +15,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/App', () => {
   const React = require('react');
   return {
-    CommonStateContext: React.createContext({ busiGroups: [{ id: 1, name: '默认业务组' }] }),
+    CommonStateContext: React.createContext({ perms: ['/dashboards/add', '/components/export'], busiGroups: [{ id: 1, name: '默认业务组' }] }),
   };
 });
 
@@ -81,4 +82,18 @@ describe('模板仪表盘详情页操作', () => {
       });
     });
   });
+});
+
+it.each([
+  [['/components'], false, false],
+  [['/components', '/components/export'], false, true],
+  [['/components', '/dashboards/add'], true, false],
+] as [string[], boolean, boolean][])('模板按权限分别显示导入和导出 %j', (perms, showImport, showExport) => {
+  render(
+    <CommonStateContext.Provider value={{ perms, busiGroups: [] } as any}>
+      <HeaderActions uuid={101} />
+    </CommonStateContext.Provider>,
+  );
+  expect(!!screen.queryByLabelText('import_to_buisGroup')).toBe(showImport);
+  expect(!!screen.queryByLabelText('common:btn.export')).toBe(showExport);
 });

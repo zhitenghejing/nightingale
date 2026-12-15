@@ -67,7 +67,7 @@ export default function MetaDrawer(props: Props) {
       }
       footer={
         !hideCloneTask && (
-          <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}` }}>
+          <Link to={{ pathname: '/job-tasks/add', search: `task=${taskId}&gid=${data?.group_id || ''}` }}>
             <Button type='primary'>{t('task.clone.new')}</Button>
           </Link>
         )

@@ -2,17 +2,21 @@ package router
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"html/template"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -22,36 +26,45 @@ const (
 	lanAdminReturnTTL = 5 * time.Minute
 )
 
-var brandedLANLoginPage = template.Must(template.New("branded-lan-login").Parse(`<!doctype html>
-<html lang="{{.Language}}">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>致腾慧运维</title>
-<style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,#153347,#152737,#1d2849);color:#edf5ff;font:16px/1.5 system-ui,sans-serif}
-main{max-width:36rem;padding:32px;text-align:center}h1{font-size:1.6rem;margin:0 0 12px}p{margin:0 0 24px}a{display:inline-block;margin:4px;padding:9px 16px;border:1px solid #a793df;border-radius:8px;color:#f0e9ff}a:first-of-type{background:#6452a4}a:focus-visible{outline:2px solid white;outline-offset:3px}
-</style>
-<main>
-<h1>{{.Heading}}</h1>
-<p>{{.Description}}</p>
-<a id="login-destination" href="{{.Destination}}">{{.Continue}}</a>
-<a href="{{.LocalLogin}}">{{.Admin}}</a>
-</main>
-</html>`))
+//go:embed login_choice.html
+var loginChoiceHTML string
+
+var brandedLANLoginPage = template.Must(template.New("branded-lan-login").Parse(loginChoiceHTML))
 
 type brandedLANLoginCopy struct {
 	Language    string
-	Heading     string
-	Description string
-	Continue    string
-	Admin       string
 	Destination string
 	LocalLogin  string
+	Nonce       string
+	Preconnect  []string
+	Expired     bool
+}
+
+func (page brandedLANLoginCopy) Text(zh, en string) string {
+	if page.Language == "zh-CN" {
+		return zh
+	}
+	return en
 }
 
 type managedOIDCLogin struct {
-	callbackOrigin string
-	lanAdminOrigin string
+	callbackOrigin      string
+	lanAdminOrigin      string
+	authorizationOrigin string
+}
+
+// Only bare, configured HTTPS origins may enter a connection hint or a CSP
+// directive. Never prefetch a launch URL or initiate a browser flow here.
+var loginHintOrigin = regexp.MustCompile(`^https://([a-z0-9.-]+|\[[a-f0-9:]+\])(:[0-9]+)?$`)
+
+func (login managedOIDCLogin) connectionHints(current string) []string {
+	var hints []string
+	for _, origin := range []string{login.callbackOrigin, login.authorizationOrigin} {
+		if origin != current && loginHintOrigin.MatchString(origin) && !slices.Contains(hints, origin) {
+			hints = append(hints, origin)
+		}
+	}
+	return hints
 }
 
 func httpLoginOrigin(u *url.URL) string {
@@ -65,14 +78,29 @@ func httpLoginOrigin(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
+// Keep the discovery response, direct redirect and callback under the same
+// policy. An unavailable managed site must never fall back to username login.
+func (rt *Router) browserOIDCEnabled() bool {
+	site := rt.Center.SiteAccess
+	if !site.StandaloneOIDCEnabled() && !(site.Enable && rt.SiteAccess != nil) {
+		return false
+	}
+	if rt.Sso == nil || rt.Sso.OIDC == nil {
+		return false
+	}
+	client := rt.Sso.OIDC
+	client.RLock()
+	defer client.RUnlock()
+	return client.Enable && client.Provider != nil
+}
+
 func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
-	if !rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || rt.SiteAccess == nil ||
-		rt.Sso == nil || rt.Sso.OIDC == nil {
+	if !rt.Center.SiteAccess.Enable || !rt.Center.SiteAccess.LANBrandedLogin || !rt.browserOIDCEnabled() {
 		return managedOIDCLogin{}, false
 	}
 	oidc := rt.Sso.OIDC
 	oidc.RLock()
-	enabled, callbackAddr := oidc.Enable, oidc.CallbackAddr
+	enabled, callbackAddr, authURL := oidc.Enable, oidc.CallbackAddr, oidc.Config.Endpoint.AuthURL
 	oidc.RUnlock()
 	callback, err := url.Parse(callbackAddr)
 	if err != nil || !enabled {
@@ -81,6 +109,9 @@ func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
 	login := managedOIDCLogin{callbackOrigin: httpLoginOrigin(callback)}
 	if login.callbackOrigin == "" {
 		return login, false
+	}
+	if auth, err := url.Parse(authURL); err == nil {
+		login.authorizationOrigin = httpLoginOrigin(auth)
 	}
 	lan, err := url.Parse(rt.Center.SiteAccess.LANAdminOrigin)
 	if err == nil && lan.Path == "" && lan.RawQuery == "" && !lan.ForceQuery && lan.Fragment == "" {
@@ -91,8 +122,20 @@ func (rt *Router) managedOIDCLogin() (managedOIDCLogin, bool) {
 	return login, true
 }
 
-func loginRequestOrigin(r *http.Request) string {
-	// Use the direct Host and the connection scheme asserted by the local proxy.
+func (login managedOIDCLogin) isCallbackHost(r *http.Request) bool {
+	return httpLoginOrigin(&url.URL{Scheme: "https", Host: r.Host}) == login.callbackOrigin
+}
+
+func (login managedOIDCLogin) requestOrigin(r *http.Request) string {
+	// A dedicated TLS proxy can run in another container. Only recognize
+	// HTTPS for the exact configured callback Host. Never take a destination
+	// from forwarded headers or change the origin checks for other routes.
+	if r.TLS == nil && len(r.Header.Values("X-Forwarded-Proto")) == 1 && r.Header.Get("X-Forwarded-Proto") == "https" {
+		peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if net.ParseIP(peer).IsPrivate() && login.isCallbackHost(r) {
+			return login.callbackOrigin
+		}
+	}
 	origin, _ := url.Parse(sshTerminalRequestOrigin(r))
 	return httpLoginOrigin(origin)
 }
@@ -124,76 +167,84 @@ func (rt *Router) serveBrandedLANLogin(c *gin.Context) bool {
 	if !enabled {
 		return false
 	}
-	if c.Request.URL.Query().Has("admin") {
+	query := c.Request.URL.Query()
+	if query.Has("admin") {
 		return rt.returnToLANAdmin(c, login)
 	}
-
-	redirect := localLoginRedirect(c.Query("redirect"))
-	switch {
-	case c.Request.URL.Query().Has("launch"):
-		if loginRequestOrigin(c.Request) != login.callbackOrigin {
-			return false
-		}
-		loginEntryHeaders(c)
-		ticket := c.Query("launch")
-		if rt.Redis != nil && len(ticket) == 43 && login.lanAdminOrigin != "" && strings.HasPrefix(login.callbackOrigin, "https://") {
-			if saved, err := rt.Redis.GetDel(c.Request.Context(), lanOIDCLaunchKey+ticket).Result(); err == nil {
-				redirect = localLoginRedirect(saved)
-				if err := rt.startLANOIDC(c, redirect); err == nil {
-					return true
-				}
-				c.Redirect(http.StatusFound, login.lanAdminOrigin+loginEntryPath("admin", "", redirect))
-				return true
-			}
-		}
-		c.Redirect(http.StatusFound, "/login")
-		return true
-	case strings.EqualFold(c.Query("sso"), "oidc"):
-		loginEntryHeaders(c)
-		destination, err := rt.managedAuthorizationURL(c, login, redirect, true)
-		if err == nil {
-			c.Redirect(http.StatusFound, destination)
-			return true
-		}
-		logx.Warningf(c.Request.Context(), "managed site login unavailable: %v", err)
-	case c.Query("sso") != "":
+	if provider := query.Get("sso"); !query.Has("launch") && provider != "" && !strings.EqualFold(provider, "oidc") {
 		return false
 	}
 
-	rt.renderBrandedLANLogin(c, login, redirect)
+	// The normal entry is the provider's credential form. Only explicit
+	// administrator links may switch to local password authentication.
+	loginEntryHeaders(c)
+	redirect := localLoginRedirect(query.Get("redirect"))
+	var err error
+	if query.Has("launch") {
+		ticket := query.Get("launch")
+		validOrigin := login.lanAdminOrigin != "" && strings.HasPrefix(login.callbackOrigin, "https://") &&
+			login.requestOrigin(c.Request) == login.callbackOrigin
+		if !validOrigin || len(ticket) != 43 {
+			rt.renderLoginRecovery(c, login, redirect, true)
+			return true
+		}
+		if rt.Redis == nil {
+			rt.renderLoginRecovery(c, login, redirect, false)
+			return true
+		}
+		// Never replay a ticket or start a second flow on reload/back.
+		var saved string
+		saved, err = rt.Redis.GetDel(c.Request.Context(), lanOIDCLaunchKey+ticket).Result()
+		if errors.Is(err, redis.Nil) {
+			rt.renderLoginRecovery(c, login, redirect, true)
+			return true
+		}
+		if err == nil {
+			redirect = localLoginRedirect(saved)
+			err = rt.startLANOIDC(c, redirect)
+		}
+	} else {
+		var destination string
+		destination, err = rt.managedAuthorizationURL(c, login, redirect, true)
+		if err == nil {
+			c.Redirect(http.StatusFound, destination)
+		}
+	}
+	if err != nil {
+		logx.Warningf(c.Request.Context(), "managed site login unavailable: %v", err)
+		rt.renderLoginRecovery(c, login, redirect, false)
+	}
 	return true
 }
 
-func (rt *Router) renderBrandedLANLogin(c *gin.Context, login managedOIDCLogin, redirect string) {
-	onCallbackOrigin := loginRequestOrigin(c.Request) == login.callbackOrigin
+func (rt *Router) renderLoginRecovery(c *gin.Context, login managedOIDCLogin, redirect string, expired bool) {
+	origin := login.requestOrigin(c.Request)
 	language := strings.ToLower(strings.TrimSpace(c.GetHeader("Accept-Language")))
-	copy := brandedLANLoginCopy{
-		Language: "en", Heading: "Sign in to 致腾慧运维", Continue: "Sign in with an operations account",
-		Admin: "Local administrator login", Description: "Choose how to sign in.",
-	}
-	if !onCallbackOrigin {
-		copy.Description = "Operations accounts sign in at the configured authentication site. Local administrators stay at this address."
+	page := brandedLANLoginCopy{
+		Language:    "en",
+		Destination: loginEntryPath("sso", "oidc", redirect),
+		LocalLogin:  loginEntryPath("admin", "", redirect),
+		Nonce:       rand.Text(),
+		Preconnect:  login.connectionHints(origin),
+		Expired:     expired,
 	}
 	if strings.HasPrefix(language, "zh") || language == "" {
-		copy.Language, copy.Heading = "zh-CN", "登录致腾慧运维"
-		copy.Continue, copy.Admin, copy.Description = "统一账号登录", "本地管理员登录", "请选择登录方式。"
-		if !onCallbackOrigin {
-			copy.Description = "统一账号将在配置的站点地址完成登录。本地管理员会留在当前地址。"
-		}
+		page.Language = "zh-CN"
 	}
-	copy.Destination = loginEntryPath("sso", "oidc", redirect)
-	copy.LocalLogin = loginEntryPath("admin", "", redirect)
-	loginEntryHeaders(c)
 	c.Header("Content-Type", "text/html; charset=utf-8")
-	c.Header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	policy := "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self'; style-src 'self'; script-src 'nonce-" + page.Nonce + "'"
+	if len(page.Preconnect) != 0 {
+		policy += "; connect-src " + strings.Join(page.Preconnect, " ")
+	}
+	c.Header("Content-Security-Policy", policy)
 	c.Status(http.StatusOK)
-	if err := brandedLANLoginPage.Execute(c.Writer, copy); err != nil {
-		logx.Warningf(c.Request.Context(), "failed to render login methods: %v", err)
+	if err := brandedLANLoginPage.Execute(c.Writer, page); err != nil {
+		logx.Warningf(c.Request.Context(), "failed to render login recovery: %v", err)
 	}
 }
 
 func (rt *Router) managedAuthorizationURL(c *gin.Context, login managedOIDCLogin, redirect string, interactive bool) (string, error) {
-	origin := loginRequestOrigin(c.Request)
+	origin := login.requestOrigin(c.Request)
 	if origin == login.callbackOrigin {
 		rt.clearLANAdminReturn(c)
 		return rt.browserAuthorizationURL(c, redirect, interactive)
@@ -202,6 +253,11 @@ func (rt *Router) managedAuthorizationURL(c *gin.Context, login managedOIDCLogin
 		return "", errors.New("OIDC must start at its configured callback origin")
 	}
 	if origin != login.lanAdminOrigin || login.lanAdminOrigin == "" {
+		// We already tried the canonical URL. Missing or ambiguous proxy
+		// headers must lead to a recovery page instead of a redirect loop.
+		if interactive && strings.EqualFold(c.Query("sso"), "oidc") && login.isCallbackHost(c.Request) {
+			return "", errors.New("cannot confirm HTTPS on the configured OIDC callback host")
+		}
 		return login.callbackOrigin + loginEntryPath("sso", "oidc", redirect), nil
 	}
 	if rt.Redis == nil {
@@ -246,7 +302,7 @@ func (rt *Router) returnToLANAdmin(c *gin.Context, login managedOIDCLogin) bool 
 	// Local links use admin=, and direct browser address entries use Fetch-Site "none".
 	fetchSite := c.GetHeader("Sec-Fetch-Site")
 	if login.lanAdminOrigin == "" || login.lanAdminOrigin == login.callbackOrigin ||
-		loginRequestOrigin(c.Request) != login.callbackOrigin || c.Request.URL.RawQuery != "admin" ||
+		login.requestOrigin(c.Request) != login.callbackOrigin || c.Request.URL.RawQuery != "admin" ||
 		fetchSite == "none" || fetchSite == "same-origin" || rt.Redis == nil {
 		return false
 	}

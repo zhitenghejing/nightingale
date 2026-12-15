@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useEffect } from 'react';
 import { Space, Select, Input, Button, Tooltip, Tag, Modal, Switch, message } from 'antd';
 import { ColumnType } from 'antd/lib/table';
@@ -62,6 +63,7 @@ interface Props {
 }
 
 export default function AlertRules(props: Props) {
+  const can = useCanOperate();
   const { t, i18n } = useTranslation('alertRules');
   const { busiGroups, datasourceList, datasourceCateOptions, feats } = useContext(CommonStateContext);
   const { hideBusinessGroupColumn, showRowSelection, readonly, headerExtra, data, loading, setRefreshFlag, linkTarget, emptyGuide, gids, groupSwitchCount } = props;
@@ -174,16 +176,20 @@ export default function AlertRules(props: Props) {
           const groupName = !hideBusinessGroupColumn ? _.find(busiGroups, { id: record.group_id })?.name : undefined;
           return (
             <div className='flex flex-col gap-0.5'>
-              <Link
-                className='table-text'
-                to={{
-                  pathname: `/alert-rules/edit/${record.id}`,
-                  search: `?page=${current}`,
-                }}
-                target={linkTarget}
-              >
-                {data}
-              </Link>
+              {can('/alert-rules/put') ? (
+                <Link
+                  className='table-text'
+                  to={{
+                    pathname: `/alert-rules/edit/${record.id}`,
+                    search: `?page=${current}`,
+                  }}
+                  target={linkTarget}
+                >
+                  {data}
+                </Link>
+              ) : (
+                data
+              )}
               {groupName && <span className='text-soft text-xs'>{groupName}</span>}
             </div>
           );
@@ -330,6 +336,7 @@ export default function AlertRules(props: Props) {
             width: 80,
             render: (disabled, record) => (
               <Switch
+                disabled={!can('/alert-rules/put')}
                 checked={disabled === AlertRuleStatus.Enable}
                 size='small'
                 onChange={() => {
@@ -561,6 +568,7 @@ export default function AlertRules(props: Props) {
                 return {
                   inline: _.compact([
                     {
+                      visible: can('/alert-rules/add'),
                       key: 'clone',
                       icon: 'copy',
                       text: t('common:btn.clone'),
@@ -583,6 +591,7 @@ export default function AlertRules(props: Props) {
                     },
                     record.cate === 'prometheus' && anomalyEnabled === true
                       ? {
+                          visible: can('/nightingale-ai'),
                           key: 'brain',
                           icon: 'ai',
                           text: t('brain_result_btn'),
@@ -592,6 +601,7 @@ export default function AlertRules(props: Props) {
                         }
                       : undefined,
                     {
+                      visible: can('/alert-rules/del'),
                       key: 'delete',
                       icon: 'delete',
                       text: t('common:btn.delete'),

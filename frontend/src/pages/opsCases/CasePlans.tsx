@@ -1,9 +1,11 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState } from 'react';
 import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Switch, Tag, message } from 'antd';
 import { api, blankSpec, CasePlan, Config, Detail, errorText, Spec, state, time } from '../opsShared/api';
 import ProcedureFields from '../opsShared/ProcedureFields';
 
 export default function CasePlans({ detail, config, onChange }: { detail: Detail; config: Config; onChange: () => Promise<void> }) {
+  const can = useCanOperate();
   const [editing, setEditing] = useState(false);
   const [reading, setReading] = useState<CasePlan>();
   const [decision, setDecision] = useState<{ plan: CasePlan; accept: boolean }>();
@@ -76,7 +78,7 @@ export default function CasePlans({ detail, config, onChange }: { detail: Detail
       setSaving(false);
     }
   };
-  return (
+  return can('/ops/cases/put') ? (
     <Card title='本次处置方案' style={{ marginBottom: 16 }} extra={writable && <Button onClick={() => edit()}>编写本次方案</Button>}>
       <p>没有适用知识时，可根据现场证据编写本次方案。仅对当前处置生效，不进入正式知识库。</p>
       {!plans.length && <Alert type='info' message='先查询指标或补充人工证据，再编写排查步骤、允许操作及恢复标准。' />}
@@ -101,12 +103,13 @@ export default function CasePlans({ detail, config, onChange }: { detail: Detail
             <Button size='small' onClick={() => setReading(p)}>
               查看方案
             </Button>
-            {writable && (
-              <Button size='small' onClick={() => edit(p)}>
-                修订为新版本
-              </Button>
-            )}
-            {writable && p.state === 'draft' && (
+            {writable &&
+              (can('/ops/cases/put') ? (
+                <Button size='small' onClick={() => edit(p)}>
+                  修订为新版本
+                </Button>
+              ) : null)}
+            {writable && can('/ops/cases/approve') && p.state === 'draft' && (
               <>
                 <Button
                   size='small'
@@ -263,5 +266,5 @@ export default function CasePlans({ detail, config, onChange }: { detail: Detail
         )}
       </Modal>
     </Card>
-  );
+  ) : null;
 }

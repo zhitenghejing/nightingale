@@ -19,10 +19,9 @@ import { eventBus, EVENT_KEYS } from '@/pages/embeddedProduct/eventBus';
 import { DETAIL_PATH as embeddedProductDetailPath } from '@/pages/embeddedProduct/constants';
 import { V8_BETA_14_TS } from '@/utils/constant';
 import { DEFAULT_MENU_LOGOS } from '@/utils/branding';
-import { managedSiteSession } from '@/utils/managedSite';
 import { loginEntryPath } from '@/utils/loginNavigation';
 
-import { cn, getCurrentMenuList, isInventoryMenuPath } from './utils';
+import { cn, getCurrentMenuList } from './utils';
 import SideMenuHeader from './Header';
 import MenuList from './MenuList';
 // @ts-ignore
@@ -170,7 +169,7 @@ const SideMenu = (props: SideMenuProps) => {
   }, [location.pathname, location.search]);
 
   const fetchEmbeddedProducts = () => {
-    if (hideSideMenu || managedSiteSession) return;
+    if (hideSideMenu || !perms?.includes('/embedded-products')) return;
     getEmbeddedProducts().then((res) => {
       if (res) {
         const items = res
@@ -191,7 +190,7 @@ const SideMenu = (props: SideMenuProps) => {
     return () => {
       eventBus.off(EVENT_KEYS.EMBEDDED_PRODUCT_UPDATED, fetchEmbeddedProducts);
     };
-  }, [hideSideMenu]);
+  }, [hideSideMenu, perms]);
 
   useEffect(() => {
     const filteredMenus = menuList
@@ -199,13 +198,13 @@ const SideMenu = (props: SideMenuProps) => {
         // Top-level leaf (no children): keep by its own key so MenuItem is clickable
         // (e.g. FlashAI). Do not treat it as an empty group to drop.
         if (!menu.children || menu.children.length === 0) {
-          if (!managedSiteSession && (menu.key === '/nightingale-ai' || menu.key === '/archives' || menu.key.startsWith('/ops/'))) return menu;
+
           return perms?.includes(calcUrlPath(menu.key)) ? menu : null;
         }
         const filteredChildren = menu.children
           .map((child) => {
             if (child.key.startsWith(`${embeddedProductDetailPath}/`)) {
-              return child;
+              return perms?.includes('/embedded-products') ? child : null;
             }
             if (menu.key === '/flashduty') {
               if (perms?.includes('/flashduty')) {
@@ -213,13 +212,13 @@ const SideMenu = (props: SideMenuProps) => {
               }
             }
             if (child.type === 'tabs' && child.children) {
-              const filteredTabs = child.children.filter((tab) => (!managedSiteSession && isInventoryMenuPath(tab.key)) || perms?.includes(tab.key));
+              const filteredTabs = child.children.filter((tab) => perms?.includes(tab.key));
               if (filteredTabs.length > 0) {
                 return { ...child, children: filteredTabs };
               }
               return null;
             }
-            return (!managedSiteSession && isInventoryMenuPath(child.key)) || perms?.includes(calcUrlPath(child.key)) ? child : null;
+            return perms?.includes(calcUrlPath(child.key)) ? child : null;
           })
           .filter(Boolean);
 
@@ -251,9 +250,9 @@ const SideMenu = (props: SideMenuProps) => {
                 return child;
               }
               if (child.type === 'tabs' && child.children && child.children.length > 0) {
-                return child.children.some((tabChild) => isInventoryMenuPath(tabChild.key) || _.includes(perms, calcUrlPath(tabChild.key)));
+                return child.children.some((tabChild) => _.includes(perms, calcUrlPath(tabChild.key)));
               }
-              return child && ((!managedSiteSession && isInventoryMenuPath(child.key)) || _.includes(perms, child.key));
+              return child && (_.includes(perms, child.key));
             })
             .map((c) => {
               if (c.type === 'tabs' && c.children && c.children.length) {

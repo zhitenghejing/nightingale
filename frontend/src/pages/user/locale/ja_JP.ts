@@ -1,6 +1,10 @@
 const ja_JP = {
   delete_confirm: '削除してもよろしいですか？',
   user: {
+    person_type: 'ユーザー種別',
+    engineer: 'ZTエンジニア',
+    employee: '従業員',
+    local_admin: 'ローカル管理者',
     title: 'ユーザー管理',
     search_placeholder: 'ユーザー名、メール、または電話',
     create: 'ユーザーを作成',

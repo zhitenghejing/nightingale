@@ -40,6 +40,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/i18nx"
 	"github.com/ccfos/nightingale/v6/pkg/logx"
 	"github.com/ccfos/nightingale/v6/pkg/macros"
+	"github.com/ccfos/nightingale/v6/pkg/ormx"
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/siteevent"
@@ -88,6 +89,11 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
+	loginRoles := append([]string{config.Center.SiteAccess.CustomerMobileRole}, config.HTTP.ProxyAuth.DefaultRoles...)
+	if err := ormx.RetireUnusedRoles(db, loginRoles, sso.DisabledTemplates()); err != nil {
+		logxClean()
+		return nil, fmt.Errorf("retire unused stock roles: %w", err)
+	}
 	if err := resolveCollectionDefaults(db, &config.Center.Collection); err != nil {
 		logxClean()
 		return nil, fmt.Errorf("initialize collection management defaults: %w", err)
@@ -128,7 +134,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		}
 	}()
 	var managedSite *siteaccess.Service
-	if config.Center.SiteAccess.Enable {
+	if config.Center.SiteAccess.Enable && config.Center.SiteAccess.SiteID == "" {
+		logger.Info("managed login awaiting Center.SiteAccess enrollment; local login is available")
+	} else if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
 		if err != nil {
 			logger.Errorf("site access unavailable: %v", err)

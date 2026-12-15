@@ -1,6 +1,10 @@
 const zh_CN = {
   delete_confirm: '确定要删除么？',
   user: {
+    person_type: '人员类型',
+    engineer: 'ZT工程师',
+    employee: '员工',
+    local_admin: '本地管理员',
     title: '用户管理',
     search_placeholder: '用户名、邮箱或手机',
     create: '创建用户',

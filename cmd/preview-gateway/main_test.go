@@ -255,6 +255,9 @@ func TestReadinessAfterPasswordChange(t *testing.T) {
 		case "/api/n9e/version":
 			fmt.Fprint(w, "preview-new")
 		case "/login":
+			if !r.URL.Query().Has("admin") {
+				t.Error("readiness must use the local login page without starting SSO")
+			}
 			fmt.Fprint(w, "<html></html>")
 		case "/prometheus/api/v1/query":
 			fmt.Fprint(w, `{"status":"success"}`)

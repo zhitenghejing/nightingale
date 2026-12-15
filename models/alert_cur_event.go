@@ -20,6 +20,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/unit"
 
 	"github.com/toolkits/pkg/logger"
+	"gorm.io/gorm"
 )
 
 type AlertCurEvent struct {
@@ -954,6 +955,17 @@ func AlertCurEventGetsFromAlertMute(ctx *ctx.Context, alertMute *AlertMute) ([]*
 }
 
 func AlertCurEventStatistics(ctx *ctx.Context, stime time.Time) map[string]interface{} {
+	return alertCurEventStatistics(ctx, stime, nil)
+}
+
+func AlertCurEventStatisticsByGroups(ctx *ctx.Context, stime time.Time, groups []int64) map[string]interface{} {
+	if len(groups) == 0 {
+		groups = []int64{-1}
+	}
+	return alertCurEventStatistics(ctx, stime, groups)
+}
+
+func alertCurEventStatistics(ctx *ctx.Context, stime time.Time, groups []int64) map[string]interface{} {
 	stime24HoursAgoUnix := stime.Add(-24 * time.Hour).Unix()
 	//Beginning of today
 	stimeMidnightUnix := time.Date(stime.Year(), stime.Month(), stime.Day(), 0, 0, 0, 0, stime.Location()).Unix()
@@ -963,23 +975,30 @@ func AlertCurEventStatistics(ctx *ctx.Context, stime time.Time) map[string]inter
 
 	var err error
 	res := make(map[string]interface{})
+	scoped := func(record interface{}) *gorm.DB {
+		db := DB(ctx).Model(record)
+		if len(groups) > 0 {
+			db = db.Where("group_id IN ?", groups)
+		}
+		return db
+	}
 
-	res["total"], err = Count(DB(ctx).Model(&AlertCurEvent{}))
+	res["total"], err = Count(scoped(&AlertCurEvent{}))
 	if err != nil {
 		logger.Debugf("count alert current rule failed(total), %v", err)
 	}
 
-	res["total_24_ago"], err = Count(DB(ctx).Model(&AlertCurEvent{}).Where("trigger_time < ?", stime24HoursAgoUnix))
+	res["total_24_ago"], err = Count(scoped(&AlertCurEvent{}).Where("trigger_time < ?", stime24HoursAgoUnix))
 	if err != nil {
 		logger.Debugf("count alert current rule failed(total_24ago), %v", err)
 	}
 
-	res["total_today"], err = Count(DB(ctx).Model(&AlertHisEvent{}).Where("trigger_time >= ? and is_recovered = ? ", stimeMidnightUnix, 0))
+	res["total_today"], err = Count(scoped(&AlertHisEvent{}).Where("trigger_time >= ? and is_recovered = ? ", stimeMidnightUnix, 0))
 	if err != nil {
 		logger.Debugf("count alert his rule failed(total_today), %v", err)
 	}
 
-	res["total_week"], err = Count(DB(ctx).Model(&AlertHisEvent{}).Where("trigger_time >= ? and is_recovered = ? ", stimeOneWeekAgoUnix, 0))
+	res["total_week"], err = Count(scoped(&AlertHisEvent{}).Where("trigger_time >= ? and is_recovered = ? ", stimeOneWeekAgoUnix, 0))
 	if err != nil {
 		logger.Debugf("count alert his rule failed(total_today), %v", err)
 	}

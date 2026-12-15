@@ -2,8 +2,10 @@ package router
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/flashduty"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -160,6 +162,9 @@ func (rt *Router) userGroupGet(c *gin.Context) {
 func (rt *Router) userGroupDel(c *gin.Context) {
 	isSyncToFlashDuty := ginx.QueryBool(c, "is_sync_to_flashduty", false)
 	ug := c.MustGet("user_group").(*models.UserGroup)
+	if ug.CreateBy == cconf.EmployeeTeamOwner || ug.Id == 1 {
+		ginx.Bomb(http.StatusForbidden, "built-in site team cannot be deleted")
+	}
 	if isSyncToFlashDuty || flashduty.NeedSyncTeam(rt.Ctx) {
 		ugs, err := flashduty.NewUserGroupSyncer(rt.Ctx, ug)
 		ginx.Dangerous(err)
@@ -221,4 +226,55 @@ func (rt *Router) userGroupMemberDel(c *gin.Context) {
 	}
 
 	ginx.NewRender(c).Message(err)
+}
+
+// Business pickers never need the management endpoints or contact details.
+func (rt *Router) teamOptions(c *gin.Context) {
+	me := c.MustGet("user").(*models.User)
+	limit := ginx.QueryInt(c, "limit", 1500)
+	if limit < 1 || limit > 5000 {
+		limit = 5000
+	}
+	query := rt.Ctx.DB.Model(&models.UserGroup{}).Select("id", "name").Order("name").Limit(limit)
+	if !me.IsAdmin() {
+		ids, err := models.MyGroupIds(rt.Ctx, me.Id)
+		ginx.Dangerous(err)
+		query = query.Where("id IN ?", ids)
+	}
+	if q := c.Query("query"); q != "" {
+		query = query.Where("name LIKE ?", "%"+q+"%")
+	}
+	var rows []struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	err := query.Find(&rows).Error
+	ginx.NewRender(c).Data(rows, err)
+}
+
+func (rt *Router) notificationRecipients(c *gin.Context) {
+	me := c.MustGet("user").(*models.User)
+	query := rt.Ctx.DB.Model(&models.User{}).Select("id", "username").Where("disabled = ?", 0).Order("username").Limit(5000)
+	if !me.IsAdmin() {
+		ops, err := models.OperationsOfRole(rt.Ctx, me.RolesLst)
+		ginx.Dangerous(err)
+		if !slices.ContainsFunc(ops, func(op string) bool {
+			switch op {
+			case "/notification-rules/add", "/notification-rules/put", "/notification-channels/test":
+				return true
+			}
+			return false
+		}) {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		ids, err := models.MyGroupIds(rt.Ctx, me.Id)
+		ginx.Dangerous(err)
+		query = query.Where("id IN (?)", rt.Ctx.DB.Model(&models.UserGroupMember{}).Select("user_id").Where("group_id IN ?", ids))
+	}
+	var rows []struct {
+		ID       int64  `json:"id"`
+		Username string `json:"username"`
+	}
+	err := query.Find(&rows).Error
+	ginx.NewRender(c).Data(gin.H{"list": rows}, err)
 }

@@ -1,3 +1,4 @@
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useContext, useRef, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tag, Space } from 'antd';
@@ -60,6 +61,7 @@ function formatDuration(ms: number) {
 }
 
 export default function AlertTable(props: IProps) {
+  const can = useCanOperate();
   const { filter, setFilter, selectedRowKeys, setSelectedRowKeys, params, setRefreshFlag, tagDisplayMode, alertEscalationEnable, isFullscreen } = props;
   const history = useHistory();
   const { t } = useTranslation(NS);
@@ -367,6 +369,7 @@ export default function AlertTable(props: IProps) {
                     : undefined,
                   !_.includes(['firemap', 'northstar'], record?.rule_prod)
                     ? {
+                        visible: can('/alert-mutes/add'),
                         key: 'shield',
                         icon: 'shield',
                         text: t('shield'),
@@ -385,6 +388,7 @@ export default function AlertTable(props: IProps) {
                       }
                     : undefined,
                   {
+                    visible: can('/alert-cur-events/del'),
                     key: 'delete',
                     icon: 'delete',
                     text: t('common:btn.delete'),

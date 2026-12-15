@@ -8,6 +8,8 @@ import Main from './Main';
 import type { DashboardQueryState } from '../datasource/types';
 import type { IPanel } from '../../types';
 
+const grants = new Set<string>();
+jest.mock('@/components/AuthorizationWrapper', () => ({ useCanOperate: () => (action: string) => grants.has(action) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (value: string) => value }) }));
 jest.mock('@/components/TimeRangePicker', () => ({ describeTimeRange: () => '' }));
 jest.mock('@/pages/dashboard/Variables/utils/replaceTemplateVariables', () => ({ __esModule: true, default: (value: string) => value }));
@@ -76,7 +78,14 @@ test('text panel renders its body before the query state is loaded', () => {
   expect(document.querySelector('.renderer-body')).toBeInTheDocument();
 });
 
-test('anonymous-share-equivalent panels keep read-only actions but hide edit and delete', () => {
+test.each([
+  [false, false],
+  [true, false],
+  [false, true],
+])('a read-only panel respects independent sharing (%s) and CSV export (%s) grants', (share, download) => {
+  grants.clear();
+  if (share) grants.add('/dashboards/share');
+  if (download) grants.add('/dashboards/export');
   render(
     <Main
       id='readonly-panel'
@@ -84,7 +93,7 @@ test('anonymous-share-equivalent panels keep read-only actions but hide edit and
       values={
         {
           id: 'readonly-panel',
-          type: 'text',
+          type: 'table',
           name: 'Read-only panel',
           description: '',
           layout: { h: 4, w: 12, x: 0, y: 0, i: 'readonly-panel' },
@@ -110,6 +119,8 @@ test('anonymous-share-equivalent panels keep read-only actions but hide edit and
 
   expect(screen.getByText('common:btn.view')).toBeInTheDocument();
   expect(screen.getByText('refresh_btn')).toBeInTheDocument();
+  expect(!!screen.queryByText('share_btn')).toBe(share);
+  expect(!!screen.queryByText('export_btn')).toBe(download);
   expect(screen.queryByText('common:btn.edit')).not.toBeInTheDocument();
   expect(screen.queryByText('common:btn.delete')).not.toBeInTheDocument();
 });

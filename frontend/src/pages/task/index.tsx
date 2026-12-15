@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  */
+import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useEffect } from 'react';
 import { Link, useHistory, useLocation } from 'react-router-dom';
 import { Checkbox, Row, Col, Select, Button, Space } from 'antd';
@@ -40,6 +41,7 @@ import MetaDrawer from './MetaDrawer';
 
 interface DataItem {
   id: number;
+  group_id: number;
   title: string;
 }
 
@@ -76,6 +78,7 @@ function getTableData(options: any, gids: string | undefined, query: string, min
 }
 
 const index = (_props: any) => {
+  const can = useCanOperate();
   const history = useHistory();
   const location = useLocation();
   const { t } = useTranslation('common');
@@ -116,10 +119,11 @@ const index = (_props: any) => {
     setMetaDrawerHosts([]);
     setMetaDrawerLoading(true);
     setMetaDrawerVisible(true);
-    request(`${api.task(businessGroup.id!)}/${record.id}`)
+    request(`${api.task(record.group_id)}/${record.id}`)
       .then((data) => {
         setMetaDrawerData({
           ...data.dat.meta,
+          group_id: data.dat.group_id,
         });
         setMetaDrawerHosts(data.dat.hosts);
       })
@@ -140,7 +144,7 @@ const index = (_props: any) => {
           const groupName = _.find(busiGroups, { id: record.group_id })?.name;
           return (
             <div className='flex flex-col gap-0.5'>
-              <Link to={{ pathname: `/job-tasks/${record.id}/result`, search: `?page=${tableProps.pagination?.current || 1}` }}>{text}</Link>
+              <Link to={{ pathname: `/job-tasks/${record.id}/result`, search: `?gid=${record.group_id}&page=${tableProps.pagination?.current || 1}` }}>{text}</Link>
               <span className='text-soft text-xs inline-flex items-center gap-2'>
                 <span>ID: {record.id}</span>
                 {showBusinessGroup && groupName && <span>{groupName}</span>}
@@ -206,14 +210,16 @@ const index = (_props: any) => {
               </Col>
               {businessGroup.isLeaf && gids !== '-2' && (
                 <Col span={8} style={{ textAlign: 'right' }}>
-                  <Button
-                    type='primary'
-                    onClick={() => {
-                      history.push({ pathname: '/job-tasks/add', search: `?page=${tableProps.pagination?.current || 1}` });
-                    }}
-                  >
-                    {t('task.temporary.create')}
-                  </Button>
+                  {can('/job-tasks/add') && (
+                    <Button
+                      type='primary'
+                      onClick={() => {
+                        history.push({ pathname: '/job-tasks/add', search: `?page=${tableProps.pagination?.current || 1}` });
+                      }}
+                    >
+                      {t('task.temporary.create')}
+                    </Button>
+                  )}
                 </Col>
               )}
             </Row>
@@ -225,10 +231,11 @@ const index = (_props: any) => {
               rowActions={(record) => ({
                 inline: [
                   {
+                    visible: can('/job-tasks/add'),
                     key: 'clone',
                     icon: 'copy',
                     text: t('task.clone'),
-                    onClick: () => history.push({ pathname: '/job-tasks/add', search: `task=${record.id}&page=${tableProps.pagination?.current || 1}` }),
+                    onClick: () => history.push({ pathname: '/job-tasks/add', search: `task=${record.id}&gid=${record.group_id}&page=${tableProps.pagination?.current || 1}` }),
                   },
                   { key: 'meta', icon: 'view', text: t('task.meta'), onClick: () => handleOpenMetaDrawer(record) },
                 ],
@@ -256,6 +263,7 @@ const index = (_props: any) => {
         data={metaDrawerData}
         hosts={metaDrawerHosts}
         taskId={metaDrawerTaskId}
+        hideCloneTask={!can('/job-tasks/add')}
       />
     </PageLayout>
   );

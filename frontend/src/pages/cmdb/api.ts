@@ -21,6 +21,8 @@ export interface Permissions {
   create: boolean;
   edit: boolean;
   delete: boolean;
+  purge?: boolean;
+  restore?: boolean;
   import: boolean;
   export: boolean;
 }
