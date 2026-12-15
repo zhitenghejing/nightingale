@@ -58,6 +58,7 @@ test.each<[string, Record<string, string>]>([
 });
 
 test('unpublished native templates load their own form and full instructions without enabling a false SNMP save', async () => {
+  jest.mocked(getCollectorOptions).mockResolvedValue([{ id: 'shared', name: 'Shared Categraf', agent_ident: 'Shared Categraf', datasource_id: 1, enabled: true }]);
   const entry: CatalogEntry = {
     component_id: 42, ident: 'Redis', name: 'Redis', logo: '', category_id: 'redis-general', disabled: false, record_version: 2,
     draft: { adapter: 'redis', config: '', notification: 'events_only', fields: [{ key: 'port', label: 'Redis 端口', type: 'number', required: true, default: 6379 }, { key: 'password', label: 'Redis 密码', type: 'password', secret: true, required: false }] },
@@ -70,6 +71,9 @@ test('unpublished native templates load their own form and full instructions wit
   ] });
   (getCatalogEntry as jest.Mock).mockResolvedValue({ ...entry, draft: { ...entry.draft, pack: { component_id: 42, name: 'Redis', readme: 'Redis INFO 采集说明测试', metrics: [], dashboards: [], alerts: [] } } });
   render(<DeviceEditor onClose={jest.fn()} onSaved={jest.fn()} />);
+  await screen.findByText('请先选择采集器，再选择模板。');
+  fireEvent.mouseDown(document.getElementById('collector_id')!.closest('.ant-select')!.querySelector('.ant-select-selector')!);
+  fireEvent.click(await screen.findByText('Shared Categraf', { selector: '.ant-select-item-option-content' }));
   await screen.findByText(/全部 1 个模板/);
   for (const [label, option] of [['设备类型', '缓存、文档与搜索'], ['品牌', 'Redis'], ['设备型号', '待核验版本']]) {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: label }).closest('.ant-select')!.querySelector('.ant-select-selector')!);
@@ -106,4 +110,41 @@ test('any registered collector is selectable and survives a business-group chang
   fireEvent.click(await screen.findByText('Group two', { selector: '.ant-select-item-option-content' }));
   expect((screen.getByPlaceholderText('随执行采集器的数据源绑定') as HTMLInputElement).value).toBe('2');
   expect(document.getElementById('collector_id')!.closest('.ant-select')!.textContent).toContain('Other group Categraf');
+});
+
+
+test('one collector can switch between SNMP and SSH templates without retaining private fields', async () => {
+  const entries = (['snmp_v2c', 'ssh'] as const).map((adapter, index): CatalogEntry => {
+    const draft: CatalogEntry['draft'] = {
+      adapter, config: '', notification: 'events_only',
+      fields: [
+        { key: 'port', label: '采集端口', type: 'number', required: true, default: index ? 22 : 161 },
+        { key: index ? 'password' : 'community', label: index ? 'SSH 密码' : '团体字', type: 'password', secret: true, required: true },
+      ],
+    };
+    return {
+      component_id: index + 1, ident: adapter, name: index ? '远程登录' : '网络设备', logo: '', category_id: 'linux',
+      disabled: false, record_version: 1, draft, published_version_id: adapter,
+      published: { definition: draft, version: 1, category_path: ['主机', 'Linux', '通用'] },
+    };
+  });
+  jest.mocked(getCollectorOptions).mockResolvedValue([{ id: 'shared', name: 'Shared Categraf', agent_ident: 'Shared Categraf', datasource_id: 1, enabled: true }]);
+  jest.mocked(getCatalog).mockResolvedValue({ entries, categories: [] });
+  jest.mocked(getCatalogEntry).mockImplementation(async (id) => entries.find((e) => e.component_id === id)!);
+  render(<DeviceEditor onClose={jest.fn()} onSaved={jest.fn()} />);
+  const picker = screen.getByRole('combobox', { name: '适用模板' }) as HTMLInputElement;
+  expect(picker.disabled).toBe(true);
+  const collector = document.getElementById('collector_id')!.closest('.ant-select')!;
+  fireEvent.mouseDown(collector.querySelector('.ant-select-selector')!);
+  fireEvent.click(await screen.findByText('Shared Categraf', { selector: '.ant-select-item-option-content' }));
+  for (const protocol of ['SNMP', 'SSH', 'SNMP']) {
+    fireEvent.mouseDown(picker.closest('.ant-select')!.querySelector('.ant-select-selector')!);
+    fireEvent.change(picker, { target: { value: protocol } });
+    fireEvent.click(await screen.findByText(new RegExp(protocol), { selector: '.ant-select-item-option-content' }));
+    await waitFor(() => expect((screen.getByLabelText('采集端口') as HTMLInputElement).value).toBe(protocol === 'SSH' ? '22' : '161'));
+    expect(collector.textContent).toContain('Shared Categraf');
+    const field = screen.getByLabelText(protocol === 'SSH' ? 'SSH 密码' : '团体字') as HTMLInputElement;
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: 'fixture-only' } });
+  }
 });

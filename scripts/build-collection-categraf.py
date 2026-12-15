@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build the pinned Categraf with provider redaction and Linux SSH collection."""
+"""Build one pinned Categraf for managed SNMP and Linux SSH collection."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,7 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="existing official Categraf git clone containing the pinned commit")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--test", action="store_true", help="run the patched Linux SSH package tests before building")
+    parser.add_argument("--test", action="store_true", help="test the SSH plugin and verify both protocols in one process")
     args = parser.parse_args()
     source = args.source.resolve()
     resolved = subprocess.check_output(["git", "-C", str(source), "rev-parse", "v0.5.18^{commit}"], text=True).strip()
@@ -31,9 +32,16 @@ def main():
         tags = "no_logs no_prometheus no_traces"
         if args.test:
             subprocess.run(["go", "test", "-tags", tags, "./inputs/linux_ssh"], cwd=directory, check=True)
-        subprocess.run(["go", "build", "-buildvcs=false", "-tags", tags, "-ldflags",
-                        "-s -w -X flashcat.cloud/categraf/config.Version=v0.5.18-" + PIN + "-provider-redact1-linux-ssh4",
-                        "-o", str(args.output.resolve()), "."], cwd=directory, check=True)
+        # Only replace a working collector after the candidate passes its checks.
+        with tempfile.TemporaryDirectory(dir=args.output.parent) as staging:
+            binary = Path(staging).resolve() / "categraf"
+            subprocess.run(["go", "build", "-buildvcs=false", "-tags", tags, "-ldflags",
+                            "-s -w -X flashcat.cloud/categraf/config.Version=v0.5.18-" + PIN + "-provider-redact1-linux-ssh4",
+                            "-o", str(binary), "."], cwd=directory, check=True)
+            if args.test:
+                subprocess.run(["go", "test", "./pkg/collection", "-run", "^TestCategrafLinuxSSH$", "-count=1"],
+                               env={**os.environ, "N9E_TEST_CATEGRAF_BINARY": str(binary)}, cwd=ROOT, check=True)
+            binary.replace(args.output)
 
 if __name__ == "__main__":
     main()

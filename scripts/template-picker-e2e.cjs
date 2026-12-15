@@ -41,7 +41,24 @@ async function main() {
     await page.goto(base + `/targets?ids=${groups[0].id}&isLeaf=true`);
     await page.getByRole('button', { name: /新增采集设备|Add collection device/ }).click();
     const editor = page.getByRole('dialog', { name: /^(新增采集设备|Add collection device)$/ });
-    await expect(editor.getByText(`全部 ${catalog.entries.length} 个模板均可按分类查看；自动接入状态以各模板的发布与采集能力为准。`, { exact: true })).toBeVisible();
+    await expect(editor.getByRole('combobox', { name: '适用模板' })).toBeDisabled();
+    const collector = (await api('collection/collector-options')).find((c) => c.enabled);
+    assert(collector, 'An enabled collector is required');
+    await editor.locator('.ant-select-selector:has(#collector_id)').click();
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: collector.name }).first().click();
+    await expect(editor.getByRole('combobox', { name: '适用模板' })).toBeEnabled();
+    // Select different protocols on one collector without navigating categories.
+    const picker = editor.getByRole('combobox', { name: '适用模板' });
+    for (const [adapter, protocol] of [['snmp_v2c', 'SNMP v2c'], ['ssh', 'SSH']]) {
+      const entry = catalog.entries.find((e) => e.onboarding.ready && e.published.definition.adapter === adapter);
+      assert(entry, 'Missing published ' + protocol + ' template');
+      await editor.locator('.ant-select-selector:has(#template_selection)').click();
+      await picker.fill(protocol);
+      await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: entry.name + ' · ' + protocol }).first().click();
+      await expect(editor.locator('.collection-wizard-summary').getByText(protocol, { exact: true })).toBeVisible();
+      await expect(editor.locator('.ant-select:has(#collector_id) .ant-select-selection-item')).toContainText(collector.name);
+      await expect(editor.locator('#port')).toHaveValue(adapter === 'ssh' ? '22' : '161');
+    }
     const select = async (label, name) => {
       const control = editor.getByRole('combobox', { name: label });
       await control.locator('xpath=ancestor::div[contains(@class,"ant-select-selector")][1]').click();
@@ -63,7 +80,11 @@ async function main() {
       for (let i = 0; i < 3; i++) await select(['设备类型', '品牌', '设备型号'][i], route[i].name + (route[i].disabled ? '（已停用）' : ''));
       const related = catalog.entries.filter((e) => e.category_id === entry.category_id);
       const status = entry.disabled || entry.onboarding.state === 'disabled' ? '已停用' : entry.onboarding.ready ? `可自动接入 · v${entry.published.version}` : '尚未发布 / 待接入';
-      if (related.length > 1) await select('适用模板', `${entry.name} · ${status}`);
+      if (related.length > 1) {
+        await editor.locator('.ant-select-selector:has(#template_selection)').click();
+        await picker.fill(entry.name);
+        await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: entry.name + ' · ' }).first().click();
+      }
       await expect(editor.locator('.ant-alert-message').filter({ hasText: `${entry.name} · ${status}` })).toBeVisible();
       if (entry.onboarding.ready) {
         await expect(editor.getByRole('button', { name: '下一步', exact: true })).toBeEnabled();
@@ -97,7 +118,7 @@ async function main() {
     // Reload the production route and ensure the directory is still complete.
     await page.reload();
     await page.getByRole('button', { name: /新增采集设备|Add collection device/ }).click();
-    await expect(page.getByText(`全部 ${catalog.entries.length} 个模板均可按分类查看；自动接入状态以各模板的发布与采集能力为准。`, { exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: '适用模板' })).toBeDisabled();
     assert.equal((await (await context.request.get(base + '/__preview/info')).json()).buildId, report.buildId, 'preview changed during acceptance');
     assert.deepEqual(report.errors, []);
     report.passed = true;

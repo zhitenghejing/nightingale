@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure a dedicated worktree collector and run its private HTTP bridge."""
+"""Configure a single SNMP/SSH Categraf and its private preview bridge."""
 
 import argparse
 import base64
@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 PROVIDER = "/v1/n9e/collection/configs"
 WRITER = "/prometheus/v1/write"
+HEARTBEAT = "/v1/n9e/heartbeat"
+HOST_INPUTS = ("cpu", "disk", "mem", "net", "netstat", "processes", "system")
 MAX_REQUEST = 64 << 20
 MAX_RESPONSE = 8 << 20
 
@@ -41,14 +43,24 @@ def private_endpoint(endpoint):
     return endpoint.rstrip("/")
 
 
-def create_config(name, endpoint, provider, writer, output):
+def create_config(name, endpoint, provider, writer, output, *, remote_only=False):
     endpoint = private_endpoint(endpoint)
+    if not name.strip():
+        raise ValueError("collector name must match the registered agent identity")
+
     def q(value):
         return json.dumps(value, ensure_ascii=False)
+
+    heartbeat = "enable = false" if remote_only else f"""enable = true
+url = {q(endpoint + HEARTBEAT)}
+interval = 10
+basic_auth_user = {q(writer["username"])}
+basic_auth_pass = {q(writer["password"])}
+timeout = 5000"""
     contents = f"""[global]
 hostname = {q(name)}
 interval = 1
-providers = ["http"]
+providers = {q(["http"] if remote_only else ["local", "http"])}
 print_configs = false
 
 [log]
@@ -75,12 +87,23 @@ timeout = 5000
 enable = false
 
 [heartbeat]
-enable = false
+{heartbeat}
 
 [ibex]
 enable = false
 """
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Device inputs come from the single HTTP snapshot. Only seed local
+    # host metrics here, preserving any operator-tuned input intervals.
+    if not remote_only:
+        for plugin in HOST_INPUTS:
+            folder = output.parent / f"input.{plugin}"
+            folder.mkdir(mode=0o700, exist_ok=True)
+            path = folder / f"{plugin}.toml"
+            if not path.exists():
+                with path.open("x") as handle:
+                    path.chmod(0o600)
+                    handle.write("interval = 15\n")
     with tempfile.NamedTemporaryFile(mode="w", dir=output.parent, delete=False) as handle:
         handle.write(contents)
     Path(handle.name).replace(output)
@@ -95,7 +118,9 @@ def backend_port(instance):
     return port
 
 
-def bridge_handler(instance, provider_file, writer_file):
+def bridge_handler(instance, provider_file, writer_file, *, remote_only=False):
+    write_paths = {WRITER} if remote_only else {WRITER, HEARTBEAT}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -119,7 +144,7 @@ def bridge_handler(instance, provider_file, writer_file):
         def forward(self):
             url = urlsplit(self.path)
             provider = self.command == "GET" and url.path == PROVIDER
-            writer = self.command == "POST" and url.path == WRITER and not url.query
+            writer = self.command == "POST" and url.path in write_paths and not url.query
             if url.scheme or url.netloc or not (provider or writer):
                 self.reply(404)
                 return
@@ -169,6 +194,7 @@ def main():
     parser.add_argument("--provider", required=True, type=Path, help="private JSON with collector ID and Provider token")
     parser.add_argument("--writer", required=True, type=Path, help="private JSON with dedicated writer account")
     parser.add_argument("--endpoint", required=True, type=private_endpoint, help="bridge URL, such as http://172.18.0.1:30336")
+    parser.add_argument("--remote-only", action="store_true", help="disable host metrics and heartbeat for a remote-only collector")
     commands = parser.add_subparsers(dest="operation", required=True)
     config = commands.add_parser("config")
     config.add_argument("--name", required=True)
@@ -179,12 +205,12 @@ def main():
     provider = read_account(args.provider)
     writer = read_account(args.writer)
     if args.operation == "config":
-        create_config(args.name, args.endpoint, provider, writer, args.output)
+        create_config(args.name, args.endpoint, provider, writer, args.output, remote_only=args.remote_only)
         return
     endpoint = urlsplit(args.endpoint)
     instance = args.instance.resolve()
     backend_port(instance)
-    handler = bridge_handler(instance, args.provider, args.writer)
+    handler = bridge_handler(instance, args.provider, args.writer, remote_only=args.remote_only)
     server_class = ThreadingHTTPServer
     if ipaddress.ip_address(endpoint.hostname).version == 6:
         import socket
