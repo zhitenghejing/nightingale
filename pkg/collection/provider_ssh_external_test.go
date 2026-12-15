@@ -46,6 +46,19 @@ func TestCategrafLinuxSSH(t *testing.T) {
 	d, err := s.SaveDevice(scope, "", "categraf-ssh-fixture", f)
 	require.NoError(t, err)
 
+	// The same provider snapshot and writer must serve both protocols.
+	snmpAddress := newSNMPFixture(t).LocalAddr().(*net.UDPAddr)
+	community, err := s.SaveCredential(scope, "", CredentialInput{Name: "SNMP fixture", GroupID: 1, Community: "fixture-community"})
+	require.NoError(t, err)
+	snmpInput := deviceInput(c, community, snmpAddress.IP.String())
+	snmpInput.Ident, snmpInput.Port, snmpInput.IntervalSeconds = "snmp-fixture", snmpAddress.Port, 15
+	snmpDevice, err := s.SaveDevice(scope, "", "categraf-snmp-fixture", snmpInput)
+	require.NoError(t, err)
+	snapshot, _, err := s.Provider(c.ID, token, "")
+	require.NoError(t, err)
+	require.Len(t, snapshot.Configs["snmp"], 1)
+	require.Len(t, snapshot.Configs[sshPlugin], 1)
+
 	var mu sync.Mutex
 	metrics := map[string]float64{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +94,9 @@ func TestCategrafLinuxSSH(t *testing.T) {
 			labels := map[string]string{}
 			for _, label := range item.Labels {
 				labels[label.Name] = label.Value
+			}
+			if labels["collection_device_id"] == snmpDevice.ID && labels["collection_revision"] == snmpDevice.DesiredRevision && labels["__name__"] == "snmp_uptime" {
+				metrics["snmp_uptime"] = item.Samples[len(item.Samples)-1].Value
 			}
 			if labels["collection_device_id"] == d.ID && labels["device_name"] == d.Name && labels["collection_revision"] == d.DesiredRevision {
 				metrics[labels["__name__"]] = item.Samples[len(item.Samples)-1].Value
@@ -134,9 +150,9 @@ enable = false
 	require.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return metrics["linux_ssh_up"] == 1 && metrics["linux_ssh_uptime_seconds"] == 42 &&
+		return metrics["snmp_uptime"] > 0 && metrics["linux_ssh_up"] == 1 && metrics["linux_ssh_uptime_seconds"] == 42 &&
 			metrics["linux_ssh_cpu_usage_ratio"] == 0.25 && metrics["linux_ssh_memory_total_bytes"] == 4096
-	}, 30*time.Second, 100*time.Millisecond, "pinned collector must deliver SSH samples to managed Remote Write")
+	}, 30*time.Second, 100*time.Millisecond, "one collector must deliver SNMP and SSH samples to managed Remote Write")
 
 	discoveryScope := Scope{ActorID: scope.ActorID + 1, Admin: true}
 	discoveryAddress, discoveryFingerprint, discoveryAuth := collectionSSHFixture(t, password)

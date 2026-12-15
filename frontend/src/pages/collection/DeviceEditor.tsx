@@ -302,7 +302,23 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
         <div className='collection-wizard-layout'>
           <div>
             <div style={{ display: step === 0 ? undefined : 'none' }}>
+              <Form.Item
+                name='collector_id'
+                label={t('collector')}
+                rules={[{ required: true }]}
+                extra={device && collectorId && collectorId !== device.collector_id ? '更换采集器前，请先停用设备，等待旧任务撤回确认及观察期结束后再保存。' : undefined}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp='label'
+                  options={collectors.map((c) => ({ label: `${c.name}${c.name === c.agent_ident ? '' : ' (' + c.agent_ident + ')'}${c.enabled ? '' : ' · 已停用'}`, value: c.id, disabled: !c.enabled }))}
+                />
+              </Form.Item>
+              <Form.Item label='指标数据源'>
+                <Input readOnly value={collectors.find((c) => c.id === collectorId)?.datasource_id || ''} placeholder='随执行采集器的数据源绑定' />
+              </Form.Item>
               <TemplateSelection
+                disabled={!collectorId}
                 catalog={catalog}
                 form={form}
                 device={device}
@@ -379,21 +395,6 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                     form.setFieldsValue({ credential_id: undefined });
                   }}
                 />
-              </Form.Item>
-              <Form.Item
-                name='collector_id'
-                label={t('collector')}
-                rules={[{ required: true }]}
-                extra={device && collectorId && collectorId !== device.collector_id ? '更换采集器前，请先停用设备，等待旧任务撤回确认及观察期结束后再保存。' : undefined}
-              >
-                <Select
-                  showSearch
-                  optionFilterProp='label'
-                  options={collectors.map((c) => ({ label: `${c.name} (${c.agent_ident})${c.enabled ? '' : ' · 已停用'}`, value: c.id, disabled: !c.enabled }))}
-                />
-              </Form.Item>
-              <Form.Item label='指标数据源'>
-                <Input readOnly value={collectors.find((c) => c.id === collectorId)?.datasource_id || ''} placeholder='随执行采集器的数据源绑定' />
               </Form.Item>
               <Divider orientation='left'>连接与采集参数</Divider>
               <TemplateFields
@@ -675,7 +676,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
           </div>
           <aside className='collection-wizard-summary'>
             <h3>本次设备方案</h3>
-            <p>{chosen?.name || device?.profile?.name || '请完成三级分类选择'}</p>
+            <p>{chosen?.name || device?.profile?.name || (collectorId ? '请选择采集模板' : '请先选择采集器')}</p>
             <p>{selectedDefinition && adapterNames[selectedDefinition.adapter]}</p>
             <p>
               采集配置与指标说明
