@@ -279,7 +279,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		centerRouter.RemoteAccess = &remoteaccess.Store{DB: db, Keys: keys}
 		centerRouter.RemoteDiagnostics = remotediag.NewWithStore(config.Center.RemoteDiagnostics, centerRouter.RemoteAccess)
 	}
-	centerRouter.CMDB = &cmdb.API{Store: cmdbStore}
+	centerRouter.CMDB = &cmdb.API{Store: cmdbStore, CheckMonitorExit: collection.CheckAssetMonitorExit}
 	centerRouter.InitOps()
 	centerRouter.InitLibrary()
 	centerRouter.Topology = topology.New(db, config.Center.Topology.DataDir, config.Center.Archives.NodePath, config.Center.Archives.LibreOfficePath)

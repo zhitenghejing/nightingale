@@ -376,7 +376,7 @@ func TestNativeTargetMutationsCannotBypassLifecycle(t *testing.T) {
 
 func TestCMDBAssociationChecksReadAccessAndSurvivesAssetDeletion(t *testing.T) {
 	s, scope, c, cred, _ := testStore(t)
-	require.NoError(t, s.DB.AutoMigrate(&cmdb.Asset{}, &cmdb.Access{}))
+	require.NoError(t, (&cmdb.Store{DB: s.DB}).Migrate())
 	asset := cmdb.Asset{ID: "fixture-asset", Serial: "fixture-serial"}
 	require.NoError(t, s.DB.Create(&asset).Error)
 	input := deviceInput(c, cred, "192.0.2.60")
@@ -397,6 +397,35 @@ func TestCMDBAssociationChecksReadAccessAndSurvivesAssetDeletion(t *testing.T) {
 	_, err = s.SetDeviceState(writer, d.ID, d.RecordVersion, true, false)
 	require.NoError(t, err)
 }
+
+func TestRetiringAssetRequiresConfirmedMonitorWithdrawal(t *testing.T) {
+	s, scope, collector, credential, _ := testStore(t)
+	require.NoError(t, (&cmdb.Store{DB: s.DB}).Migrate())
+	asset := cmdb.Asset{ID: "retiring-asset", Serial: "retiring-asset"}
+	require.NoError(t, s.DB.Create(&asset).Error)
+	input := deviceInput(collector, credential, "192.0.2.60")
+	input.CMDBID = asset.ID
+	device, err := s.SaveDevice(scope, "", "retiring-asset-binding", input)
+	require.NoError(t, err)
+	require.NoError(t, s.DB.Model(&asset).Update("payload", `{"lifecycleRecord":{"state":"retiring"}}`).Error)
+	require.Error(t, CheckAssetMonitorExit(s.DB, asset.ID))
+	changed := inputFromDevice(device)
+	changed.CMDBID = ""
+	_, err = s.SaveDevice(scope, device.ID, "", changed)
+	require.Error(t, err)
+	device, err = s.SetDeviceState(scope, device.ID, device.RecordVersion, false, false)
+	require.NoError(t, err)
+	_, err = s.SetDeviceState(scope, device.ID, device.RecordVersion, true, false)
+	require.Error(t, err)
+	require.Error(t, CheckAssetMonitorExit(s.DB, asset.ID))
+
+	past := time.Now().Add(-10 * time.Minute).Unix()
+	require.NoError(t, s.DB.First(&collector, "id = ?", collector.ID).Error)
+	require.NoError(t, s.DB.Model(&collector).Updates(map[string]interface{}{"last_client_version": collector.DesiredVersion, "client_seen_at": past}).Error)
+	require.NoError(t, s.DB.Model(&device).Updates(map[string]interface{}{"withdraw_at": past, "withdraw_version": collector.DesiredVersion}).Error)
+	require.NoError(t, CheckAssetMonitorExit(s.DB, asset.ID))
+}
+
 func TestCollectorGroupMetadataDoesNotRestrictAssignedDevices(t *testing.T) {
 	s, scope, c, cred, _ := testStore(t)
 	_, err := s.SaveDevice(scope, "", "collector-policy", deviceInput(c, cred, "192.0.2.60"))

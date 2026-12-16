@@ -7,7 +7,7 @@ missing identity returns 401; missing CMDB permission returns 403.
 The integrated health endpoint also requires authentication.
 
 In the UI, Infrastructure has three direct child links: Devices (`/targets`),
-CMDB (`/targets/cmdb`) and Rack Views (`/targets/racks`). They do not use the
+Asset Management (`/targets/cmdb`) and Rack Views (`/targets/racks`). They do not use the
 old page-header device tabs. Inventory links remain visible independently of
 n9e menu operations; their server ACL still controls access to asset data.
 Rack Views keeps its cabinet canvas within the available page height, with
@@ -81,6 +81,36 @@ The most severe active event determines a placed device's light. Severity 1 is r
 severity 2 orange and severity 3 yellow. The affected-cabinet filter stays available
 with lights switched off. The device dialog lists current events and links to their
 active event detail pages. Lights clear after recovery on the next successful refresh.
+
+
+
+## Asset lifecycle
+
+Open any asset row in **Infrastructure → Asset Management** to read the lifecycle in
+a right-hand drawer. The asset list also filters by lifecycle state, including retired
+and disposed assets. The existing archive editor opens from the drawer.
+
+- `GET /api/cmdb/lifecycle/:id?before=<change-id>` returns the current asset version,
+  lifecycle record, authorized actions and up to 20 timeline entries. The returned
+  `next` cursor is zero after the final page.
+- `POST /api/cmdb/lifecycle/:id` takes the asset `version`, an `action` and a `reason`.
+  Position actions accept `owner` and either a `rackId` with paired `uStart` / `uEnd`
+  or a non-rack `location`. Validation, the asset update and timeline audit share the
+  existing CMDB write transaction. Replays with the previous version are rejected.
+- The existing create API accepts `beginLifecycle: true` for an unplaced arrival.
+  Legacy and CSV inventory can retain their existing workflow and be adopted after
+  a person confirms the actual state, position and responsible contact. Existing
+  cabinet positions and legacy audit remain intact.
+- Asset read grants permit reading the drawer. Read and edit grants permit transitions.
+  Retirement and disposal approvals require a different administrator. Assisted
+  monitoring exit checks the current managed collection withdrawals. Native or
+  external monitor checks and commissioning sample evidence are recorded by the
+  operator. Disposal stores the method, recipient and reference to the evidence.
+- For enrolled assets, row edits and placement import preserve the authoritative
+  lifecycle and reject cabinet changes. The drawer performs installation, move,
+  return and unrack through the same cabinet occupancy checks. Enrolled assets use
+  retirement and disposal for archiving. State, request and history are stored in
+  the existing versioned asset and audit documents for all configured databases.
 
 
 ## Persistence and migration

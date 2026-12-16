@@ -14,7 +14,7 @@ const en_US = {
     ops_knowledge: 'Knowledge base',
 
     archives: 'Archives',
-    cmdb: 'CMDB',
+    cmdb: 'Asset Management',
     rack_views: 'Rack views',
     topology: 'Topology Maps',
     infrastructure: 'Infrastructure',
