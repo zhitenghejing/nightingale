@@ -33,7 +33,7 @@ test('CMDB production UI, native ACL, rack moves', async ({ page, request }, tes
   const rack = await api('racks', 'POST', { roomId: room.id, name: `E2E rack ${suffix}`, units: 42 });
   const serial = `E2E-${suffix}`;
   await page.goto('/targets/cmdb');
-  await expect(page.locator('aside').getByRole('link', { name: 'CMDB', exact: true })).toBeVisible();
+  await expect(page.locator('aside').getByRole('link', { name: '资产管理', exact: true })).toBeVisible();
   await expect(page.locator('.header-tab-menu')).toHaveCount(0);
   await page.getByRole('button', { name: '添加设备' }).click();
   const dialog = page.getByRole('dialog');

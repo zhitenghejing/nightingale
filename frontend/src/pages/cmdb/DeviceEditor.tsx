@@ -1,6 +1,6 @@
 import EnvironmentRelations from '@/components/EnvironmentRelations';
 import React, { useEffect, useState } from 'react';
-import { Alert, Button, Col, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, message } from 'antd';
+import { Alert, Button, Checkbox, Col, Form, Input, InputNumber, Modal, Popconfirm, Radio, Row, Select, Space, message } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Device, Field, blankDevice, deviceError, fieldGroups } from './model';
 import { api, Catalog, saveAsset } from './api';
@@ -11,7 +11,7 @@ export interface Editor {
   mode: 'add' | 'edit' | 'view';
   device?: Device;
 }
-function fieldControl(field: Field) {
+function fieldControl(field: Field, disabled = false) {
   if (field.kind === 'boolean')
     return (
       <Radio.Group
@@ -21,8 +21,8 @@ function fieldControl(field: Field) {
         ]}
       />
     );
-  if (field.options) return <Select options={field.options.map((value) => ({ value, label: value }))} />;
-  if (field.kind === 'number') return <InputNumber min={0} precision={0} className='w-full' />;
+  if (field.options) return <Select disabled={disabled} options={field.options.map((value) => ({ value, label: value }))} />;
+  if (field.kind === 'number') return <InputNumber disabled={disabled} min={0} precision={0} className='w-full' />;
   return <Input type={field.kind === 'date' ? 'date' : 'text'} />;
 }
 
@@ -50,6 +50,8 @@ export default function DeviceEditor({
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const readonly = editor?.mode === 'view';
+  const managed = !!editor?.device?.lifecycleRecord;
+  const intake = Form.useWatch('beginLifecycle', form);
   const monitored = Form.useWatch('monitored', form);
   const vendor = Form.useWatch('vendor', form) || '';
   const model = Form.useWatch('model', form) || '';
@@ -158,8 +160,8 @@ export default function DeviceEditor({
         <Space wrap>
           {editor?.device?.id && <EnvironmentRelations objectRef={`asset:${editor.device.id}`} />}
           <span className='cmdb-modal-hint'>{readonly ? '只读查看' : '保存后同步更新清单与机柜图'}</span>
-          {editor?.mode !== 'add' && editor?.device?.id && (
-            <Popconfirm title='设备将移入回收站并释放 U 位，可从 CMDB 回收站恢复。' okText='确认删除' cancelText='取消' disabled={!canDelete || saving} onConfirm={deleteDevice}>
+          {editor?.mode !== 'add' && editor?.device?.id && !managed && (
+            <Popconfirm title='设备将移入回收站并释放 U 位，可从资产管理回收站恢复。' okText='确认删除' cancelText='取消' disabled={!canDelete || saving} onConfirm={deleteDevice}>
               <Button danger aria-label='删除设备' icon={<DeleteOutlined />} disabled={!canDelete || saving} loading={saving}>
                 删除设备
               </Button>
@@ -191,6 +193,15 @@ export default function DeviceEditor({
           if ('vendor' in changed || 'model' in changed || 'type' in changed) form.setFieldsValue({ assetMaterialId: undefined });
         }}
       >
+        {editor?.mode === 'add' && (
+          <Form.Item name='beginLifecycle' valuePropName='checked'>
+            <Checkbox onChange={({ target }) => {
+              if (target.checked) form.setFieldsValue({ rackId: '', rack: '', room: '', uStart: undefined, uEnd: undefined });
+            }}>
+              按到货待验登记
+            </Checkbox>
+          </Form.Item>
+        )}
         <section className='cmdb-material-selector mb-4'>
           <Form.Item name='assetMaterialId' label='设备素材型号'>
             <Select
@@ -248,7 +259,7 @@ export default function DeviceEditor({
           <section key={group.title} className='mb-2'>
             <h3 className='cmdb-form-heading'>{group.title}</h3>
             <Row gutter={[20, 0]}>
-              {group.fields.map((field) => (
+              {group.fields.filter((field) => field.key !== 'lifecycle' || (!managed && !intake)).map((field) => (
                 <Col xs={24} sm={12} lg={6} key={field.key}>
                   <Form.Item
                     name={field.key === 'rack' ? undefined : field.key}
@@ -258,6 +269,7 @@ export default function DeviceEditor({
                     {field.key === 'rack' ? (
                       <Form.Item name='rackId' noStyle>
                         <Select
+                          disabled={managed || intake}
                           allowClear
                           placeholder='选择机柜（先在机柜图创建）'
                           options={catalog.racks.map((r) => ({ value: r.id, label: `${catalog.rooms.find((x) => x.id === r.roomId)?.name} / ${r.name} · ${r.units}U` }))}
@@ -278,7 +290,7 @@ export default function DeviceEditor({
                         ]}
                       />
                     ) : (
-                      fieldControl(field)
+                      fieldControl(field, (managed || intake) && (field.key === 'uStart' || field.key === 'uEnd'))
                     )}
                   </Form.Item>
                 </Col>

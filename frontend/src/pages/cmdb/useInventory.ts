@@ -16,7 +16,7 @@ export default function useInventory(includeRackAlerts = false) {
       const permission = await api<{ permissions: Permissions; admin: boolean }>('access');
       if (attempt !== revision.current) return;
       setAccess(permission);
-      if (!permission.permissions.read) throw new Error('当前账号没有 CMDB 查看权限，请联系致腾慧运维管理员授权');
+      if (!permission.permissions.read) throw new Error('当前账号没有资产管理查看权限，请联系致腾慧运维管理员授权');
       if (includeRackAlerts) {
         // A temporary alert error should leave the rack and device catalog usable.
         void api<Record<string, RackAlert[]>>('rack-alerts').then(

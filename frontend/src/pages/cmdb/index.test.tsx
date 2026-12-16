@@ -3,6 +3,8 @@ import React from 'react';
 jest.mock('@/utils/request', () => ({ __esModule: true, default: jest.fn() }));
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import CMDB from './index';
+import { lifecycleColors, lifecycleStates, LifecycleState } from './lifecycle';
+import { sampleDevices } from './model';
 
 jest.setTimeout(30000);
 jest.mock('./api', () => require('./testApi'));
@@ -90,4 +92,39 @@ it('intersects keywords, clears hidden selections and restores results on reset'
   expect(screen.getByRole('button', { name: /删除所选/ })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
   await screen.findByRole('cell', { name: 'DEMO-LNV-001' });
+});
+
+it('opens lifecycle actions from a device row without opening on selection', async () => {
+  render(<CMDB />);
+  const serial = await screen.findByRole('cell', { name: 'DEMO-LNV-001' });
+  const row = serial.closest('tr')!;
+  fireEvent.click(within(row).getByRole('checkbox'));
+  expect(screen.queryByText('生命周期时间线')).toBeNull();
+  fireEvent.click(serial);
+  expect(await screen.findByText('生命周期时间线')).toBeVisible();
+  expect(await screen.findByRole('button', { name: '纳入生命周期' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '查看档案' })).toBeVisible();
+
+  const drawer = document.querySelector('.cmdb-lifecycle-drawer')!;
+  expect(drawer).toHaveClass('ant-drawer-right', 'ant-drawer-open');
+  fireEvent.click(within(drawer as HTMLElement).getByRole('button', { name: 'Close' }));
+  expect(drawer).not.toHaveClass('ant-drawer-open');
+  expect(screen.getByText('生命周期时间线')).toBeInTheDocument();
+
+  const transition = new Event('transitionend', { bubbles: true });
+  Object.defineProperty(transition, 'propertyName', { value: 'transform' });
+  fireEvent(drawer.querySelector('.ant-drawer-content-wrapper')!, transition);
+  expect(screen.queryByText('生命周期时间线')).toBeNull();
+});
+
+it('gives each lifecycle state a distinct color in the inventory', async () => {
+  const states = Object.keys(lifecycleStates) as LifecycleState[];
+  const sample = sampleDevices()[0];
+  jest.requireMock('./api').setMockDevices(states.map((state) => ({ ...sample, id: state, serial: state, lifecycleRecord: { state } })));
+  render(<CMDB />);
+  await screen.findByRole('cell', { name: lifecycleStates.received });
+  expect(new Set(Object.values(lifecycleColors)).size).toBe(states.length);
+  for (const state of states) {
+    expect(within(screen.getByRole('cell', { name: lifecycleStates[state] })).getByText(lifecycleStates[state])).toHaveClass(`ant-tag-${lifecycleColors[state]}`);
+  }
 });

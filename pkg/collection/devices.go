@@ -161,9 +161,18 @@ func (s *Store) SaveDevice(scope Scope, id, key string, f DeviceInput) (models.M
 		if err := s.validateDevice(tx, scope, f, c); err != nil {
 			return err
 		}
+		if old.CMDBID != "" && old.CMDBID != f.CMDBID {
+			if err := cmdb.CheckMonitorAdmission(tx, old.CMDBID, false); err != nil {
+				return conflict("linked asset does not allow changing its monitoring binding")
+			}
+		}
 		if f.CMDBID != "" && (old.ID == "" || old.CMDBID != f.CMDBID) {
 			if err := validateAsset(tx, scope, f.CMDBID); err != nil {
 				return err
+			}
+		} else if f.CMDBID != "" && f.Enabled && !old.Enabled {
+			if err := cmdb.CheckMonitorAdmission(tx, f.CMDBID, false); err != nil {
+				return conflict("linked asset does not allow monitoring admission")
 			}
 		}
 		out = inputDevice(f)
@@ -368,6 +377,11 @@ func (s *Store) SetDeviceState(scope Scope, id string, version int64, enable, re
 			if err = s.validateDevice(tx, scope, inputFromDevice(d), c); err != nil {
 				return err
 			}
+			if d.CMDBID != "" && !d.Enabled {
+				if err := cmdb.CheckMonitorAdmission(tx, d.CMDBID, false); err != nil {
+					return conflict("linked asset does not allow monitoring admission")
+				}
+			}
 			d.DesiredRevision = uuid.NewString()
 			d.LastClockErrorAt = 0
 		}
@@ -515,9 +529,31 @@ func validateAsset(tx *gorm.DB, scope Scope, id string) error {
 				return denied()
 			}
 		}
-		var asset cmdb.Asset
-		if tx.First(&asset, "id = ? AND deleted = ?", id, false).Error != nil {
+		if cmdb.CheckMonitorAdmission(tx, id, true) != nil {
 			return bad("linked asset is unavailable")
+		}
+	}
+	return nil
+}
+
+// CheckAssetMonitorExit verifies managed collection in the caller's asset transaction.
+// It returns a generic error because CMDB readers may lack access to the bindings.
+func CheckAssetMonitorExit(tx *gorm.DB, id string) error {
+	var devices []models.MonitorDevice
+	if err := tx.Select("collector_id", "enabled", "publication_version", "withdraw_version", "withdraw_at",
+		"last_received_at", "last_rejected_at", "withdraw_interval_seconds", "interval_seconds").
+		Where("cmdb_id = ?", id).Find(&devices).Error; err != nil {
+		return errors.New("暂时无法核验托管监控退出")
+	}
+	now := time.Now().Unix()
+	for _, device := range devices {
+		if !device.Enabled && device.PublicationVersion == "" && device.WithdrawAt == 0 {
+			continue
+		}
+		var collector models.MonitorCollector
+		if device.Enabled || tx.Select("last_client_version", "desired_version", "client_seen_at").Take(&collector, "id = ?", device.CollectorID).Error != nil ||
+			!withdrawn(device, collector, now) {
+			return errors.New("还有托管监控未确认退出，请联系监控管理员检查采集器撤回和观察窗口")
 		}
 	}
 	return nil
