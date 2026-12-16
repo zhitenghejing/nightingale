@@ -19,6 +19,8 @@ func TestBundledHostTemplates(t *testing.T) {
 		entries[row.Ident] = row
 	}
 	require.Len(t, entries, 3)
+	require.Equal(t, linuxSSHLogo, entries[linuxSSHIdent].Logo)
+	require.Equal(t, linuxSNMPLogo, entries[linuxX86SNMPIdent].Logo)
 	entry := entries[linuxX86SNMPIdent]
 	require.Equal(t, "SNMP采集", entry.Name)
 	require.NotNil(t, entry.Published)
@@ -82,6 +84,27 @@ func TestBundledHostTemplates(t *testing.T) {
 	}
 }
 
+func TestBundledSSHLogoPreservesLocalChoice(t *testing.T) {
+	for _, logo := range []string{"/image/custom.png", linuxAgentLogo} {
+		t.Run(logo, func(t *testing.T) {
+			s, scope, _, _, _ := testStore(t)
+			before := seedLegacyHostCatalog(t, s)[linuxSSHIdent]
+			require.NoError(t, s.SaveCatalogMetadata(scope, before.ComponentID, CatalogMetadata{
+				CategoryID: before.CategoryID, Name: before.Name, Logo: logo, RecordVersion: before.RecordVersion,
+			}))
+			require.NoError(t, s.EnsureBuiltinCatalog())
+			after, err := s.CatalogEntry(before.ComponentID)
+			require.NoError(t, err)
+			require.Equal(t, logo, after.Logo)
+			require.Equal(t, before.RecordVersion+1, after.RecordVersion)
+			require.Equal(t, before.PublishedVersionID, after.PublishedVersionID)
+			var component models.BuiltinComponent
+			require.NoError(t, s.DB.First(&component, before.ComponentID).Error)
+			require.Equal(t, linuxAgentLogo, component.Logo)
+		})
+	}
+}
+
 func TestBundledLinuxSNMPPreservesExistingTemplate(t *testing.T) {
 	s, scope, _, _, _ := testStore(t)
 	require.NoError(t, s.DB.AutoMigrate(&models.BuiltinComponent{}))
@@ -109,6 +132,7 @@ func seedLegacyHostCatalog(t *testing.T, s *Store) map[string]models.MonitorCata
 	arm := []string{"主机系统", "Linux", "ARM"}
 	rows := map[string]models.MonitorCatalog{}
 	for _, tpl := range []builtinCatalogTemplate{
+		{linuxSSHIdent, "SSH采集", linuxAgentLogo, []string{"主机系统", "Linux", "x86/ARM"}, 3, linuxSSH},
 		{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, x86, 3, linuxX86SNMP},
 		{linuxX86AgentIdent, "Agent采集", linuxAgentLogo, x86, 0, linuxX86Agent},
 		{linuxARMSNMPIdent, linuxSNMPName, linuxSNMPLogo, arm, 2, linuxARMSNMP},
@@ -140,6 +164,15 @@ func verifyHostCatalogMigration(t *testing.T, s *Store) {
 		ids := s.DB.Model(&models.BuiltinComponent{}).Select("id").Where("ident IN ?", idents)
 		require.NoError(t, s.DB.Where("deleted = ? AND component_id IN (?)", false, ids).Find(&active).Error)
 		require.Len(t, active, 3)
+		ssh := rows[linuxSSHIdent]
+		var component models.BuiltinComponent
+		require.NoError(t, s.DB.First(&component, ssh.ComponentID).Error)
+		require.Equal(t, linuxSSHLogo, component.Logo)
+		var migrated models.MonitorCatalog
+		require.NoError(t, s.DB.First(&migrated, "component_id = ?", ssh.ComponentID).Error)
+		ssh.Logo = models.MonitorText(linuxSSHLogo)
+		ssh.RecordVersion++
+		require.Equal(t, ssh, migrated, "only the SSH icon and record version should change, once")
 		var current models.MonitorCatalog
 		require.NoError(t, s.DB.First(&current, "component_id = ?", old.ComponentID).Error)
 		path, err := categoryPath(s.DB, current.CategoryID)

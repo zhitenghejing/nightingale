@@ -20,6 +20,7 @@ var linuxSNMPDashboardTables string
 var linuxSSHDefinition []byte
 
 const linuxSSHIdent = "template_677956a780f64ca8ae9604cce4a8e23b"
+const linuxSSHLogo = "/image/template-logos/ssh.svg"
 
 func linuxSSH() (CatalogDefinition, error) {
 	var definition CatalogDefinition
@@ -57,7 +58,7 @@ func (s *Store) EnsureBuiltinCatalog() error {
 	linux := []string{"主机系统", "Linux", "x86/ARM"}
 	linuxSNMP := builtinCatalogTemplate{linuxX86SNMPIdent, linuxSNMPName, linuxSNMPLogo, linux, 4, linuxX86SNMP}
 	templates := []builtinCatalogTemplate{
-		{linuxSSHIdent, "SSH采集", linuxAgentLogo, linux, 3, linuxSSH},
+		{linuxSSHIdent, "SSH采集", linuxSSHLogo, linux, 3, linuxSSH},
 		linuxSNMP,
 		{windowsSNMPIdent, "SNMP采集", windowsSNMPLogo, []string{"主机系统", "Windows", "x86"}, 2, windowsSNMP},
 	}
@@ -67,8 +68,28 @@ func (s *Store) EnsureBuiltinCatalog() error {
 				return fmt.Errorf("%s: %w", template.ident, err)
 			}
 		}
+		if err := migrateLinuxSSHLogo(tx); err != nil {
+			return err
+		}
 		return s.migrateHostCatalog(tx, linuxSNMP)
 	})
+}
+
+// Only replace the original Linux artwork on an untouched SSH installation.
+// The template release and existing device bindings stay unchanged.
+func migrateLinuxSSHLogo(tx *gorm.DB) error {
+	var component models.BuiltinComponent
+	found := tx.Select("id").Where("ident = ? AND logo = ?", linuxSSHIdent, linuxAgentLogo).Limit(1).Find(&component)
+	if found.Error != nil || found.RowsAffected == 0 {
+		return found.Error
+	}
+	updated := tx.Model(&models.MonitorCatalog{}).
+		Where("component_id = ? AND record_version = 1 AND logo = ? AND deleted = ? AND disabled = ?", component.ID, linuxAgentLogo, false, false).
+		Updates(map[string]any{"logo": linuxSSHLogo, "record_version": gorm.Expr("record_version + 1")})
+	if updated.Error != nil || updated.RowsAffected == 0 {
+		return updated.Error
+	}
+	return tx.Model(&component).Where("logo = ?", linuxAgentLogo).Update("logo", linuxSSHLogo).Error
 }
 
 func (s *Store) installBuiltinCatalog(tx *gorm.DB, template builtinCatalogTemplate) error {
