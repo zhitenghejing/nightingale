@@ -113,6 +113,8 @@ type acknowledgment struct {
 }
 
 type Service struct {
+	ArchiveDataDir string // Same private storage root as Center.Archives.DataDir.
+
 	lastSync   atomic.Int64
 	native     atomic.Pointer[http.Handler]
 	cfg        Config

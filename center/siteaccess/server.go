@@ -82,10 +82,25 @@ func (s *Service) Register(r *gin.Engine, assets http.FileSystem) {
 	r.NoRoute(s.nativeApp(assets))
 	// The Web gateway deliberately does not forward the machine routes.
 	if len(s.keys["mobile"]) > 0 {
-		web.GET("/machine/mobile/alerts", s.readAlerts("mobile"))
-		web.GET("/machine/mobile/alerts/:id", s.readAlerts("mobile"))
-		web.GET("/machine/mobile/targets", s.readTargets("mobile"))
-		web.GET("/machine/mobile/targets/:id", s.readTargets("mobile"))
+		mobile := web.Group("/machine/mobile", func(c *gin.Context) {
+			c.Next()
+			// Log only the route template and counts, never identities, query strings or payloads.
+			rows, ok := c.Get("mobileRows")
+			if !ok {
+				rows = "-"
+			}
+			logger.Infof("site mobile route=%s status=%d rows=%v bytes=%d", c.FullPath(), c.Writer.Status(), rows, c.Writer.Size())
+		})
+		mobile.GET("/archives/:category", s.readMobileArchives)
+		mobile.GET("/archives/:category/:id", s.readMobileArchives)
+		mobile.GET("/archives/:category/:id/files/:file", s.readMobileArchives)
+		mobile.GET("/alerts", s.readAlerts("mobile"))
+		mobile.GET("/alerts/:id", s.readAlerts("mobile"))
+		mobile.GET("/targets", s.readTargets("mobile"))
+		mobile.GET("/targets/:id", s.readTargets("mobile"))
+		for _, section := range []string{"access", "devices", "catalog", "rack-alerts"} {
+			mobile.GET("/cmdb/"+section, s.readMobileInventory(section))
+		}
 	}
 	if len(s.keys["notify"]) > 0 {
 		web.POST("/machine/notify/eligibility", s.eligibility)

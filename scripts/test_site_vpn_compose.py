@@ -55,6 +55,19 @@ class SiteVPNComposeTests(unittest.TestCase):
     def test_default_offline_pairing(self):
         services = self.render(True, False, automatic=True)
         app, vpn = services["app"], services["site-vpn"]
+        self.assertEqual(vpn["image"], "local/n9e-site-vpn:test")
+        self.assertEqual(vpn["user"], "0:1000")
+        self.assertEqual(vpn["environment"]["N9E_SITE_VPN_SOCKET_GROUP_ACCESS"], "true")
+        self.assertIn("/dev/net/tun", vpn["healthcheck"]["test"][1])
+        self.assertIn(app["environment"]["N9E_SITE_VPN_SOCKET"], vpn["healthcheck"]["test"][1])
+        self.assertIn("openvpn", vpn["healthcheck"]["test"][1])
+        mounts = {v["target"]: v for v in app["volumes"]}
+        control = mounts["/run/n9e-site-vpn"]
+        self.assertTrue(control["read_only"])
+        self.assertNotIn("/srv/demo/vpn-state", [v["source"] for v in app["volumes"]])
+        vpn_mounts = {v["target"]: v for v in vpn["volumes"]}
+        self.assertEqual(vpn_mounts["/run/n9e-site-vpn"]["source"], control["source"])
+        self.assertEqual(vpn_mounts["/var/lib/n9e-site-vpn"]["source"], "/srv/demo/vpn-state")
         self.assertTrue(set(app["networks"]) & set(vpn["networks"]))
         self.assertEqual(app["environment"]["N9E_SITE_VPN_ACCESS_BIND"], "0.0.0.0:9443")
         self.assertEqual(app["environment"]["N9E_SITE_VPN_SOCKET"], "/run/n9e-site-vpn/control.sock")

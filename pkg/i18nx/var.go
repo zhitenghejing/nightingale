@@ -111,7 +111,7 @@ var I18N = `{
     "built-in site team cannot be deleted": "不能删除站点预置团队",
     "LAN OIDC issuer must match Center.SiteAccess.Issuer": "员工登录的身份提供方必须与 Center.SiteAccess.Issuer 一致",
     "LAN OIDC and remote site access require separate clients": "员工登录和远程维护必须使用独立的 OIDC 客户端",
-    "invalid LAN OIDC callback URL": "员工登录回调地址应使用 HTTPS 并以 /callback 结尾",
+    "invalid LAN OIDC callback URL": "员工登录回调地址须以 /callback 结尾。请使用 HTTPS，私有 IPv4 地址也可使用 HTTP",
     "role is assigned to users": "该角色仍有用户使用",
     "role name has existing permissions": "此角色名已有权限记录",
     "role changed; reload and retry": "角色已变更，请刷新后重试",

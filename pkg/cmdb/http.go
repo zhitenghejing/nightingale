@@ -170,19 +170,7 @@ func (a *API) route(w http.ResponseWriter, r *http.Request, u User, path string)
 	case (path == "devices" || path == "export") && r.Method == "GET":
 		return a.Store.Assets(r.URL.Query().Get("deleted") == "true")
 	case path == "catalog" && r.Method == "GET":
-		var rooms []Room
-		var racks []Rack
-		if err := db.Order("name").Find(&rooms).Error; err != nil {
-			return nil, err
-		}
-		err := db.Order("name").Find(&racks).Error
-		if rooms == nil {
-			rooms = []Room{}
-		}
-		if racks == nil {
-			racks = []Rack{}
-		}
-		return map[string]interface{}{"rooms": rooms, "racks": racks}, err
+		return a.Store.Catalog(r.Context())
 	case path == "changes" && r.Method == "GET":
 		var changes []Change
 		q := db.Order("id DESC").Limit(200)

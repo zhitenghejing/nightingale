@@ -375,12 +375,16 @@ type assetRow struct {
 
 func readAssetRows(db *gorm.DB, deleted bool) ([]assetRow, error) {
 	var rows []assetRow
-	err := db.Model(&Asset{}).
+	err := assetRows(db, deleted).Order("cmdb_device.updated_at DESC").Scan(&rows).Error
+	return rows, err
+}
+
+func assetRows(db *gorm.DB, deleted bool) *gorm.DB {
+	return db.Model(&Asset{}).
 		Select("cmdb_device.*, cmdb_room.name AS room_name, cmdb_rack.name AS rack_name, cmdb_rack.units AS rack_units").
 		Joins("LEFT JOIN cmdb_rack ON cmdb_rack.id = cmdb_device.rack_id").
 		Joins("LEFT JOIN cmdb_room ON cmdb_room.id = cmdb_rack.room_id").
-		Where("cmdb_device.deleted = ?", deleted).Order("cmdb_device.updated_at DESC").Scan(&rows).Error
-	return rows, err
+		Where("cmdb_device.deleted = ?", deleted)
 }
 
 func (row assetRow) document() Document {
