@@ -67,6 +67,9 @@ services:
     cap_add: [NET_ADMIN]
     devices: ["/dev/net/tun:/dev/net/tun"]
     security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "test -c /dev/net/tun && test -S /run/n9e-site-vpn/control.sock && command -v openvpn >/dev/null"]
     environment:
       N9E_SITE_VPN_SOCKET_GROUP_ACCESS: "true"
       N9E_SITE_VPN_NIGHTINGALE: "app:9443"

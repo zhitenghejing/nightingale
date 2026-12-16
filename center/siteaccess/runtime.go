@@ -20,6 +20,7 @@ import (
 // Runtime's single supervisor owns the listeners. Pairing never
 // initializes SSO. Remote requests read the current native client on demand.
 type Runtime struct {
+	ArchiveDataDir        string // Same private storage root as Center.Archives.DataDir.
 	socket, bind, lanBind string
 	NativeOIDC            func() *oidcx.SsoClient
 	defaults              Config
@@ -182,7 +183,7 @@ func (r *Runtime) activate(parent context.Context, inst *sitevpn.Installation) s
 		cfg.CustomerMobileRole = r.defaults.CustomerMobileRole
 		cfg.CustomerMobileTeam = r.defaults.CustomerMobileTeam
 	}
-	service := &Service{cfg: cfg, db: r.db, cache: r.cache, keys: keys, client: hub, paired: true, nativeOIDC: r.NativeOIDC}
+	service := &Service{ArchiveDataDir: r.ArchiveDataDir, cfg: cfg, db: r.db, cache: r.cache, keys: keys, client: hub, paired: true, nativeOIDC: r.NativeOIDC}
 	service.BindNative(r.native)
 	// Require a current authenticated snapshot, even after a fast re-pair
 	// where a previous DB projection might still be inside the freshness window.

@@ -2,6 +2,7 @@ package sso
 
 import (
 	"errors"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 // The LAN client has its own credentials and /callback registration. Never
 // copy the remote maintenance client's secret into the employee login setup.
 const managedOIDC = `
-# 中控托管站点的员工登录。填入本站独立的 LAN 客户端和 HTTPS 回调地址。
+# 中控托管站点的员工登录。优先使用 HTTPS 回调，可信内网的私有 IPv4 地址也可使用 HTTP。
 # 身份以中控名册为准，角色和团队由夜莺管理员分配。
 Enable = true
 DisplayName = '统一账号登录'
@@ -105,10 +106,17 @@ func loginOIDCConfig(site cconf.SiteAccessConfig, cfg oidcx.Config) (oidcx.Confi
 
 func managedLoginConfig(cfg oidcx.Config) (oidcx.Config, error) {
 	callback, err := url.Parse(cfg.RedirectURL)
-	if err != nil || callback.Scheme != "https" || callback.Hostname() == "" || callback.User != nil ||
+	if err != nil || callback.Hostname() == "" || callback.User != nil ||
 		!strings.HasSuffix(callback.EscapedPath(), "/callback") || callback.RawQuery != "" ||
 		callback.ForceQuery || callback.Fragment != "" {
 		return oidcx.Config{}, errors.New("invalid LAN OIDC callback URL")
+	}
+	// Match the private IPv4 origin registered by the site controller.
+	if callback.Scheme != "https" {
+		ip, err := netip.ParseAddr(callback.Hostname())
+		if callback.Scheme != "http" || err != nil || !ip.Is4() || !ip.IsPrivate() {
+			return oidcx.Config{}, errors.New("invalid LAN OIDC callback URL")
+		}
 	}
 	cfg.CoverAttributes = false
 	cfg.DefaultRoles, cfg.DefaultTeams = nil, nil
