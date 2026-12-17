@@ -129,7 +129,8 @@ export default function DeviceInventoryTable({ tableProps, selectedRows, setSele
     }),
     column('method', t('inventory.method'), (_, row) => {
       const method = row.inventory?.method || row.collection?.kind || 'agent';
-      return <Tag color={row.inventory?.collection_ok ? 'green' : 'default'} className={`device-inventory-method${row.inventory?.collection_ok ? ' is-success' : ''}`}>{method}</Tag>;
+      const label = method === 'redfish' ? 'API' : method;
+      return <Tag color={row.inventory?.collection_ok ? 'green' : 'default'} className={`device-inventory-method${row.inventory?.collection_ok ? ' is-success' : ''}`}>{label}</Tag>;
     }),
     column('reachability', t('inventory.reachability'), (_, row) => {
       const state = row.inventory?.reachability || 'unknown';

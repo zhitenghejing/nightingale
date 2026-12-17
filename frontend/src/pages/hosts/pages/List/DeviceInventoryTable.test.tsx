@@ -65,6 +65,12 @@ test('name opens details while the persistent Edit opens the existing editor, an
 });
 
 
+test('Redfish is displayed as API with the existing collection status color', () => {
+  const ilo = { ...row, inventory: { ...row.inventory!, method: 'redfish' } };
+  const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [ilo], pagination: false }} />);
+  expect(container.querySelector('.device-inventory-method.ant-tag-green')?.textContent).toBe('API');
+});
+
 test('zero alert severities stay blank and unsuccessful collection is black', () => {
   const inactive = { ...row, tags: [], inventory: { ...row.inventory!, method: 'mysql', collection_ok: false, current_alerts: { critical: 0, warning: 2, info: 0 } } };
   const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [inactive], pagination: false }} />);
