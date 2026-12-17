@@ -18,7 +18,7 @@ func TestBundledHostTemplates(t *testing.T) {
 	for _, row := range view.Entries {
 		entries[row.Ident] = row
 	}
-	require.Len(t, entries, 3)
+	require.Len(t, entries, 4)
 	require.Equal(t, linuxSSHLogo, entries[linuxSSHIdent].Logo)
 	require.Equal(t, linuxSNMPLogo, entries[linuxX86SNMPIdent].Logo)
 	entry := entries[linuxX86SNMPIdent]
@@ -78,7 +78,7 @@ func TestBundledHostTemplates(t *testing.T) {
 	require.NoError(t, s.EnsureBuiltinCatalog())
 	view, err = s.Catalog()
 	require.NoError(t, err)
-	require.Len(t, view.Entries, 2, "restarts must respect local deletion")
+	require.Len(t, view.Entries, 3, "restarts must respect local deletion")
 	for _, row := range view.Entries {
 		require.NotEqual(t, linuxX86SNMPIdent, row.Ident)
 	}

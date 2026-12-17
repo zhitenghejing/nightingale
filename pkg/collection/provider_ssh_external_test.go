@@ -46,7 +46,7 @@ func TestCategrafLinuxSSH(t *testing.T) {
 	d, err := s.SaveDevice(scope, "", "categraf-ssh-fixture", f)
 	require.NoError(t, err)
 
-	// The same provider snapshot and writer must serve both protocols.
+	// The same provider snapshot and writer must serve SNMP, SSH and iLO.
 	snmpAddress := newSNMPFixture(t).LocalAddr().(*net.UDPAddr)
 	community, err := s.SaveCredential(scope, "", CredentialInput{Name: "SNMP fixture", GroupID: 1, Community: "fixture-community"})
 	require.NoError(t, err)
@@ -54,8 +54,12 @@ func TestCategrafLinuxSSH(t *testing.T) {
 	snmpInput.Ident, snmpInput.Port, snmpInput.IntervalSeconds = "snmp-fixture", snmpAddress.Port, 15
 	snmpDevice, err := s.SaveDevice(scope, "", "categraf-snmp-fixture", snmpInput)
 	require.NoError(t, err)
+	iloAddr := iloServer(t, password)
+	ilo, err := s.SaveDevice(scope, "", "ilo-fixture", DeviceInput{Name: "iLO fixture", Ident: "ilo-test", Address: iloAddr.IP.String(), Port: iloAddr.Port, GroupID: 1, CollectorID: c.ID, IntervalSeconds: 15, TemplateVersionID: iloEntry(t, s).PublishedVersionID, Parameters: map[string]any{"username": "monitor", "password": password}, Enabled: true})
+	require.NoError(t, err)
 	snapshot, _, err := s.Provider(c.ID, token, "")
 	require.NoError(t, err)
+	require.Len(t, snapshot.Configs["redfish"], 1)
 	require.Len(t, snapshot.Configs["snmp"], 1)
 	require.Len(t, snapshot.Configs[sshPlugin], 1)
 
@@ -94,6 +98,9 @@ func TestCategrafLinuxSSH(t *testing.T) {
 			labels := map[string]string{}
 			for _, label := range item.Labels {
 				labels[label.Name] = label.Value
+			}
+			if labels["collection_device_id"] == ilo.ID && labels["collection_revision"] == ilo.DesiredRevision {
+				metrics[labels["__name__"]] = item.Samples[len(item.Samples)-1].Value
 			}
 			if labels["collection_device_id"] == snmpDevice.ID && labels["collection_revision"] == snmpDevice.DesiredRevision && labels["__name__"] == "snmp_uptime" {
 				metrics["snmp_uptime"] = item.Samples[len(item.Samples)-1].Value
@@ -150,10 +157,22 @@ enable = false
 	require.Eventually(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
+		for _, m := range iloMetrics {
+			if _, ok := metrics[m.name]; !ok {
+				return false
+			}
+		}
 		return metrics["snmp_uptime"] > 0 && metrics["linux_ssh_up"] == 1 && metrics["linux_ssh_uptime_seconds"] == 42 &&
 			metrics["linux_ssh_cpu_usage_ratio"] == 0.25 && metrics["linux_ssh_memory_total_bytes"] == 4096
-	}, 30*time.Second, 100*time.Millisecond, "one collector must deliver SNMP and SSH samples to managed Remote Write")
+	}, 30*time.Second, 100*time.Millisecond, "one collector must deliver SNMP, SSH and iLO samples to managed Remote Write")
 
+	func() {
+		mu.Lock()
+		defer mu.Unlock()
+		require.Equal(t, float64(2), metrics[iloHealth])
+		require.Equal(t, float64(3), metrics["redfish_ilo_disk_health"])
+		require.Equal(t, float64(23), metrics["redfish_ilo_temperature_celsius"])
+	}()
 	discoveryScope := Scope{ActorID: scope.ActorID + 1, Admin: true}
 	discoveryAddress, discoveryFingerprint, discoveryAuth := collectionSSHFixture(t, password)
 	discovery, err := s.CreateSSHHostKeyProbe(discoveryScope, SSHHostKeyProbeInput{

@@ -60,6 +60,7 @@ func (s *Store) EnsureBuiltinCatalog() error {
 	templates := []builtinCatalogTemplate{
 		{linuxSSHIdent, "SSH采集", linuxSSHLogo, linux, 3, linuxSSH},
 		linuxSNMP,
+		{iloIdent, "iLO采集", "/image/template-logos/hpe.svg", []string{"机架式服务器", "惠普", "ProLiant"}, 1, iloDefinition},
 		{windowsSNMPIdent, "SNMP采集", windowsSNMPLogo, []string{"主机系统", "Windows", "x86"}, 2, windowsSNMP},
 	}
 	return s.write(func(tx *gorm.DB) error {

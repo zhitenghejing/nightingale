@@ -113,17 +113,17 @@ test('any registered collector is selectable and survives a business-group chang
 });
 
 
-test('one collector can switch between SNMP and SSH templates without retaining private fields', async () => {
-  const entries = (['snmp_v2c', 'ssh'] as const).map((adapter, index): CatalogEntry => {
+test('one collector can switch between SNMP, SSH and iLO templates without retaining private fields', async () => {
+  const entries = (['snmp_v2c', 'ssh', 'redfish'] as const).map((adapter, index): CatalogEntry => {
     const draft: CatalogEntry['draft'] = {
       adapter, config: '', notification: 'events_only',
       fields: [
-        { key: 'port', label: '采集端口', type: 'number', required: true, default: index ? 22 : 161 },
-        { key: index ? 'password' : 'community', label: index ? 'SSH 密码' : '团体字', type: 'password', secret: true, required: true },
+        { key: 'port', label: '采集端口', type: 'number', required: true, default: [161, 22, 443][index] },
+        { key: index ? 'password' : 'community', label: ['团体字', 'SSH 密码', 'iLO 密码'][index], type: 'password', secret: true, required: true },
       ],
     };
     return {
-      component_id: index + 1, ident: adapter, name: index ? '远程登录' : '网络设备', logo: '', category_id: 'linux',
+      component_id: index + 1, ident: adapter, name: ['网络设备', '远程登录', 'iLO采集'][index], logo: '', category_id: 'linux',
       disabled: false, record_version: 1, draft, published_version_id: adapter,
       published: { definition: draft, version: 1, category_path: ['主机', 'Linux', '通用'] },
     };
@@ -137,13 +137,13 @@ test('one collector can switch between SNMP and SSH templates without retaining 
   const collector = document.getElementById('collector_id')!.closest('.ant-select')!;
   fireEvent.mouseDown(collector.querySelector('.ant-select-selector')!);
   fireEvent.click(await screen.findByText('Shared Categraf', { selector: '.ant-select-item-option-content' }));
-  for (const protocol of ['SNMP', 'SSH', 'SNMP']) {
+  for (const [protocol, port, credential] of [['SNMP', '161', '团体字'], ['SSH', '22', 'SSH 密码'], ['iLO采集', '443', 'iLO 密码'], ['SNMP', '161', '团体字']]) {
     fireEvent.mouseDown(picker.closest('.ant-select')!.querySelector('.ant-select-selector')!);
     fireEvent.change(picker, { target: { value: protocol } });
     fireEvent.click(await screen.findByText(new RegExp(protocol), { selector: '.ant-select-item-option-content' }));
-    await waitFor(() => expect((screen.getByLabelText('采集端口') as HTMLInputElement).value).toBe(protocol === 'SSH' ? '22' : '161'));
+    await waitFor(() => expect((screen.getByLabelText('采集端口') as HTMLInputElement).value).toBe(port));
     expect(collector.textContent).toContain('Shared Categraf');
-    const field = screen.getByLabelText(protocol === 'SSH' ? 'SSH 密码' : '团体字') as HTMLInputElement;
+    const field = screen.getByLabelText(credential) as HTMLInputElement;
     expect(field.value).toBe('');
     fireEvent.change(field, { target: { value: 'fixture-only' } });
   }

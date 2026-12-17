@@ -126,7 +126,7 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 				continue
 			}
 			isPing := pingMetric(name)
-			if !isPing && !strings.HasPrefix(name, "snmp_") && !strings.HasPrefix(name, "mysql_") && !strings.HasPrefix(name, sshPlugin+"_") {
+			if !isPing && !strings.HasPrefix(name, "snmp_") && !strings.HasPrefix(name, "mysql_") && !strings.HasPrefix(name, "redfish_") && !strings.HasPrefix(name, sshPlugin+"_") {
 				continue
 			}
 			if labels["collection_mode"] == "agent" {
@@ -141,8 +141,8 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 					continue
 				}
 				prefix := "snmp_"
-				if d.Protocol == "mysql" {
-					prefix = "mysql_"
+				if d.Protocol == "mysql" || d.Protocol == "redfish" {
+					prefix = d.Protocol + "_"
 				} else if d.Protocol == "ssh" {
 					prefix = sshPlugin + "_"
 				}
@@ -215,18 +215,19 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 					}
 					continue // Discovery results never enter the metrics datasource.
 				}
-				if name == sshPlugin+"_host_key" {
+				if name == sshPlugin+"_host_key" || (p.Kind == "redfish") != strings.HasPrefix(name, "redfish_") {
 					continue
 				}
 				result := ""
 				if p.CleanupAt == 0 && p.Deadline > time.Now().Unix() {
 					out = append(out, ts)
-					if name == "snmp_up" || name == "mysql_up" || name == sshPlugin+"_up" {
+					// The Redfish service root can be public. Require a sample from the authenticated system endpoint.
+					if name == iloHealth || name == "redfish_up" || name == "snmp_up" || name == "mysql_up" || name == sshPlugin+"_up" {
 						for _, sample := range ts.Samples {
 							if !s.freshProbeSample(sample.Timestamp) {
 								continue
 							}
-							if sample.Value == 1 {
+							if name != "redfish_up" && sample.Value == 1 || (name == iloHealth && (sample.Value == 2 || sample.Value == 3)) {
 								result = "passed"
 							} else if sample.Value == 0 && result == "" {
 								result = "failed"
