@@ -33,7 +33,7 @@ test('inventory has the requested fields, real alert counts, and a fixed pair of
   expect(container.querySelector('.device-inventory-owner')?.textContent).toBe('张三');
   const headers = [...container.querySelectorAll('thead th')].map((el) => el.textContent);
   expect(headers.indexOf('inventory.owner')).toBe(headers.indexOf('inventory.ip') + 1);
-  expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('snmp');
+  expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('SNMP');
   expect(container.querySelector('.device-inventory-method.ant-tag-green')).toBeTruthy();
   expect(screen.queryByText(/Agent \/|操作系统 \/|inventory.critical 0|inventory.warning 0/)).toBeNull();
   expect(screen.getByText('inventory.critical 2')).toBeTruthy();
@@ -65,10 +65,13 @@ test('name opens details while the persistent Edit opens the existing editor, an
 });
 
 
-test('Redfish is displayed as API with the existing collection status color', () => {
-  const ilo = { ...row, inventory: { ...row.inventory!, method: 'redfish' } };
-  const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [ilo], pagination: false }} />);
-  expect(container.querySelector('.device-inventory-method.ant-tag-green')?.textContent).toBe('API');
+test.each([
+  ['ssh', 'SSH'],
+  ['redfish', 'API'],
+])('%s is displayed as %s with the existing collection status color', (method, label) => {
+  const device = { ...row, inventory: { ...row.inventory!, method } };
+  const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [device], pagination: false }} />);
+  expect(container.querySelector('.device-inventory-method.ant-tag-green')?.textContent).toBe(label);
 });
 
 test('zero alert severities stay blank and unsuccessful collection is black', () => {
