@@ -167,12 +167,11 @@ func (rt *Router) targetDeviceDetail(c *gin.Context) {
 		target.Inventory.Method, _ = inventoryMethod(device.Protocol)
 		target.Inventory.CollectionOK = false
 		if out.Device.Profile != nil && out.Device.Profile.Catalog != nil {
-			target.Inventory.DeviceType, target.Inventory.DeviceModel = inventoryClassification(out.Device.Profile.Catalog.CategoryPath)
-			if out.Device.Profile.Catalog.Taxonomy == collection.TypeBrandModelTaxonomy && len(out.Device.Profile.Catalog.CategoryPath) == 3 {
-				target.Inventory.DeviceModel = inventoryText(out.Device.Profile.Catalog.CategoryPath[2])
-			}
+			catalog := out.Device.Profile.Catalog
+			setInventoryClassification(target.Inventory, catalog.CategoryPath, catalog.Taxonomy)
 		} else if device.TemplateVersionID == collection.WindowsTemplate {
 			target.Inventory.DeviceType = "操作系统"
+			target.Inventory.DeviceBrand = ""
 			target.Inventory.DeviceModel = "Windows"
 		}
 	}
