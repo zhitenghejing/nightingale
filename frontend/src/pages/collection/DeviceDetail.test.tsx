@@ -155,3 +155,73 @@ test('failed merged asset queries show an error rather than a stale runtime or m
   expect(await screen.findByText('Asset datasource unavailable')).toBeTruthy();
   expect(screen.getByText((_, el) => el?.className === 'ant-descriptions-item-content' && el.textContent === 'CPU 8 核 · 内存 —')).toBeTruthy();
 });
+
+const serverData = {
+  ...mergedLinuxData,
+  device: { ...mergedLinuxData.device, protocol: 'redfish', port: 443, profile: {
+    ...data.device.profile, name: 'iLO采集', catalog: { version: 1, category_path: ['机架式服务器', '惠普', 'ProLiant'] },
+  } },
+  metrics: ['system_health', 'cpu_count', 'temperature_celsius', 'temperature_critical_celsius', 'fan_speed', 'fan_health'].map((name) => ({ name: 'redfish_ilo_' + name })),
+};
+const now = Math.floor(Date.now() / 1000);
+const sample = (metric: Record<string, string>, value: number, time = now) => ({ metric, values: [[time, String(value)]] });
+
+test('iLO defaults to a server dashboard with independent collection, power and hardware states', async () => {
+  jest.mocked(getDeviceDetail).mockResolvedValue(serverData as any);
+  jest.mocked(request).mockResolvedValue({ dat: { checked_at: now, metrics: {
+    redfish_ilo_system_health: [sample({ model: 'DL360', serial: 'old' }, 1, now - 400), sample({ serial: 'SN001', model: 'DL360 Gen9', power_state: 'On', bios: 'P89' }, 2)],
+  } } });
+  render(<DeviceDetail {...props} />);
+  const summary = (await screen.findByText('SN001')).closest('.device-detail-summary') as HTMLElement;
+  expect(summary.querySelectorAll('tr')).toHaveLength(9);
+  expect(Array.from(summary.querySelectorAll('th'), (cell) => cell.textContent)).toEqual([
+    '设备名称', '序列号', '稳定标识', 'device_ip', 'device_type', 'device_model', 'health', '电源状态', 'device_method', '健康状态',
+    'collector', 'device_reachability', '所属业务', 'last_sample', '运行时间', '系统描述', 'device_template_version', '标签',
+  ]);
+  for (const text of ['healthy', '警告', '已开机', 'API', '192.0.2.1', 'DL360 Gen9', 'iLO采集 · v1 · 机架式服务器 → 惠普 → ProLiant']) expect(within(summary).getByText(text)).toBeTruthy();
+  expect(screen.getAllByRole('tab').slice(4).map((tab) => tab.textContent)).toEqual(['资产信息', 'CPU信息', '内存信息', '网络信息', '存储信息', '电源信息', '风扇信息', '固件版本', 'CMDB信息']);
+  expect(request).toHaveBeenCalledWith('/api/n9e/collection/devices/device-one/metrics?step_seconds=30&profile_metric=redfish_ilo_system_health', expect.anything());
+  fireEvent.click(screen.getByRole('tab', { name: '固件版本' }));
+  expect(await screen.findByText('P89')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'edit' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'CMDB信息' }));
+  expect(await screen.findByText('此设备尚未关联 CMDB 资产')).toBeTruthy();
+  expect(request).not.toHaveBeenCalledWith('/api/cmdb/devices', expect.anything());
+});
+
+test('server hardware pairs readings by sensor, ignores expired samples and preserves units and zeroes', async () => {
+  jest.mocked(getDeviceDetail).mockResolvedValue(serverData as any);
+  jest.mocked(request).mockResolvedValue({ dat: { checked_at: now, metrics: {
+    redfish_ilo_system_health: [sample({ serial: 'old' }, 1, now - 400)],
+    redfish_ilo_cpu_count: [sample({ model: 'Xeon' }, 2)],
+    redfish_ilo_temperature_celsius: [sample({ name: 'CPU 2' }, 43), sample({ name: 'CPU 1' }, 40), sample({ name: 'DIMM 1' }, 34)],
+    redfish_ilo_temperature_critical_celsius: [sample({ name: 'CPU 1' }, 90), sample({ name: 'CPU 2' }, 91)],
+    redfish_ilo_fan_health: [sample({ name: 'Fan 1' }, 3), sample({ name: 'Fan 2' }, 1)],
+    redfish_ilo_fan_speed: [sample({ name: 'Fan 2', unit: 'RPM' }, 900), sample({ name: 'Fan 1', unit: 'Percent' }, 0)],
+  } } });
+  render(<DeviceDetail {...props} editable={false} />);
+  await screen.findByText('序列号');
+  expect(screen.queryByText('old')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'edit' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'CPU信息' }));
+  expect(await screen.findByText('Xeon')).toBeTruthy();
+  expect(screen.getByText('CPU 1').closest('tr')?.textContent).toContain('40 °C—90 °C');
+  expect(screen.queryByText('DIMM 1')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '风扇信息' }));
+  expect((await screen.findByText('Fan 1')).closest('tr')?.textContent).toBe('Fan 10%严重');
+  expect(screen.getByText('Fan 2').closest('tr')?.textContent).toBe('Fan 2900 RPM正常');
+});
+
+test('server refresh clears failed readings and only shows the linked CMDB record', async () => {
+  jest.mocked(getDeviceDetail).mockResolvedValue({ ...serverData, device: { ...serverData.device, cmdb_id: 'asset1' } } as any);
+  jest.mocked(request).mockResolvedValueOnce({ dat: { metrics: { redfish_ilo_system_health: [sample({ serial: 'SN002' }, 1)] } } })
+    .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ dat: [{ id: 'other', hostname: 'unrelated' }, { id: 'asset1', hostname: 'rack-host' }] });
+  render(<DeviceDetail {...props} />);
+  await screen.findByText('SN002');
+  fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
+  await screen.findByText('Unavailable');
+  expect(screen.queryByText('SN002')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'CMDB信息' }));
+  expect(await screen.findByText('rack-host')).toBeTruthy();
+  expect(screen.queryByText('unrelated')).toBeNull();
+});
