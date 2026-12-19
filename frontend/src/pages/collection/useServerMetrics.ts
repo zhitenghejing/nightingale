@@ -14,7 +14,7 @@ export const serverTabs = {
   power: { title: '电源信息', metrics: ['system_health', 'power_watts', 'supply_health', 'supply_watts'] },
   fan: { title: '风扇信息', metrics: ['fan_health', 'fan_speed', ...temperatures] },
   firmware: { title: '固件版本', metrics: ['system_health'] },
-  cmdb: { title: 'CMDB信息', metrics: [] },
+  cmdb: { title: 'CMDB信息', metrics: ['system_health'] },
 };
 export type ServerTab = keyof typeof serverTabs;
 type Labels = Record<string, string>;
@@ -31,7 +31,9 @@ export function useServerMetrics(device: Device, available: ProfileMetric[], tab
   const [error, setError] = useState('');
   const params = new URLSearchParams({ step_seconds: '30' });
   const names = new Set(available.map(({ name }) => name));
-  for (const suffix of serverTabs[tab].metrics) {
+  // A manually linked asset remains readable even if iLO is unavailable.
+  const wanted = tab === 'cmdb' && device.cmdb_id ? [] : serverTabs[tab].metrics;
+  for (const suffix of wanted) {
     const name = 'redfish_ilo_' + suffix;
     if (names.has(name)) params.append('profile_metric', name);
   }

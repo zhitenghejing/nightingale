@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Alert, Card, Descriptions, Empty, Grid, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
+import React, { useState } from 'react';
+import { Alert, Card, Descriptions, Grid, Space, Spin, Table, Tabs, Tag, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import moment from 'moment';
 import type { Device, DeviceDetailData } from '@/services/collection';
-import { api } from '@/pages/cmdb/api';
-import type { Device as Asset } from '@/pages/cmdb/model';
+import ServerCmdbInfo from './ServerCmdbInfo';
 import { Health } from './Health';
 import LinuxTrendChart from './LinuxTrendChart';
 import { assetNumber } from './useLinuxAssetSummary';
@@ -75,30 +74,6 @@ function ServerAsset({ device, data, actions, metrics }: Pick<Props, 'device' | 
       <Item label='标签'>{tags.length ? tags.map(([key, value]) => <Tag key={key}>{key}={value}</Tag>) : '—'}</Item>
     </Descriptions>
   </div>;
-}
-
-function CmdbInfo({ id }: { id: string }) {
-  const [asset, setAsset] = useState<Asset | null>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!id) return;
-    let current = true;
-    api<Asset[]>('devices').then((assets) => {
-      if (current) setAsset(assets.find((item) => item.id === id) || null);
-    }).catch(() => { if (current) setError('无法读取关联资产，请检查 CMDB 访问权限。'); });
-    return () => { current = false; };
-  }, [id]);
-  if (!id) return <Empty description='此设备尚未关联 CMDB 资产' />;
-  if (error) return <Alert showIcon type='warning' message={error} />;
-  if (asset === undefined) return <Spin />;
-  if (!asset) return <Empty description='未找到关联的 CMDB 资产' />;
-  return <Descriptions bordered size='small' column={columns}>
-    <Item label='主机名'>{asset.hostname || '—'}</Item><Item label='序列号'>{asset.serial || '—'}</Item>
-    <Item label='设备品牌'>{asset.vendor || '—'}</Item><Item label='设备型号'>{asset.model || '—'}</Item>
-    <Item label='业务 IP'>{asset.businessIp || '—'}</Item><Item label='带外管理 IP'>{asset.managementIp || '—'}</Item>
-    <Item label='机房位置'>{asset.room || '—'}</Item><Item label='机柜名称'>{asset.rack || '—'}</Item>
-    <Item label='所属业务'>{asset.business || '—'}</Item><Item label='生命周期'>{asset.lifecycle || '—'}</Item>
-  </Descriptions>;
 }
 
 // iLO exposes component readings and health as separate series, sometimes in different orders.
@@ -242,6 +217,9 @@ function Hardware({ metrics, tab }: { metrics: ServerMetrics; tab: ServerTab }) 
 export default function ServerDashboard({ data, device, actions, refresh, active }: Props) {
   const [tab, setTab] = useState<ServerTab>('asset');
   const metrics = useServerMetrics(device, data.metrics, tab, refresh, active);
+  const linked = tab === 'cmdb' && device.cmdb_id;
+  const serial = tab === 'cmdb' && !linked ? label(metrics.latest('system_health')[0]?.labels.serial) : '';
+  const error = linked ? '' : metrics.error;
   return <div className='linux-dashboard server-dashboard'>
     <div className='linux-dashboard-heading'>
       <Typography.Title level={4}>服务器仪表盘</Typography.Title>
@@ -252,9 +230,10 @@ export default function ServerDashboard({ data, device, actions, refresh, active
     <Tabs activeKey={tab} onChange={(key) => setTab(key as ServerTab)} destroyInactiveTabPane>
       {Object.entries(serverTabs).map(([key, { title }]) => <Tabs.TabPane key={key} tab={title} />)}
     </Tabs>
-    {metrics.error && <Alert className='mb-3' type='error' showIcon message={metrics.error} />}
-    {tab === 'asset' ? <ServerAsset data={data} device={device} actions={actions} metrics={metrics} />
-      : tab === 'cmdb' ? <CmdbInfo key={device.cmdb_id} id={device.cmdb_id} />
-      : metrics.loading ? <Spin /> : !metrics.error && <Hardware tab={tab} metrics={metrics} />}
+    {error && <Alert className='mb-3' type='error' showIcon message={error} />}
+    {tab === 'asset' && <ServerAsset data={data} device={device} actions={actions} metrics={metrics} />}
+    {tab !== 'asset' && !error && (metrics.loading ? <Spin /> : tab === 'cmdb'
+      ? active && <ServerCmdbInfo key={device.cmdb_id || serial} id={device.cmdb_id} serial={serial} />
+      : <Hardware tab={tab} metrics={metrics} />)}
   </div>;
 }

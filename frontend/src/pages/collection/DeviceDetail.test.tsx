@@ -184,9 +184,23 @@ test('iLO defaults to a server dashboard with independent collection, power and 
   fireEvent.click(screen.getByRole('tab', { name: '固件版本' }));
   expect(await screen.findByText('P89')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'edit' })).toBeNull();
+  const record = {
+    id: 'rack-asset', serial: 'SN001', customer: 'Example', model: 'DL360 Gen10', room: 'Room 1', rack: 'Rack 9', uStart: 5, uEnd: 6,
+    cpuModel: 'Xeon Gold', cpuCount: 2, powerCount: 0, memory: '128 GiB', monitored: true, alertEnabled: false, monitorState: '未关联监控',
+    warrantyType: '官方维保', disks: [{ model: 'SSD', description: '960 GB', count: 4 }],
+  };
+  jest.mocked(request).mockResolvedValueOnce({ dat: record });
   fireEvent.click(screen.getByRole('tab', { name: 'CMDB信息' }));
-  expect(await screen.findByText('此设备尚未关联 CMDB 资产')).toBeTruthy();
-  expect(request).not.toHaveBeenCalledWith('/api/cmdb/devices', expect.anything());
+  expect(await screen.findByText('DL360 Gen10')).toBeTruthy();
+  expect(request).toHaveBeenLastCalledWith('/api/cmdb/device?serial=SN001', expect.anything());
+  expect(screen.queryByText('DL360 Gen9')).toBeNull();
+  for (const text of ['基本信息', 'Example', 'Room 1', 'Rack 9', '硬件配置', 'Xeon Gold', '0', '128 GiB', '维保与监控', '官方维保', '是', '否', '未关联监控', '硬盘信息', 'SSD', '960 GB', '4']) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  jest.mocked(request).mockResolvedValueOnce({ dat: { ...record, rack: 'Rack 10' } });
+  fireEvent.click(screen.getByRole('button', { name: /刷新档案/ }));
+  expect(await screen.findByText('Rack 10')).toBeTruthy();
+  expect(screen.queryByText('Rack 9')).toBeNull();
 });
 
 test('server hardware pairs readings by sensor, ignores expired samples and preserves units and zeroes', async () => {
@@ -245,7 +259,7 @@ describe.each([
 test('server refresh clears failed readings and only shows the linked CMDB record', async () => {
   jest.mocked(getDeviceDetail).mockResolvedValue({ ...serverData, device: { ...serverData.device, cmdb_id: 'asset1' } } as any);
   jest.mocked(request).mockResolvedValueOnce({ dat: { metrics: { redfish_ilo_system_health: [sample({ serial: 'SN002' }, 1)] } } })
-    .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ dat: [{ id: 'other', hostname: 'unrelated' }, { id: 'asset1', hostname: 'rack-host' }] });
+    .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ dat: { id: 'asset1', hostname: 'rack-host' } });
   render(<DeviceDetail {...props} />);
   await screen.findByText('SN002');
   fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
@@ -253,5 +267,18 @@ test('server refresh clears failed readings and only shows the linked CMDB recor
   expect(screen.queryByText('SN002')).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: 'CMDB信息' }));
   expect(await screen.findByText('rack-host')).toBeTruthy();
-  expect(screen.queryByText('unrelated')).toBeNull();
+  expect(request).toHaveBeenLastCalledWith('/api/cmdb/device?id=asset1', expect.anything());
+  jest.mocked(request).mockRejectedValueOnce(new Error('Forbidden'));
+  fireEvent.click(screen.getByRole('button', { name: /刷新档案/ }));
+  expect(await screen.findByText(/无法读取设备档案/)).toBeTruthy();
+  expect(screen.queryByText('rack-host')).toBeNull();
+});
+
+test('CMDB without a binding or current serial cannot query unrelated assets', async () => {
+  jest.mocked(getDeviceDetail).mockResolvedValue(serverData as any);
+  jest.mocked(request).mockResolvedValue({ dat: { checked_at: now, metrics: { redfish_ilo_system_health: [sample({ serial: 'expired' }, 1, now - 500)] } } });
+  render(<DeviceDetail {...props} />);
+  fireEvent.click(await screen.findByRole('tab', { name: 'CMDB信息' }));
+  expect(await screen.findByText(/暂无可用于匹配的服务器序列号/)).toBeTruthy();
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining('/api/cmdb/'), expect.anything());
 });

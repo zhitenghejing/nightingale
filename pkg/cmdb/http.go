@@ -167,6 +167,24 @@ func (a *API) serveUser(w http.ResponseWriter, r *http.Request, u User, managed 
 func (a *API) route(w http.ResponseWriter, r *http.Request, u User, path string) (interface{}, error) {
 	db := a.Store.DB
 	switch {
+	case path == "device" && r.Method == http.MethodGet:
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		serial := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("serial")))
+		if (id == "") == (serial == "") || len(id) > 64 || len(serial) > 240 {
+			return nil, errors.New("请提供设备 ID 或完整序列号中的一项")
+		}
+		// Use the inventory's live room and rack names, excluding recycled assets.
+		query := db.WithContext(r.Context())
+		if id != "" {
+			query = query.Where("cmdb_device.id = ?", id)
+		} else {
+			query = query.Where("cmdb_device.serial = ?", serial)
+		}
+		rows, err := readAssetRows(query, false)
+		if err != nil || len(rows) == 0 {
+			return nil, err
+		}
+		return rows[0].document(), nil
 	case (path == "devices" || path == "export") && r.Method == "GET":
 		return a.Store.Assets(r.URL.Query().Get("deleted") == "true")
 	case path == "catalog" && r.Method == "GET":
