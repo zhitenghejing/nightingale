@@ -137,6 +137,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	var pairedSite *siteaccess.Runtime
 	if socket := config.Center.AutomaticSiteSocket(); socket != "" {
 		pairedSite = siteaccess.NewRuntime(socket, config.Center.SiteAccess, db, redis)
+		pairedSite.ArchiveDataDir = config.Center.Archives.DataDir
 		if config.Center.SiteAccess.AlertPush {
 			ctx.Ctx = siteevent.WithSink(ctx.Ctx, pairedSite.QueueAlert)
 		}
@@ -144,6 +145,9 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		logger.Info("managed login awaiting Center.SiteAccess enrollment; local login is available")
 	} else if config.Center.SiteAccess.Enable {
 		managedSite, err = siteaccess.New(config.Center.SiteAccess, db, redis)
+		if err == nil {
+			managedSite.ArchiveDataDir = config.Center.Archives.DataDir
+		}
 		if err != nil {
 			logger.Errorf("site access unavailable: %v", err)
 		} else if err = managedSite.Serve(siteCtx, config.Center.UseFileAssets); err != nil {
@@ -279,7 +283,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		centerRouter.RemoteAccess = &remoteaccess.Store{DB: db, Keys: keys}
 		centerRouter.RemoteDiagnostics = remotediag.NewWithStore(config.Center.RemoteDiagnostics, centerRouter.RemoteAccess)
 	}
-	centerRouter.CMDB = &cmdb.API{Store: cmdbStore}
+	centerRouter.CMDB = &cmdb.API{Store: cmdbStore, CheckMonitorExit: collection.CheckAssetMonitorExit}
 	centerRouter.InitOps()
 	centerRouter.InitLibrary()
 	centerRouter.Topology = topology.New(db, config.Center.Topology.DataDir, config.Center.Archives.NodePath, config.Center.Archives.LibreOfficePath)

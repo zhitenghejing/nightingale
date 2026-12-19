@@ -29,6 +29,10 @@ export const api = jest.fn(async (path: string) => {
   if (path === 'access') return { admin: true, permissions: { userId: 1, read: true, create: true, edit: true, delete: true, import: true, export: true } };
   if (path === 'catalog') return catalog;
   if (path === 'rack-alerts') return rackAlerts;
+  if (path.startsWith('lifecycle/')) {
+    const row = rows.find((device) => device.id === path.slice('lifecycle/'.length));
+    return { version: row?.version, record: row?.lifecycleRecord || null, actions: ['adopt'], history: [], next: 0 };
+  }
   if (path === 'devices' || path === 'export') return rows;
   return [];
 });

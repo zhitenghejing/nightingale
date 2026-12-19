@@ -18,7 +18,7 @@ dc(){ ./runtime/docker-compose -p n9eoffline -f compose.yaml "${vpn_profile[@]}"
 vpn_check(){
  [[ -c /dev/net/tun ]] || { echo '缺少 /dev/net/tun，启用 TUN 后执行 bash manage.sh start'; return 1; }
  dc ps -a site-vpn
- dc exec -T app python3 - <<'CHECK'
+ dc exec -T app python3 - "${1:-existing}" <<'CHECK'
 import json, os, subprocess, sys
 socket = os.environ.get('N9E_SITE_VPN_SOCKET')
 if not socket:
@@ -29,8 +29,10 @@ try:
     output = subprocess.check_output(['curl', '--noproxy', '*', '--max-time', '5', '-fsS',
                                       '--unix-socket', socket, 'http://connector/status'])
     status = json.loads(output)['status']
-    if not status.get('configured') or not status.get('state'):
+    if not status.get('configured') or not status.get('state') or status['state'] == 'unavailable':
         sys.exit('连接服务状态异常')
+    if sys.argv[1] == 'fresh' and (status.get('enabled') is not True or status['state'] != 'unpaired'):
+        sys.exit('首次安装的 OpenVPN 客户端应已启用并处于未配对状态，请检查 vpn-state')
     print('site-vpn OK, enabled=%s, state=%s' % (status['enabled'], status['state']))
     access = status.get('siteAccess')
     if not access and status['state'] == 'connected':
@@ -50,7 +52,7 @@ start(){
      chown 0:1000 /control; chmod 750 /control'
  dc up -d --wait --wait-timeout 240 --pull never
  if [[ -c /dev/net/tun ]]; then
-   vpn_check || { echo 'VPN 检查失败，请执行 bash manage.sh logs site-vpn'; return 1; }
+   vpn_check "${1:-existing}" || { echo 'VPN 检查失败，请执行 bash manage.sh logs site-vpn'; return 1; }
  else
    echo '缺少 /dev/net/tun，已跳过 VPN。启用 TUN 后执行 bash manage.sh start'
  fi
@@ -73,7 +75,9 @@ PY
 }
 case ${1:-status} in
  init)
+  mode=existing
   if [[ ! -f $DATA/.initialized ]]; then
+    mode=fresh
     docker run --pull never --rm --network none -v "$DATA:/target:Z" --entrypoint sh "local/n9e-pg:$BUILD" -ec '
       cd /target; mkdir -p prom data logs skill code
       chown 65534:65534 prom; chown 1000:1000 data logs skill code'
@@ -81,7 +85,7 @@ case ${1:-status} in
     printf '%s %s\n' "$PG_APP" "$(cat "$DATA/initial-root")" | dc run --rm -T --no-deps app /app/initialize
     touch "$DATA/.initialized"
   fi
-  start
+  start "$mode"
   check ;;
  start) start ;;
  stop) dc stop -t 90 ;;

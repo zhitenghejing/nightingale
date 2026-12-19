@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Button, Checkbox, Modal, Popover, Space, Table, Tag, Upload, message } from 'antd';
+import { Alert, Button, Checkbox, Modal, Popover, Select, Space, Table, Tag, Upload, message } from 'antd';
 import { DatabaseOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined, SettingOutlined, UploadOutlined } from '@ant-design/icons';
 import { ColumnsType } from 'antd/lib/table';
 import PageLayout from '@/components/pageLayout';
@@ -12,6 +12,8 @@ import Administration from './Administration';
 import { attachMaterial } from './materialCatalog';
 import InventoryFilters from './InventoryFilters';
 import { emptyQuery, InventoryQuery, matchesInventoryQuery } from './inventoryQuery';
+import LifecycleDrawer, { LifecycleStateTag } from './LifecycleDrawer';
+import { LifecycleState, lifecycleStates } from './lifecycle';
 
 type Mode = 'add' | 'edit' | 'view';
 interface Editor {
@@ -30,10 +32,17 @@ export default function CMDB() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<React.Key[]>([]);
   const [editor, setEditor] = useState<Editor>();
+  const [drawer, setDrawer] = useState<{ device: Device; visible: boolean }>();
+  const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleState | 'unmanaged'>();
+  const currentDevice = drawer && devices.find((device) => device.id === drawer.device.id);
   const today = new Date().toISOString().slice(0, 10);
-  const filtered = useMemo(() => devices.filter((device) => matchesInventoryQuery(device, filters, today)), [devices, filters, today]);
+  const filtered = useMemo(
+    () => devices.filter((device) => (!lifecycleFilter || (device.lifecycleRecord?.state || 'unmanaged') === lifecycleFilter) && matchesInventoryQuery(device, filters, today)),
+    [devices, filters, lifecycleFilter, today],
+  );
 
   const openEditor = (mode: Mode, device?: Device) => setEditor({ mode, device });
+  const openDrawer = (device: Device) => setDrawer({ device, visible: true });
 
   const columns: ColumnsType<Device> = [
     { title: '序号', key: 'number', width: 65, render: (_, __, index) => index + 1 },
@@ -44,13 +53,14 @@ export default function CMDB() {
       dataIndex: 'hostname',
       width: 185,
       render: (value, device) => (
-        <Button type='link' className='cmdb-name-link' onClick={() => openEditor('view', device)}>
+        <Button type='link' className='cmdb-name-link' onClick={() => openDrawer(device)}>
           {value || '未命名设备'}
         </Button>
       ),
     },
     { title: '厂商', dataIndex: 'vendor', width: 100 },
     { title: '序列号', dataIndex: 'serial', width: 160 },
+    { title: '生命周期状态', key: 'lifecycle', width: 124, render: (_, device) => <LifecycleStateTag state={device.lifecycleRecord?.state} /> },
     { title: '业务 IP', dataIndex: 'businessIp', width: 135, render: (value) => value || '—' },
     { title: '设备类型', dataIndex: 'type', width: 135 },
     { title: '型号', dataIndex: 'model', width: 200 },
@@ -123,16 +133,10 @@ export default function CMDB() {
   };
 
   return (
-    <PageLayout title='CMDB' icon={<DatabaseOutlined />}>
+    <PageLayout title='资产管理' icon={<DatabaseOutlined />}>
       <div className='cmdb-page p-4'>
         {error && <Alert type='error' showIcon message={error} action={<Button onClick={() => void reload().catch(() => {})}>重试</Button>} className='mb-4' />}
-        <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
-          <div>
-            <h2 className='m-0 text-lg font-medium'>设备档案</h2>
-            <span className='text-fc-text-4'>机房、硬件、维保与监控信息统一查询</span>
-          </div>
-          <Tag>设备档案总表</Tag>
-        </div>
+        <h2 className='text-lg font-medium mb-4'>资产台账</h2>
         <Alert
           className='mb-4'
           type='info'
@@ -161,6 +165,22 @@ export default function CMDB() {
         <div className='cmdb-surface'>
           <div className='flex flex-wrap items-center justify-between gap-3 p-4'>
             <Space wrap>
+              <Select
+                aria-label='筛选生命周期'
+                allowClear
+                value={lifecycleFilter}
+                placeholder='生命周期状态'
+                className='cmdb-lifecycle-filter'
+                options={[
+                  ...Object.keys(lifecycleStates).map((state) => ({ value: state as LifecycleState, label: <LifecycleStateTag state={state as LifecycleState} /> })),
+                  { value: 'unmanaged', label: <LifecycleStateTag /> },
+                ]}
+                onChange={(value) => {
+                  setLifecycleFilter(value);
+                  setSelected([]);
+                  setPage(1);
+                }}
+              />
               <Button type='primary' icon={<PlusOutlined />} disabled={!access?.permissions.create} onClick={() => openEditor('add')}>
                 添加设备
               </Button>
@@ -181,7 +201,7 @@ export default function CMDB() {
                 数据导出
               </Button>
               <Button
-                disabled={!selected.length || !access?.permissions.delete}
+                disabled={!selected.length || !access?.permissions.delete || devices.some((device) => selected.includes(device.id) && !!device.lifecycleRecord)}
                 icon={<DeleteOutlined />}
                 onClick={() =>
                   Modal.confirm({
@@ -235,12 +255,31 @@ export default function CMDB() {
             columns={columns.filter((column) => column.key === 'actions' || visibleColumns.includes(String(column.key || ('dataIndex' in column ? column.dataIndex : ''))))}
             loading={loading}
             dataSource={filtered}
+            rowClassName='cmdb-device-row'
+            onRow={(device) => ({
+              onClick: (event) => {
+                if (!(event.target instanceof Element) || event.target.closest('button, a, input, label, [role="checkbox"]')) return;
+                openDrawer(device);
+              },
+            })}
             scroll={{ x: 'max-content' }}
             rowSelection={{ selectedRowKeys: selected, onChange: setSelected }}
             pagination={{ current: page, onChange: setPage, defaultPageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 台 · 已选择 ${selected.length} 台` }}
           />
         </div>
         <p className='cmdb-preview-note mt-3 mb-0'>设备档案与机柜图共用数据，保存后同步更新。监控和报警开关目前仅保存管理标记，不触发采集或通知。</p>
+        <LifecycleDrawer
+          device={currentDevice ?? drawer?.device}
+          visible={Boolean(drawer?.visible && currentDevice && !editor)}
+          catalog={catalog}
+          onClose={() => setDrawer((current) => current && { ...current, visible: false })}
+          afterVisibleChange={(visible) => {
+            if (!visible) setDrawer((current) => (current === drawer && (!current?.visible || !currentDevice) ? undefined : current));
+          }}
+          onView={() => currentDevice && openEditor('view', currentDevice)}
+          onEdit={access?.permissions.edit && currentDevice ? () => openEditor('edit', currentDevice) : undefined}
+          onSaved={reload}
+        />
         <DeviceEditor
           editor={editor}
           devices={devices}

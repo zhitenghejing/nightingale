@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,14 +16,16 @@ import (
 )
 
 type User struct {
-	ID       int64 `json:"id"`
-	Admin    bool  `json:"admin"`
-	Disabled int   `json:"disabled"`
+	ID       int64  `json:"id"`
+	Name     string `json:"username,omitempty"`
+	Admin    bool   `json:"admin"`
+	Disabled int    `json:"disabled"`
 }
 type API struct {
-	Store      *Store
-	AuthOrigin string
-	Client     *http.Client
+	Store            *Store
+	AuthOrigin       string
+	Client           *http.Client
+	CheckMonitorExit func(*gorm.DB, string) error
 }
 
 func NewHandler(s *Store, origin string) http.Handler {
@@ -153,6 +156,9 @@ func (a *API) serveUser(w http.ResponseWriter, r *http.Request, u User, managed 
 	if strings.HasPrefix(path, "acl") {
 		permission = u.Admin
 	}
+	if strings.HasPrefix(path, "lifecycle/") {
+		permission = access.Read && (r.Method == http.MethodGet || access.Edit)
+	}
 	if !permission {
 		respond(w, r, 403, nil, errors.New("没有该 CMDB 操作权限，请联系管理员授权"))
 		return
@@ -185,22 +191,28 @@ func (a *API) route(w http.ResponseWriter, r *http.Request, u User, path string)
 			return nil, err
 		}
 		return rows[0].document(), nil
+	case strings.HasPrefix(path, "lifecycle/") && (r.Method == http.MethodGet || r.Method == http.MethodPost):
+		id := strings.TrimPrefix(path, "lifecycle/")
+		if _, err := uuid.Parse(id); err != nil || len(id) != 36 {
+			return nil, errors.New("无效的资产 ID")
+		}
+		if r.Method == http.MethodPost {
+			var input lifecycleInput
+			if err := body(w, r, &input); err != nil {
+				return nil, err
+			}
+			return a.applyLifecycle(id, u, input)
+		}
+		before, _ := strconv.ParseUint(r.URL.Query().Get("before"), 10, 64)
+		access, err := a.Store.accessFor(r.Context(), u)
+		if err != nil {
+			return nil, err
+		}
+		return a.lifecycleDetails(id, u, access.Edit, before)
 	case (path == "devices" || path == "export") && r.Method == "GET":
 		return a.Store.Assets(r.URL.Query().Get("deleted") == "true")
 	case path == "catalog" && r.Method == "GET":
-		var rooms []Room
-		var racks []Rack
-		if err := db.Order("name").Find(&rooms).Error; err != nil {
-			return nil, err
-		}
-		err := db.Order("name").Find(&racks).Error
-		if rooms == nil {
-			rooms = []Room{}
-		}
-		if racks == nil {
-			racks = []Rack{}
-		}
-		return map[string]interface{}{"rooms": rooms, "racks": racks}, err
+		return a.Store.Catalog(r.Context())
 	case path == "changes" && r.Method == "GET":
 		var changes []Change
 		q := db.Order("id DESC").Limit(200)
@@ -401,6 +413,9 @@ func (a *API) route(w http.ResponseWriter, r *http.Request, u User, path string)
 				} else {
 					if old.Deleted {
 						return errors.New("设备已删除")
+					}
+					if lifecycleOf(decode(old)).State != "" {
+						return errors.New("已纳管资产须通过退役和处置保留历史")
 					}
 					if err := tx.Model(&old).Updates(map[string]interface{}{"deleted": true, "version": old.Version + 1}).Error; err != nil {
 						return err

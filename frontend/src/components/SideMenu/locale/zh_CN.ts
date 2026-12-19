@@ -14,7 +14,7 @@ const zh_CN = {
     ops_knowledge: '知识库',
 
     archives: '档案管理',
-    cmdb: 'CMDB',
+    cmdb: '资产管理',
     rack_views: '机柜图',
     topology: '拓扑图',
     infrastructure: '基础设施',

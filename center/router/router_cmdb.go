@@ -17,7 +17,7 @@ func (rt *Router) configCMDB(r *gin.Engine) {
 	}
 	r.Any("/api/cmdb/*path", rt.auth(), rt.user(), func(c *gin.Context) {
 		me := c.MustGet("user").(*models.User)
-		user := cmdb.User{ID: me.Id, Admin: me.IsAdmin(), Disabled: me.Disabled}
+		user := cmdb.User{ID: me.Id, Name: me.Username, Admin: me.IsAdmin(), Disabled: me.Disabled}
 		if c.Request.Method == http.MethodGet && c.Param("path") == "/rack-alerts" {
 			rt.cmdbRackAlerts(c, user)
 			return

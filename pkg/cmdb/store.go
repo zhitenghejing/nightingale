@@ -170,16 +170,22 @@ func (s *Store) Migrate() error {
 }
 func (s *Store) Write(fn func(*gorm.DB) error) error {
 	return s.DB.Transaction(func(tx *gorm.DB) error {
-		// Updating an existing singleton serializes placement checks even when the rack is empty.
-		lock := tx.Model(&writeLock{}).Where("id = 1").UpdateColumn("revision", gorm.Expr("revision + 1"))
-		if lock.Error != nil {
-			return lock.Error
-		}
-		if lock.RowsAffected != 1 {
-			return errors.New("CMDB write lock is missing; run the schema migration")
+		if err := lockAssets(tx); err != nil {
+			return err
 		}
 		return fn(tx)
 	})
+}
+func lockAssets(tx *gorm.DB) error {
+	// Updating the singleton serializes placement and monitoring admission with asset changes.
+	lock := tx.Model(&writeLock{}).Where("id = 1").UpdateColumn("revision", gorm.Expr("revision + 1"))
+	if lock.Error != nil {
+		return lock.Error
+	}
+	if lock.RowsAffected != 1 {
+		return errors.New("CMDB write lock is missing; run the schema migration")
+	}
+	return nil
 }
 func str(d Document, k string) string { v, _ := d[k].(string); return strings.TrimSpace(v) }
 func num(d Document, k string) int {
@@ -266,6 +272,10 @@ func validate(d Document) error {
 	return nil
 }
 func (s *Store) Save(tx *gorm.DB, d Document, user int64, create bool) (Document, error) {
+	return s.save(tx, d, user, create, "", nil)
+}
+
+func (s *Store) save(tx *gorm.DB, d Document, user int64, create bool, action string, event *lifecycleEvent) (Document, error) {
 	if err := validate(d); err != nil {
 		return nil, err
 	}
@@ -275,6 +285,14 @@ func (s *Store) Save(tx *gorm.DB, d Document, user int64, create bool) (Document
 	version := 1
 	if create {
 		id = uuid.NewString()
+		delete(d, lifecycleKey)
+		if d["beginLifecycle"] == true {
+			if str(d, "rackId") != "" || str(d, "rack") != "" || num(d, "uStart") != 0 || num(d, "uEnd") != 0 {
+				return nil, errors.New("到货登记请先清除柜位，验收入库后再上架")
+			}
+			setLifecycle(d, lifecycleRecord{State: received})
+			action = "lifecycle.intake"
+		}
 	} else {
 		if err := tx.First(&old, "id = ? AND deleted = ?", id, false).Error; err != nil {
 			return nil, errors.New("设备不存在或已删除")
@@ -284,7 +302,18 @@ func (s *Store) Save(tx *gorm.DB, d Document, user int64, create bool) (Document
 		}
 		before = encode(decode(old))
 		version = old.Version + 1
+		if event == nil {
+			delete(d, lifecycleKey)
+			if record := lifecycleOf(decode(old)); record.State != "" {
+				if str(d, "rackId") != old.RackID || (old.RackID == "" && str(d, "rack") != "") || num(d, "uStart") != old.Start || num(d, "uEnd") != old.End {
+					return nil, errors.New("已纳管设备请在资产清单的生命周期抽屉办理柜位变更")
+				}
+				setLifecycle(d, record)
+			}
+		}
 	}
+	delete(d, "beginLifecycle")
+	delete(d, "lifecycleEvent")
 	serial := strings.ToLower(str(d, "serial"))
 	var duplicates int64
 	if err := tx.Model(&Asset{}).Where("serial = ? AND id <> ?", serial, id).Count(&duplicates).Error; err != nil {
@@ -356,9 +385,15 @@ func (s *Store) Save(tx *gorm.DB, d Document, user int64, create bool) (Document
 			}
 		}
 	}
-	action := "edit"
-	if create {
-		action = "create"
+	if action == "" {
+		action = "edit"
+		if create {
+			action = "create"
+		}
+	}
+	if event != nil {
+		d["lifecycleEvent"] = *event
+		defer delete(d, "lifecycleEvent")
 	}
 	return d, audit(tx, user, id, action, before, encode(d))
 }
@@ -375,12 +410,16 @@ type assetRow struct {
 
 func readAssetRows(db *gorm.DB, deleted bool) ([]assetRow, error) {
 	var rows []assetRow
-	err := db.Model(&Asset{}).
+	err := assetRows(db, deleted).Order("cmdb_device.updated_at DESC").Scan(&rows).Error
+	return rows, err
+}
+
+func assetRows(db *gorm.DB, deleted bool) *gorm.DB {
+	return db.Model(&Asset{}).
 		Select("cmdb_device.*, cmdb_room.name AS room_name, cmdb_rack.name AS rack_name, cmdb_rack.units AS rack_units").
 		Joins("LEFT JOIN cmdb_rack ON cmdb_rack.id = cmdb_device.rack_id").
 		Joins("LEFT JOIN cmdb_room ON cmdb_room.id = cmdb_rack.room_id").
-		Where("cmdb_device.deleted = ?", deleted).Order("cmdb_device.updated_at DESC").Scan(&rows).Error
-	return rows, err
+		Where("cmdb_device.deleted = ?", deleted)
 }
 
 func (row assetRow) document() Document {

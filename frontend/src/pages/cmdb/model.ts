@@ -1,3 +1,5 @@
+import type { LifecycleRecord } from './lifecycle';
+
 export interface Disk {
   model: string;
   description: string;
@@ -31,6 +33,8 @@ export interface Device {
   os: string;
   level: string;
   lifecycle: string;
+  lifecycleRecord?: LifecycleRecord;
+  beginLifecycle?: boolean;
   warrantyStart: string;
   warrantyEnd: string;
   expire: string;

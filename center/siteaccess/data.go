@@ -213,6 +213,9 @@ func (s *Service) readAlerts(channel string) gin.HandlerFunc {
 			report(c, err)
 			return
 		}
+		if channel == "mobile" {
+			c.Set("mobileRows", len(rows))
+		}
 		c.JSON(http.StatusOK, gin.H{"list": rows, "total": total, "page": page, "limit": limit})
 	}
 }

@@ -68,6 +68,7 @@ func (rt *Router) configSiteAccess() {
 		logger.Errorf("site access unavailable: %v", err)
 		return
 	}
+	access.ArchiveDataDir = rt.Center.Archives.DataDir
 	if err := access.Serve(rt.Ctx.Ctx, rt.Center.UseFileAssets); err != nil {
 		logger.Errorf("site access ingress unavailable: %v", err)
 		return

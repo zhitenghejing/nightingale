@@ -134,9 +134,26 @@ BackchannelURL = %q`, idp.URL)}
 
 func TestManagedOIDCCallbackOrigin(t *testing.T) {
 	site := cconf.SiteAccessConfig{Enable: true, SiteID: "site", Issuer: "https://id.example.invalid", ClientID: "remote"}
-	for _, redirect := range []string{"http://site.example.invalid/callback", "https://site.example.invalid/", "https://site.example.invalid/login", "https://site.example.invalid/callback?user=other", "https://site.example.invalid/callback#test"} {
-		_, err := loginOIDCConfig(site, oidcx.Config{Enable: true, ClientId: "lan", ClientSecret: "test-secret", RedirectURL: redirect})
-		require.Error(t, err, redirect)
+	for _, validate := range []func(oidcx.Config) (oidcx.Config, error){
+		pairedOIDCConfig,
+		func(cfg oidcx.Config) (oidcx.Config, error) { return loginOIDCConfig(site, cfg) },
+	} {
+		cfg := oidcx.Config{Enable: true, SsoAddr: site.Issuer, ClientId: "lan", ClientSecret: "test-secret"}
+		for _, redirect := range []string{"http://192.168.0.152:30307/callback", "http://10.0.0.5/callback", "https://site.example.invalid/callback"} {
+			cfg.RedirectURL = redirect
+			got, err := validate(cfg)
+			require.NoError(t, err, redirect)
+			require.Equal(t, redirect, got.RedirectURL)
+		}
+		for _, redirect := range []string{
+			"http://site.example.invalid/callback", "http://203.0.113.5/callback", "ftp://192.168.1.2/callback",
+			"http://user@192.168.1.2/callback", "http://192.168.1.2/login", "http://192.168.1.2/callback?x=1",
+			"https://site.example.invalid/", "https://site.example.invalid/login", "https://site.example.invalid/callback?user=other", "https://site.example.invalid/callback#test",
+		} {
+			cfg.RedirectURL = redirect
+			_, err := validate(cfg)
+			require.Error(t, err, redirect)
+		}
 	}
 }
 
