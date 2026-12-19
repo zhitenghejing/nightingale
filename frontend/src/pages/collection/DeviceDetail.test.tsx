@@ -161,7 +161,7 @@ const serverData = {
   device: { ...mergedLinuxData.device, protocol: 'redfish', port: 443, profile: {
     ...data.device.profile, name: 'iLO采集', catalog: { version: 1, category_path: ['机架式服务器', '惠普', 'ProLiant'] },
   } },
-  metrics: ['system_health', 'cpu_count', 'cpu_health', 'temperature_celsius', 'temperature_health', 'temperature_critical_celsius', 'fan_speed', 'fan_health'].map((name) => ({ name: 'redfish_ilo_' + name })),
+  metrics: ['system_health', 'cpu_count', 'cpu_health', 'memory_gib', 'memory_health', 'temperature_celsius', 'temperature_health', 'temperature_critical_celsius', 'fan_speed', 'fan_health'].map((name) => ({ name: 'redfish_ilo_' + name })),
 };
 const now = Math.floor(Date.now() / 1000);
 const sample = (metric: Record<string, string>, value: number, time = now) => ({ metric, values: [[time, String(value)]] });
@@ -212,27 +212,34 @@ test('server hardware pairs readings by sensor, ignores expired samples and pres
   expect(screen.getByText('Fan 2').closest('tr')?.textContent).toBe('Fan 2900 RPM正常');
 });
 
-test.each([
-  { statuses: [1, 1], processor: 2, expected: '正常' },
-  { statuses: [1, 3, 2], processor: 1, expected: '故障' },
-  { statuses: [2, 1], processor: 1, expected: '警告' },
-  { statuses: [1, null], processor: 1, expected: '—' },
-  { statuses: [], processor: 2, expected: '警告' },
-])('CPU summary reflects only the displayed temperature sensors $statuses ($expected)', async ({ statuses, processor, expected }) => {
-  jest.mocked(getDeviceDetail).mockResolvedValue(serverData as any);
-  jest.mocked(request).mockResolvedValue({ dat: { checked_at: now, metrics: {
-    redfish_ilo_cpu_count: [sample({ model: 'Xeon' }, 2)],
-    redfish_ilo_cpu_health: [sample({}, processor)],
-    redfish_ilo_temperature_celsius: statuses.map((_, index) => sample({ name: 'CPU ' + index }, 40)),
-    redfish_ilo_temperature_health: [
-      sample({ name: 'DIMM 1' }, 3), sample({ name: 'CPU old' }, 3, now - 400),
-      ...statuses.flatMap((value, index) => value === null ? [] : [sample({ name: 'CPU ' + index }, value)]),
-    ],
-  } } });
-  render(<DeviceDetail {...props} />);
-  fireEvent.click(await screen.findByRole('tab', { name: 'CPU信息' }));
-  const summary = (await screen.findByText('Xeon')).closest('.ant-descriptions')!;
-  expect(summary.querySelector('tr:last-child td:last-child')?.textContent).toBe(expected);
+describe.each([
+  { tab: 'CPU信息', healthMetric: 'redfish_ilo_cpu_health', valueText: 'Xeon', unrelated: 'DIMM 1', sensorName: (i: number) => 'CPU ' + i },
+  { tab: '内存信息', healthMetric: 'redfish_ilo_memory_health', valueText: '128 GiB', unrelated: 'CPU 1', sensorName: (i: number) => (i === 1 ? 'VR P1 Mem' : 'P1 DIMM ' + i) },
+])('$tab', ({ tab, healthMetric, valueText, unrelated, sensorName }) => {
+  test.each([
+    { statuses: [1, 1], fallback: 2, expected: '正常' },
+    { statuses: [1, 3, 2], fallback: 1, expected: '故障' },
+    { statuses: [2, 1], fallback: 1, expected: '警告' },
+    { statuses: [1, null], fallback: 1, expected: '—' },
+    { statuses: [], fallback: 2, expected: '警告' },
+  ])('summary reflects only the displayed temperature sensors $statuses ($expected)', async ({ statuses, fallback, expected }) => {
+    jest.mocked(getDeviceDetail).mockResolvedValue(serverData as any);
+    jest.mocked(request).mockResolvedValue({ dat: { checked_at: now, metrics: {
+      redfish_ilo_cpu_count: [sample({ model: 'Xeon' }, 2)],
+      redfish_ilo_memory_gib: [sample({}, 128)],
+      [healthMetric]: [sample({}, fallback)],
+      redfish_ilo_temperature_celsius: statuses.map((_, index) => sample({ name: sensorName(index) }, 40)),
+      redfish_ilo_temperature_health: [
+        sample({ name: unrelated }, 3), sample({ name: sensorName(99) }, 3, now - 400),
+        ...statuses.flatMap((value, index) => value === null ? [] : [sample({ name: sensorName(index) }, value)]),
+      ],
+    } } });
+    render(<DeviceDetail {...props} />);
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    const summary = (await screen.findByText(valueText)).closest('.ant-descriptions')!;
+    if (expected === '故障') expect(screen.getByText(sensorName(1)).closest('tr')?.lastElementChild?.textContent).toBe('故障');
+    expect(summary.querySelector('tr:last-child td:last-child')?.textContent).toBe(expected);
+  });
 });
 
 test('server refresh clears failed readings and only shows the linked CMDB record', async () => {

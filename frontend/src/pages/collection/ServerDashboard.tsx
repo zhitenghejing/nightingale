@@ -131,20 +131,21 @@ const sensors = {
 
 type SensorRows = ReturnType<typeof components>;
 
-function cpuHealth(value?: number) {
+function sensorHealth(value?: number) {
   return value === 3 ? <Tag color='red'>故障</Tag> : health(value);
 }
 
-function cpuSummary(rows: SensorRows, fallback?: number) {
+function sensorSummary(rows: SensorRows, fallback?: number) {
   const states = rows.map((row) => row.readings.temperature_health);
-  if (!states.length) return cpuHealth(fallback);
-  if (states.includes(3)) return cpuHealth(3);
-  if (states.includes(2)) return cpuHealth(2);
-  return states.every((state) => state === 1) ? cpuHealth(1) : '—';
+  if (!states.length) return sensorHealth(fallback);
+  if (states.includes(3)) return sensorHealth(3);
+  if (states.includes(2)) return sensorHealth(2);
+  return states.every((state) => state === 1) ? sensorHealth(1) : '—';
 }
 
 function Temperatures({ metrics, tab, rows }: { metrics: ServerMetrics; tab: keyof typeof sensors; rows: SensorRows }) {
   if (!rows.length) return null;
+  const renderHealth = tab === 'cpu' || tab === 'memory' ? sensorHealth : health;
   const points = metrics.series('temperature_celsius').filter(({ metric }) => sensors[tab].test(label(metric.name)))
     .flatMap(({ metric, values }) => values.map(([time, raw]) => ({ time: time * 1000, value: Number(raw), series: metric.name })))
     .filter(({ value }) => Number.isFinite(value));
@@ -158,7 +159,7 @@ function Temperatures({ metrics, tab, rows }: { metrics: ServerMetrics; tab: key
         { title: '当前温度', render: (_, row) => assetNumber(row.readings.temperature_celsius, ' °C') },
         { title: '预警阈值', render: (_, row) => assetNumber(row.readings.temperature_warning_celsius, ' °C') },
         { title: '严重阈值', render: (_, row) => assetNumber(row.readings.temperature_critical_celsius, ' °C') },
-        { title: '健康状态', render: (_, row) => tab === 'cpu' ? cpuHealth(row.readings.temperature_health) : health(row.readings.temperature_health) },
+        { title: '健康状态', render: (_, row) => renderHealth(row.readings.temperature_health) },
       ]} />
     </Card>
   </>;
@@ -214,13 +215,13 @@ function Hardware({ metrics, tab }: { metrics: ServerMetrics; tab: ServerTab }) 
       <Descriptions bordered size='small' column={columns}>
         <Item label='处理器型号' span={2}>{label(cpu?.labels.model) || '—'}</Item>
         <Item label='处理器数量'>{assetNumber(cpu?.value, ' 颗')}</Item>
-        <Item label='健康状态'>{cpuSummary(rows, latest('cpu_health')[0]?.value)}</Item>
+        <Item label='健康状态'>{sensorSummary(rows, latest('cpu_health')[0]?.value)}</Item>
       </Descriptions>
     </Card>}
     {tab === 'memory' && <Card title='内存信息' size='small'>
       <Descriptions bordered size='small' column={columns}>
         <Item label='内存容量'>{assetNumber(latest('memory_gib')[0]?.value, ' GiB')}</Item>
-        <Item label='健康状态'>{health(latest('memory_health')[0]?.value)}</Item>
+        <Item label='健康状态'>{sensorSummary(rows, latest('memory_health')[0]?.value)}</Item>
       </Descriptions>
     </Card>}
     {tab === 'network' && <Card title='网络信息' size='small'>
