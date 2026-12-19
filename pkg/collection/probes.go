@@ -72,6 +72,14 @@ func (s *Store) CreateProbe(scope Scope, f DeviceInput) (models.MonitorProbe, er
 		var content ConfigContent
 		plugin := "snmp"
 		switch f.Protocol {
+		case "redfish":
+			out.Kind = "redfish"
+			doc, loadErr := loadTemplate(tx, f.TemplateVersionID)
+			if loadErr != nil {
+				return loadErr
+			}
+			plugin = "redfish"
+			content, err = compileILO(f, out.ID, out.Revision, params, documentConfig(doc), true)
 		case "ssh":
 			doc, loadErr := loadTemplate(tx, f.TemplateVersionID)
 			if loadErr != nil {

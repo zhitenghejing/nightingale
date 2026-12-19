@@ -455,10 +455,12 @@ func decodeHistorical(configs map[string]map[string]ConfigContent, collector str
 			}
 			continue
 		}
-		if plugin == "mysql" || plugin == sshPlugin {
+		if plugin == "mysql" || plugin == sshPlugin || plugin == "redfish" {
 			decode := decodeMySQLHistorical
 			if plugin == sshPlugin {
 				decode = decodeSSHHistorical
+			} else if plugin == "redfish" {
+				decode = decodeILOHistorical
 			}
 			items, err := decode(entries, collector)
 			if err != nil {

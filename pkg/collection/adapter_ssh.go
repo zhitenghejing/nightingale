@@ -127,21 +127,7 @@ func compileSSH(f DeviceInput, id, revision string, params map[string]interface{
 	if _, err := sshContract(recipe); err != nil {
 		return ConfigContent{}, err
 	}
-	labels := make(map[string]string, len(f.Labels)+6)
-	for k, v := range f.Labels {
-		labels[k] = v
-	}
-	labels["ident"] = f.Ident
-	labels["collection_collector_id"] = f.CollectorID
-	labels["collection_revision"] = revision
-	labels["collection_template_version"] = f.TemplateVersionID
-	if probe {
-		labels["collection_mode"] = "probe"
-		labels["probe_id"] = id
-	} else {
-		labels["collection_mode"] = "managed"
-		labels["collection_device_id"] = id
-	}
+	labels := collectionLabels(f, id, revision, probe)
 	ins := sshInstance{Address: net.JoinHostPort(f.Address, strconv.Itoa(f.Port)), TimeoutSeconds: f.TimeoutSeconds, Probe: probe, Labels: labels}
 	ins.Username, _ = params["username"].(string)
 	ins.Password, _ = params["password"].(string)
