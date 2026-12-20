@@ -11,6 +11,7 @@ import DeviceEditor from './DeviceEditor';
 import DeviceMetricCharts from './DeviceMetricCharts';
 import DeviceCurrentAlerts, { DeviceSeverity } from './DeviceCurrentAlerts';
 import { Health } from './Health';
+import ServerDashboard from './ServerDashboard';
 import LinuxDashboard, { supportsLinuxDashboard } from './LinuxDashboard';
 import useLinuxAssetSummary, { assetNumber, assetBytes, assetMemoryCapacity } from './useLinuxAssetSummary';
 
@@ -36,9 +37,11 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
   }, [id, target?.ident]);
   const device = data?.device;
   const inventory = data?.target.inventory;
-  const selectedDashboardType = dashboardType || (data && supportsLinuxDashboard(data) ? 'linux' : 'template');
+  const server = device?.protocol === 'redfish';
+  const selectedDashboardType = dashboardType || (server ? 'server' : data && supportsLinuxDashboard(data) ? 'linux' : 'template');
+  const serverSelected = selectedDashboardType === 'server';
   const linuxSelected = selectedDashboardType === 'linux';
-  const mergedLinuxInfo = !!data && (supportsLinuxDashboard(data) || linuxSelected);
+  const mergedLinuxInfo = !server && !!data && (supportsLinuxDashboard(data) || linuxSelected);
   const asset = useLinuxAssetSummary(data, mergedLinuxInfo, refresh);
   const can = (permission: string) => editable && (profile.admin || perms?.includes(permission));
   const canWrite = can(device ? '/collection/write' : '/targets/put');
@@ -52,7 +55,7 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
   };
   const name = inventory?.name || device?.name || target?.inventory?.name || target?.ident || t('device_details');
   const lastSample = inventory?.last_sample_at || device?.collection.last_sample_at || 0;
-  const deviceInfo = data ? <>
+  const actions = data && (
       <Space className='mb-3' wrap>
         <EnvironmentRelations objectRef={device ? `device:${device.id}` : `target:${data.target.id}`} />
         <Button onClick={() => { load(); setRefresh((value) => value + 1); }}>{t('refresh')}</Button>
@@ -60,6 +63,9 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
         {canWrite && device && !device.deleted && <Button loading={busy} onClick={() => act(device.enabled ? 'disable' : 'enable')}>{t(device.enabled ? 'disable' : 'enable')}</Button>}
         {canDelete && device && !device.deleted && <Button danger loading={busy} onClick={() => Modal.confirm({ title: t('confirm_delete'), onOk: () => act('delete') })}>{t('delete')}</Button>}
       </Space>
+  );
+  const deviceInfo = data ? <>
+      {actions}
       <Descriptions className='device-detail-summary' bordered column={2} size='small'>
         {mergedLinuxInfo && <Descriptions.Item label='设备名称'>{name}</Descriptions.Item>}
         {mergedLinuxInfo && <Descriptions.Item label='配置信息'>CPU {assetNumber(asset.cores ?? (data.target.cpu_num || undefined), ' 核')} · 内存 <span title={asset.memoryBytes === undefined ? undefined : `采集容量：${assetBytes(asset.memoryBytes)}；配置容量按 1024 进制向上取整估算，并非安装容量的直接采集值。`}>{assetMemoryCapacity(asset.memoryBytes)}</span></Descriptions.Item>}
@@ -69,7 +75,7 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
         <Descriptions.Item label={t('device_model')}>{inventory?.device_model || data.target.os || '—'}</Descriptions.Item>
         <Descriptions.Item label={t('health')}><Health state={device?.collection.health || (inventory?.collection_ok ? 'healthy' : 'unknown')} /></Descriptions.Item>
         <Descriptions.Item label={t('phase')}>{device ? t(device.collection.configuration_state) : t('device_native_collection')}</Descriptions.Item>
-        <Descriptions.Item label={t('device_method')}><Tag color={inventory?.collection_ok ? 'green' : 'default'}>{(inventory?.method || 'agent').toUpperCase()}</Tag></Descriptions.Item>
+        <Descriptions.Item label={t('device_method')}><Tag color={inventory?.collection_ok ? 'green' : 'default'}>{server ? 'API' : (inventory?.method || 'agent').toUpperCase()}</Tag></Descriptions.Item>
         <Descriptions.Item label={t('device_reachability')}><Tag color={inventory?.reachability === 'up' ? 'green' : inventory?.reachability === 'down' ? 'red' : undefined}>{t(`hosts:inventory.reachability_${inventory?.reachability || 'unknown'}`)}</Tag></Descriptions.Item>
         <Descriptions.Item label={t('collector')}>{data.collector_name || device?.collector_id || '—'}</Descriptions.Item>
         <Descriptions.Item label={t('last_sample')}>{lastSample ? moment.unix(lastSample).format('YYYY-MM-DD HH:mm:ss') : t('no_sample')}</Descriptions.Item>
@@ -85,11 +91,12 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
   return <Drawer visible width='85%' className='device-detail' title={name} onClose={onClose} destroyOnClose>
     {error && <Alert type='error' showIcon message={error} />}
     {!data ? !error && <Spin /> : <>
-      {!linuxSelected && deviceInfo}
+      {!linuxSelected && !serverSelected && deviceInfo}
       <Tabs className='device-detail-tabs mt-3' activeKey={tab} onChange={setTab}>
         <Tabs.TabPane key='dashboard' tab={t('profile_dashboard')}>
-          <Space className='mb-3'>仪表盘类型<Select aria-label='仪表盘类型' value={selectedDashboardType} onChange={setDashboardType} style={{ width: 200 }} options={[{ value: 'template', label: '模板仪表盘' }, { value: 'linux', label: 'Linux 系统仪表盘' }]} /></Space>
-          {linuxSelected ? <LinuxDashboard key={id || target?.ident} data={data} subject={subject} refresh={refresh} assetInfo={deviceInfo} /> : device?.profile?.boards.length ? device.profile.boards.map((board) => <div key={board.id}>
+          <Space className='mb-3'>仪表盘类型<Select aria-label='仪表盘类型' value={selectedDashboardType} onChange={setDashboardType} style={{ width: 200 }} options={[{ value: 'template', label: '模板仪表盘' }, server ? { value: 'server', label: '服务器仪表盘' } : { value: 'linux', label: 'Linux 系统仪表盘' }]} /></Space>
+          {serverSelected && device ? <ServerDashboard key={device.id} device={device} data={data} actions={actions} refresh={refresh} active={tab === 'dashboard'} /> :
+          linuxSelected ? <LinuxDashboard key={id || target?.ident} data={data} subject={subject} refresh={refresh} assetInfo={deviceInfo} /> : device?.profile?.boards.length ? device.profile.boards.map((board) => <div key={board.id}>
             <a href={`/dashboards/${board.id}?__refresh=10`} target='_blank' rel='noreferrer'>{t('profile_dashboard_edit')}: {board.name}</a>
             <iframe key={`${board.id}:${device.collection.revision}:${refresh}`} title={board.name} src={`/dashboards/${board.id}?viewMode=fullscreen&__readonly=true&__show_header=true&__refresh=10`} style={{ width: '100%', height: 920, border: 0 }} />
           </div>) : <DeviceMetricCharts subject={subject} revision={device?.collection.revision} refresh={refresh} />}

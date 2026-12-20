@@ -440,7 +440,9 @@ alerts until a pack is selected explicitly.
 - Windows_SNMP / Linux_SNMP：SNMP v2c、类型化 OID 配置、原生独立资源。
 - Windows_SNMP_Extended（Windows SNMP 增强）：独立新增的 Windows 包，位于“操作系统 → 微软 → Windows 通用”，不替换原模板或设备绑定。包含 48 项指标说明、36 个仪表盘面板，以及 CPU/内存/磁盘 >90% 持续 5 分钟和 SNMP 中断共 4 条默认规则。配置使用数值 OID；进程、网卡说明、路由为可选扩展，TCP 明细三张表初始停用。实际兼容性取决于 Windows SNMP 代理。
 - MySQL_84_Remote：数据库 → MySQL → 8.4 LTS。已用 MySQL 8.4.11 与固定 Categraf 验证完整 Provider/Remote Write/指标契约。`metrics_pass` 声明精确指标名称，`required_metrics` 必须是其子集；类型化采集开关控制 process list、schema/table size、replication 等项。地址、密码、归属标签由设备参数绑定。
-- 其他数据库、SNMP v3、Redfish、Redis、HTTP 等可以定义完整草稿和条件表单，但执行编译器/能力验证未完成的类型不允许发布为自动接入包。硬件型号与固件的真实兼容性仍需逐项验收，不能用表单测试代替。
+- 机架式服务器 → 惠普 → ProLiant → iLO采集。内置 v1 使用 HPE 图标和固定的 `hpe_ilo_v1` 配置，由同一台 Categraf 的 Redfish 插件通过 HTTPS 读取管理口，默认端口 443。当前插件不校验证书，仅适用于可信隔离管理网，使用 iLO 只读账号。测试连接须读取 Systems/1 健康值，服务首页可达不足以确认接入成功。告警或严重状态仍能证明系统资源可读。
+- iLO 包包含 19 项指标、1 份硬件总览和 2 条告警。按 `ilo.py`、`utils.py` 的硬件分组映射 Redfish Systems/1、Chassis/1、HPE 扩展和 SmartStorage。实际指标取决于固件和权限。该包不运行 Python，不支持仅开放旧版私有接口的设备。仅允许固定资源和表单，地址、凭据及设备归属由设备配置提供。
+- 其他数据库、SNMP v3、通用 Redfish、Redis、HTTP 等可以定义完整草稿和条件表单，但执行编译器/能力验证未完成的类型不允许发布为自动接入包。硬件型号与固件的真实兼容性仍需逐项验收，不能用表单测试代替。
 
 保留原生仪表盘/规则导入到业务组的入口供手动接入资料包使用。当前目录在原 91 项盘点基础上增加上述 MySQL 版本包；原盘点和原型不因这次修正而改写。后续适配按[迁移清单](../design/template-driven-device-management/catalog-migration.md)推进。
 

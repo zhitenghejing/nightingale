@@ -45,12 +45,14 @@ func TestInventoryUsesPinnedTypeAndRealCurrentAlerts(t *testing.T) {
 	require.Equal(t, "Linux 设备", view.Name)
 	require.Equal(t, "Jane Doe", view.Owner)
 	require.Equal(t, "操作系统", view.DeviceType)
+	require.Empty(t, view.DeviceBrand)
 	require.Equal(t, "snmp", view.Method)
 	require.Equal(t, "Linux", view.DeviceModel)
 	require.Equal(t, &models.TargetAlertCounts{Critical: 2, Warning: 1}, view.CurrentAlerts)
 	require.Equal(t, "unknown", view.Reachability, "heartbeat and SNMP status must not be presented as ICMP")
 	require.Equal(t, "agent", targets[1].Inventory.Method)
 	require.Equal(t, &models.TargetAlertCounts{}, targets[1].Inventory.CurrentAlerts)
+	require.Empty(t, targets[1].Inventory.DeviceBrand)
 	require.Equal(t, "操作系统", targets[2].Inventory.DeviceType)
 }
 
@@ -109,6 +111,7 @@ func TestInventoryTypeBrandModelSnapshotDoesNotTreatBrandAsModel(t *testing.T) {
 	target := &models.Target{Ident: "dell"}
 	require.NoError(t, rt.targetInventory(inventoryContext(&models.User{Id: 1, Roles: "Admin"}), []*models.Target{target}))
 	require.Equal(t, "服务器", target.Inventory.DeviceType)
+	require.Equal(t, "戴尔", target.Inventory.DeviceBrand)
 	require.Equal(t, "R640", target.Inventory.DeviceModel)
 }
 
