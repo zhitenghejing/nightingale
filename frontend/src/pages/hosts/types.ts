@@ -32,6 +32,7 @@ export interface Item {
     name: string;
     owner?: string;
     device_type: string;
+    device_brand?: string;
     device_model: string;
     collection_ok: boolean;
     last_sample_at?: number;

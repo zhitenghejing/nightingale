@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Col, Form, Input, InputNumber, Modal, Popconfi
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Device, Field, blankDevice, deviceError, fieldGroups } from './model';
 import { api, Catalog, saveAsset } from './api';
+import useHardwareLookup from './useHardwareLookup';
 import './index.less';
 import { attachMaterial, matchMaterial, materials, searchMaterials } from './materialCatalog';
 import { materialImages } from './materialImages';
@@ -49,6 +50,7 @@ export default function DeviceEditor({
   const [editorError, setEditorError] = useState('');
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const lookup = useHardwareLookup(form, editor);
   const readonly = editor?.mode === 'view';
   const managed = !!editor?.device?.lifecycleRecord;
   const intake = Form.useWatch('beginLifecycle', form);
@@ -77,9 +79,11 @@ export default function DeviceEditor({
     onClose();
   };
   const saveDevice = async () => {
-    if (readonly) return;
+    if (readonly || saving) return;
     try {
+      setSaving(true);
       await form.validateFields();
+      if (!(await lookup.ready())) return;
       const values = form.getFieldsValue(true);
       const next: Device = {
         ...blankDevice,
@@ -114,7 +118,6 @@ export default function DeviceEditor({
         previous.type === next.type &&
         previous.assetMaterialId === next.assetMaterialId &&
         matchMaterial(next).status === 'height-mismatch';
-      setSaving(true);
       await saveAsset(keepRecordedMaterial ? next : attachMaterial(next), editor?.mode === 'add');
       form.resetFields();
       setEditor(undefined);
@@ -190,6 +193,7 @@ export default function DeviceEditor({
         layout='vertical'
         disabled={readonly}
         onValuesChange={(changed) => {
+          lookup.onChange(changed);
           if ('vendor' in changed || 'model' in changed || 'type' in changed) form.setFieldsValue({ assetMaterialId: undefined });
         }}
       >
@@ -258,6 +262,9 @@ export default function DeviceEditor({
         {fieldGroups.map((group) => (
           <section key={group.title} className='mb-2'>
             <h3 className='cmdb-form-heading'>{group.title}</h3>
+            {group.title === '硬件配置' && lookup.notice && !readonly && (
+              <Alert className='mb-3' showIcon type={lookup.notice.type} message={lookup.notice.text} />
+            )}
             <Row gutter={[20, 0]}>
               {group.fields.filter((field) => field.key !== 'lifecycle' || (!managed && !intake)).map((field) => (
                 <Col xs={24} sm={12} lg={6} key={field.key}>

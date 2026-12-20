@@ -3,7 +3,7 @@ import { RequestMethod } from '@/store/common';
 
 export interface CollectionState {
   device_id: string;
-  kind: 'snmp' | 'mysql' | 'ssh';
+  kind: 'snmp' | 'mysql' | 'ssh' | 'redfish';
   configuration_state: string;
   health: string;
   collector_id: string;

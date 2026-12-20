@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import React from 'react';
+import request from '@/utils/request';
 jest.mock('@/utils/request', () => ({ __esModule: true, default: jest.fn() }));
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DeviceEditor from './DeviceEditor';
@@ -115,4 +116,55 @@ it('opens API assets whose optional disk list is absent', async () => {
   await waitFor(() => expect(within(modal).getByLabelText('序列号')).toHaveValue('MINIMAL-1'));
   expect(within(modal).getByText('暂无硬盘信息')).toBeInTheDocument();
   expect(within(modal).getByRole('button', { name: '删除设备' })).toBeEnabled();
+});
+
+const hardwareMatch = { dat: {
+  status: 'matched', name: 'Monitored server', model: 'ProLiant DL360 Gen9',
+  hardware: { cpuModel: 'Xeon', cpuCount: 2, memory: '128 GiB', powerCount: 2, memoryNote: 'DDR4', os: 'Linux' },
+} };
+function addServer() {
+  render(<DeviceEditor editor={{ mode: 'add', device: { ...blankDevice, customer: 'Example' } }} devices={[]} catalog={catalog} onClose={jest.fn()} onSaved={async () => {}} />);
+  return within(screen.getByRole('dialog'));
+}
+
+it('looks up a trimmed serial and saves the monitored hardware even when save is clicked immediately', async () => {
+  jest.mocked(request).mockResolvedValueOnce(hardwareMatch);
+  const dialog = addServer();
+  fireEvent.change(dialog.getByLabelText('序列号'), { target: { value: ' sn+001 ' } });
+  fireEvent.click(dialog.getByRole('button', { name: '保存设备' }));
+  await waitFor(() => expect(saveAsset).toHaveBeenCalledWith(expect.objectContaining({
+    serial: 'sn+001', ...hardwareMatch.dat.hardware, monitored: true, alertEnabled: false,
+  }), true), { timeout: 2500 });
+  expect(request).toHaveBeenCalledWith('/api/n9e/collection/hardware-by-serial?serial=SN%2B001', expect.anything());
+});
+
+it('preserves manual edits and removes only auto-filled fields on a different serial', async () => {
+  jest.mocked(request).mockResolvedValueOnce(hardwareMatch).mockResolvedValueOnce({ dat: { status: 'ambiguous' } });
+  const dialog = addServer();
+  fireEvent.change(dialog.getByLabelText('系统版本'), { target: { value: 'Manual OS' } });
+  fireEvent.change(dialog.getByLabelText('序列号'), { target: { value: 'sn1' } });
+  await dialog.findByText(/已匹配监控设备/);
+  expect(dialog.getByLabelText('CPU 数量')).toHaveValue('2');
+  expect(dialog.getByLabelText('系统版本')).toHaveValue('Manual OS');
+  expect(dialog.getAllByRole('radio', { name: '是' })[0]).toBeChecked();
+  fireEvent.change(dialog.getByLabelText('内存容量'), { target: { value: 'Manual RAM' } });
+  fireEvent.change(dialog.getByLabelText('序列号'), { target: { value: 'sn2' } });
+  await dialog.findByText(/多台监控设备/);
+  expect(dialog.getByLabelText('CPU 数量')).toHaveValue('');
+  expect(dialog.getByLabelText('CPU 型号')).toHaveValue('');
+  expect(dialog.getByLabelText('内存容量')).toHaveValue('Manual RAM');
+  expect(dialog.getAllByRole('radio', { name: '否' })[0]).toBeChecked();
+});
+
+it('ignores a late response for a previous serial', async () => {
+  let reply: (result: typeof hardwareMatch) => void;
+  jest.mocked(request).mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; })).mockResolvedValueOnce({ dat: { status: 'missing' } });
+  const dialog = addServer();
+  fireEvent.change(dialog.getByLabelText('序列号'), { target: { value: 'OLD' } });
+  await dialog.findByText(/正在按序列号/);
+  fireEvent.change(dialog.getByLabelText('序列号'), { target: { value: 'NEW' } });
+  reply!(hardwareMatch);
+  await dialog.findByText(/未匹配到/);
+  expect(dialog.getByLabelText('CPU 型号')).toHaveValue('');
+  expect(dialog.getAllByRole('radio', { name: '否' })[0]).toBeChecked();
 });

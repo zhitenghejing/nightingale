@@ -99,7 +99,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
   const retainedSnapshot = !!device && selectedVersion === device.template_version_id;
   const activeEntry = fullEntry?.component_id === chosen?.component_id ? fullEntry || chosen : chosen;
   const canBind =
-    retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql', 'ssh'].includes(activeEntry.published.definition.adapter)));
+    retainedSnapshot || (!!activeEntry?.published && (activeEntry.onboarding?.ready ?? ['snmp_v2c', 'mysql', 'ssh', 'redfish'].includes(activeEntry.published.definition.adapter)));
   const fetchOptions = () =>
     Promise.all([getCollectorOptions(), getCredentials(), getCatalog()])
       .then(([cs, cr, catalogData]) => {
@@ -221,7 +221,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
           {step > 0 && <Button onClick={() => setStep(step - 1)}>上一步</Button>}
           {step === 0 &&
             canBind &&
-            ['snmp_v2c', 'mysql', 'ssh'].includes(selectedDefinition?.adapter || '') &&
+            ['snmp_v2c', 'mysql', 'ssh', 'redfish'].includes(selectedDefinition?.adapter || '') &&
             (can('/collection/probe') ? (
               <Button disabled={!!probe && probe.state !== 'cleaned'} loading={busy} onClick={test}>
                 {t('test')}
@@ -324,9 +324,11 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                 device={device}
                 onSelection={(entry) => {
                   const adapter = entry && entryDefinition(entry).adapter;
-                  if (adapter === 'ssh') {
+                  if (adapter === 'redfish') {
+                    form.setFieldsValue({ timeout_seconds: 10, retries: 0 });
+                  } else if (adapter === 'ssh') {
                     form.setFieldsValue({ timeout_seconds: 12, retries: 0 });
-                  } else if (form.getFieldValue('timeout_seconds') === 12 && form.getFieldValue('retries') === 0) {
+                  } else if ([10, 12].includes(form.getFieldValue('timeout_seconds')) && form.getFieldValue('retries') === 0) {
                     form.setFieldsValue({ timeout_seconds: device?.timeout_seconds || 3, retries: device?.retries ?? 1 });
                   }
                   setCustomize(false);
@@ -397,6 +399,9 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                 />
               </Form.Item>
               <Divider orientation='left'>连接与采集参数</Divider>
+              {selectedDefinition?.adapter === 'redfish' && canBind && (
+                <Alert className='mb-3' type='warning' showIcon message='请使用 iLO 管理口 IP 和只读账号。当前 Categraf Redfish 插件不校验证书，仅限可信隔离管理网。' />
+              )}
               <TemplateFields
                 form={form}
                 fields={fieldSchema}
@@ -490,7 +495,7 @@ export default function DeviceEditor({ device, onClose, onSaved }: Props) {
                   <InputNumber min={selectedDefinition?.adapter === 'ssh' ? 2 : 1} max={['mysql', 'ssh'].includes(selectedDefinition?.adapter || '') ? 60 : 10} />
                 </Form.Item>
                 <Form.Item name='retries' label={t('retries')}>
-                  <InputNumber min={0} max={selectedDefinition?.adapter === 'ssh' ? 0 : 3} />
+                  <InputNumber min={0} max={['ssh', 'redfish'].includes(selectedDefinition?.adapter || '') ? 0 : 3} />
                 </Form.Item>
               </Space>
               <Form.Item

@@ -20,7 +20,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, ar
 const row = {
   id: 1, ident: 'windows-ident', note: 'dev01', host_ip: '192.0.2.1', host_tags: ['os=windows'], tags: ['env=test', 'owner=张三'], group_objs: [{ id: 1, name: '业务组一' }],
   collection: { device_id: 'device-one', kind: 'snmp', health: 'healthy' },
-  inventory: { name: 'dev01', device_type: '操作系统', device_model: 'Windows Server 2019', collection_ok: true, template_path: ['操作系统', 'Windows', '通用 SNMP'], method: 'snmp', reachability: 'unknown', reachability_at: 0, current_alerts: { critical: 2, warning: 1, info: 0 } },
+  inventory: { name: 'dev01', device_type: '操作系统', device_brand: '微软', device_model: 'Windows Server 2019', collection_ok: true, template_path: ['操作系统', '微软', 'Windows Server 2019'], method: 'snmp', reachability: 'unknown', reachability_at: 0, current_alerts: { critical: 2, warning: 1, info: 0 } },
 } as Item;
 const props = { tableProps: { dataSource: [row], pagination: false as const }, selectedRows: [], setSelectedRows: jest.fn(), onChanged: jest.fn(), onTagClick: jest.fn(), editable: true };
 
@@ -28,12 +28,15 @@ beforeEach(() => { localStorage.clear(); jest.clearAllMocks(); });
 
 test('inventory has the requested fields, real alert counts, and a fixed pair of persistent actions', () => {
   const { container } = render(<DeviceInventoryTable {...props} />);
-  for (const key of ['name', 'type', 'model', 'ip', 'owner', 'method', 'reachability', 'alerts', 'groups', 'tags']) expect(screen.getByText(`inventory.${key}`)).toBeTruthy();
+  for (const key of ['name', 'type', 'brand', 'model', 'ip', 'owner', 'method', 'reachability', 'alerts', 'groups', 'tags']) expect(screen.getByText(`inventory.${key}`)).toBeTruthy();
   expect(screen.getByText('Windows Server 2019')).toBeTruthy();
   expect(container.querySelector('.device-inventory-owner')?.textContent).toBe('张三');
   const headers = [...container.querySelectorAll('thead th')].map((el) => el.textContent);
+  const typeIndex = headers.indexOf('inventory.type');
+  expect(headers.slice(typeIndex, typeIndex + 3)).toEqual(['inventory.type', 'inventory.brand', 'inventory.model']);
+  expect(screen.getByText('微软').closest('td')?.nextElementSibling?.textContent).toBe('Windows Server 2019');
   expect(headers.indexOf('inventory.owner')).toBe(headers.indexOf('inventory.ip') + 1);
-  expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('snmp');
+  expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('SNMP');
   expect(container.querySelector('.device-inventory-method.ant-tag-green')).toBeTruthy();
   expect(screen.queryByText(/Agent \/|操作系统 \/|inventory.critical 0|inventory.warning 0/)).toBeNull();
   expect(screen.getByText('inventory.critical 2')).toBeTruthy();
@@ -44,6 +47,12 @@ test('inventory has the requested fields, real alert counts, and a fixed pair of
   expect(screen.getByRole('button', { name: 'inventory.edit dev01' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'inventory.delete dev01' })).toBeTruthy();
   expect(screen.getByText('env=test, owner=张三, os=windows')).toBeTruthy();
+});
+
+test('a legacy template without a brand keeps the model and shows a placeholder', () => {
+  const legacy = { ...row, inventory: { ...row.inventory!, device_brand: undefined, template_path: ['操作系统', 'Windows', '通用 SNMP'] } };
+  render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [legacy], pagination: false }} />);
+  expect(screen.getByText('Windows Server 2019').closest('td')?.previousElementSibling?.textContent).toBe('—');
 });
 
 test('name opens details while the persistent Edit opens the existing editor, and widths persist', async () => {
@@ -64,6 +73,15 @@ test('name opens details while the persistent Edit opens the existing editor, an
   await waitFor(() => expect(JSON.parse(localStorage.getItem(COLUMN_WIDTHS_KEY) || '{}').name).toBe(226));
 });
 
+
+test.each([
+  ['ssh', 'SSH'],
+  ['redfish', 'API'],
+])('%s is displayed as %s with the existing collection status color', (method, label) => {
+  const device = { ...row, inventory: { ...row.inventory!, method } };
+  const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [device], pagination: false }} />);
+  expect(container.querySelector('.device-inventory-method.ant-tag-green')?.textContent).toBe(label);
+});
 
 test('zero alert severities stay blank and unsuccessful collection is black', () => {
   const inactive = { ...row, tags: [], inventory: { ...row.inventory!, method: 'mysql', collection_ok: false, current_alerts: { critical: 0, warning: 2, info: 0 } } };

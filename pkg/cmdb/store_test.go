@@ -207,3 +207,44 @@ func TestMaterialReferencePersistsInExistingPayload(t *testing.T) {
 		t.Fatal("moving the asset lost material reference", err)
 	}
 }
+
+func TestDashboardDeviceLookup(t *testing.T) {
+	s := fixture(t)
+	api := &API{Store: s}
+	doc := save(t, s, asset("SN-001", 5, 6), true)
+	save(t, s, asset("SN-0010", 8, 9), true)
+	if err := s.DB.Model(&Rack{}).Where("id = ?", "rack").Update("name", "Renamed").Error; err != nil {
+		t.Fatal(err)
+	}
+	call := func(query string, read bool, status int) Document {
+		t.Helper()
+		w := httptest.NewRecorder()
+		api.ServeManagedUser(w, httptest.NewRequest("GET", "/api/cmdb/device?"+query, nil), User{ID: 2}, Access{Read: read})
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", query, w.Code, w.Body.String())
+		}
+		var result struct{ Dat Document }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Dat
+	}
+	call("serial=SN-001", false, 403)
+	call("serial=%20", true, 400)
+	call("serial=SN-001&id=other", true, 400)
+	for _, query := range []string{"serial=%20sN-001%20", "id=" + str(doc, "id")} {
+		got := call(query, true, 200)
+		if got["id"] != doc["id"] || got["rack"] != "Renamed" || got["serial"] != "SN-001" || got["disks"] == nil {
+			t.Fatalf("incomplete device: %v", got)
+		}
+	}
+	if got := call("serial=SN-00", true, 200); got != nil {
+		t.Fatal("partial serial matched", got)
+	}
+	if err := s.DB.Model(&Asset{}).Where("id = ?", doc["id"]).Update("deleted", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := call("serial=SN-001&deleted=true", true, 200); got != nil {
+		t.Fatal("recycled asset leaked", got)
+	}
+}

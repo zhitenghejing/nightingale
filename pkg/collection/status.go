@@ -185,8 +185,8 @@ func DatasourceUnavailableState(d models.MonitorDevice, c models.MonitorCollecto
 
 func baseState(d models.MonitorDevice, c models.MonitorCollector, now int64) State {
 	state := State{DeviceID: d.ID, Kind: "snmp", ConfigurationState: "pending", Health: "waiting", CollectorID: d.CollectorID, Revision: d.DesiredRevision, CheckedAt: now, MissingMetrics: []string{}}
-	if d.Protocol == "mysql" {
-		state.Kind = "mysql"
+	if d.Protocol == "mysql" || d.Protocol == "redfish" {
+		state.Kind = d.Protocol
 	} else if d.Protocol == "ssh" {
 		state.Kind = "ssh"
 	}
@@ -257,8 +257,8 @@ func evaluate(d models.MonitorDevice, c models.MonitorCollector, matrix model.Ma
 	if state.LastSampleAt > 0 {
 		state.ConfigurationState = "observed"
 	}
-	if d.Protocol == "mysql" || d.Protocol == "ssh" {
-		upMetric := "mysql_up"
+	if d.Protocol == "mysql" || d.Protocol == "ssh" || d.Protocol == "redfish" {
+		upMetric := d.Protocol + "_up"
 		if d.Protocol == "ssh" {
 			upMetric = sshPlugin + "_up"
 		}

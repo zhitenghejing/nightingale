@@ -148,6 +148,13 @@ func validateDefinition(d CatalogDefinition, publishing bool) error {
 		_, err := parseTemplate(d.Config)
 		return err
 	}
+	if d.Adapter == "redfish" && publishing {
+		if err := validateILOForm(d.Fields); err != nil {
+			return err
+		}
+		_, err := iloContract(d.Config)
+		return err
+	}
 	if d.Adapter == "ssh" && publishing {
 		if err := validateSSHForm(d.Fields); err != nil {
 			return err
@@ -372,7 +379,7 @@ func documentFromDraft(d CatalogDefinition, id uint64) (templateDocument, error)
 	if err := validatePack(d.Pack); err != nil {
 		return templateDocument{}, err
 	}
-	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" && d.Adapter != "ssh" {
+	if d.Adapter != "snmp_v2c" && d.Adapter != "mysql" && d.Adapter != "ssh" && d.Adapter != "redfish" {
 		return templateDocument{}, bad("this adapter has no verified execution compiler; the complete package can be saved as a draft")
 	}
 	doc := templateDocument{Profile: d.Pack}
@@ -383,6 +390,8 @@ func documentFromDraft(d CatalogDefinition, id uint64) (templateDocument, error)
 		doc.TemplateConfig, err = parseTemplate(d.Config)
 	case "mysql":
 		doc.TemplateConfig, err = mysqlContract(d.Config)
+	case "redfish":
+		doc.TemplateConfig, err = iloContract(d.Config)
 	case "ssh":
 		doc.TemplateConfig, err = sshContract(d.Config)
 	}
@@ -405,6 +414,8 @@ func customizeConfig(doc *templateDocument, text string) error {
 	case doc.Catalog != nil && doc.Catalog.Definition.Adapter == "mysql":
 		config, err = mysqlContract(text)
 		doc.ExecutionConfig = text
+	case doc.Catalog != nil && doc.Catalog.Definition.Adapter == "redfish":
+		config, err = iloContract(text)
 	case doc.Catalog != nil && doc.Catalog.Definition.Adapter == "ssh":
 		config, err = sshContract(text)
 	default:

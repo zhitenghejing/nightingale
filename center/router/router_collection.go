@@ -187,6 +187,7 @@ func (rt *Router) configCollection(r *gin.Engine, pages *gin.RouterGroup) {
 	group.GET("/credentials/:id/references", write, rt.collectionCredentialReferences)
 	group.DELETE("/credentials/:id", remove, rt.collectionCredentialDelete)
 	group.GET("/devices", read, rt.collectionDevices)
+	group.GET("/hardware-by-serial", read, rt.collectionHardwareBySerial)
 	group.POST("/devices", write, rt.collectionDeviceSave)
 	group.GET("/devices/:id", read, rt.collectionDevice)
 	group.GET("/devices/:id/metrics", read, rt.collectionMetrics)

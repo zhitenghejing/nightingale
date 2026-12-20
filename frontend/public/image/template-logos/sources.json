@@ -36,6 +36,11 @@
       "sourceSha256": "37e6fd8f62f436e9cb06a922ddfa8315f7d1fd609eecf22938b359518b70eebb",
       "description": "Original 636×573 PNG, shipped as provided.",
       "asset": "categraf.png"
+    },
+    "ssh": {
+      "source": "Original SVG inspired by the user-provided terminal prompt.",
+      "description": "White terminal prompt on a black circle matching the AMD_ROCm_SMI template.",
+      "asset": "ssh.svg"
     }
   }
 }
