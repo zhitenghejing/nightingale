@@ -1,5 +1,7 @@
 const id_ID = {
   "title": "Aturan langganan",
+  "list_error": "Gagal memuat langganan",
+  "retry_list": "Coba lagi",
   "search_placeholder": "Cari nama langganan, aturan yang dilanggan, label langganan, atau grup penerima alert",
   "rule_name": "Aturan yang dilanggan",
   "sub_rule_name": "Langganan aturan alert",

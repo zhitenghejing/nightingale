@@ -85,6 +85,31 @@ func (rt *Router) notificationRecordUsed(c *gin.Context) {
 	}, nil)
 }
 
+// A pending attempt and its final acknowledgement are separate audit entries.
+// Reconcile only that pair before the usual worst-status aggregation. Database
+// row order is unspecified, and a different rule may share the same target.
+func completedPlatform20Retries(records []*models.NotificationRecord) func(*models.NotificationRecord) int {
+	type delivery struct {
+		event, sub, rule int64
+		channel, target  string
+	}
+	key := func(n *models.NotificationRecord) delivery {
+		return delivery{n.EventId, n.SubId, n.NotifyRuleID, n.Channel, n.Target}
+	}
+	delivered := make(map[delivery]bool)
+	for _, n := range records {
+		if n.Status == models.NotiStatusSuccess && n.Details == provider.Platform20Delivered {
+			delivered[key(n)] = true
+		}
+	}
+	return func(n *models.NotificationRecord) int {
+		if n.Status == models.NotiStatusFailure && delivered[key(n)] && strings.HasSuffix(n.Details, provider.Platform20Queued) {
+			return models.NotiStatusSuccess
+		}
+		return n.Status
+	}
+}
+
 func buildNotificationResponse(ctx *ctx.Context, nl []*models.NotificationRecord) NotificationResponse {
 	response := NotificationResponse{
 		SubRules: []SubRule{},
@@ -99,7 +124,13 @@ func buildNotificationResponse(ctx *ctx.Context, nl []*models.NotificationRecord
 	// map[SubId]map[Channel]map[Target]index
 	filter := make(map[int64]map[string]map[string]int)
 
+	status := completedPlatform20Retries(nl)
 	for i, n := range nl {
+		// Keep the original attempt intact for any other readers.
+		copy := *n
+		copy.Status = status(n)
+		n = &copy
+		nl[i] = n
 		// 对相同的 channel-target 进行合并
 		for _, gid := range n.GetGroupIds(ctx) {
 			groupIdSet[gid] = struct{}{}

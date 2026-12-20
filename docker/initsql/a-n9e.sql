@@ -16,6 +16,7 @@ CREATE TABLE `users` (
     `contacts` varchar(1024) comment 'json e.g. {wecom:xx, dingtalk_robot_token:yy}',
     `maintainer` tinyint(1) not null default 0,
     `disabled` int not null default 0 comment '0:enabled 1:disabled',
+    session_epoch bigint not null default 0,
     `belong` varchar(191) DEFAULT '' COMMENT 'belong',
     `last_active_time` bigint DEFAULT 0 COMMENT 'last_active_time',
     `create_at` bigint not null default 0,
@@ -2624,6 +2625,20 @@ CREATE TABLE IF NOT EXISTS `monitor_catalog` (`component_id` bigint,`name` varch
 
 -- Reusable template icon materials.
 CREATE TABLE IF NOT EXISTS `monitor_icon` (`id` varchar(64),`name` varchar(128),`mime` varchar(32),`data` LONGTEXT,`size` bigint,`created_at` bigint,PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- Deferred 2.0 alert deliveries.
+CREATE TABLE IF NOT EXISTS platform20_retry (
+    delivery_key VARCHAR(64) PRIMARY KEY,
+    target_hash VARCHAR(64) NOT NULL,
+    channel_id BIGINT NOT NULL,
+    notify_rule_id BIGINT NOT NULL,
+    sub_id BIGINT NOT NULL,
+    payload LONGTEXT NOT NULL,
+    attempts BIGINT NOT NULL,
+    next_attempt BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    INDEX idx_platform20_due (next_attempt)
+);
 
 -- Dedicated external push simulation ledger.
 CREATE TABLE IF NOT EXISTS external_push_task (

@@ -772,6 +772,23 @@ CREATE TABLE IF NOT EXISTS `monitor_catalog` (`component_id` bigint,`name` varch
 -- Reusable template icon materials.
 CREATE TABLE IF NOT EXISTS `monitor_icon` (`id` varchar(64),`name` varchar(128),`mime` varchar(32),`data` LONGTEXT,`size` bigint,`created_at` bigint,PRIMARY KEY (`id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- Invalidate existing login sessions on disable and reactivation.
+ALTER TABLE users ADD COLUMN session_epoch bigint NOT NULL DEFAULT 0;
+
+-- Deferred 2.0 alert deliveries.
+CREATE TABLE IF NOT EXISTS platform20_retry (
+    delivery_key VARCHAR(64) PRIMARY KEY,
+    target_hash VARCHAR(64) NOT NULL,
+    channel_id BIGINT NOT NULL,
+    notify_rule_id BIGINT NOT NULL,
+    sub_id BIGINT NOT NULL,
+    payload LONGTEXT NOT NULL,
+    attempts BIGINT NOT NULL,
+    next_attempt BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    INDEX idx_platform20_due (next_attempt)
+);
+
 -- External push lifecycle identity (run once on existing databases).
 ALTER TABLE alert_cur_event ADD COLUMN dispatch_id varchar(36) NOT NULL DEFAULT '';
 ALTER TABLE alert_cur_event ADD COLUMN incident_id varchar(36) NOT NULL DEFAULT '';

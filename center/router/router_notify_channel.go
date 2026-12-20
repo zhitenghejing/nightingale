@@ -742,3 +742,10 @@ func testRounds(events []*models.AlertCurEvent, withRecovery bool) [][]*models.A
 	}
 	return [][]*models.AlertCurEvent{firing, recovered}
 }
+
+func (rt *Router) registerPlatform20Retry(c *gin.Context) {
+	var in provider.Platform20Submission
+	ginx.BindJSON(c, &in)
+	err := provider.RegisterPlatform20Retry(rt.Ctx, in)
+	ginx.NewRender(c).Data(err == nil, err)
+}

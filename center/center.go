@@ -16,6 +16,7 @@ import (
 	"github.com/ccfos/nightingale/v6/alert/dispatch"
 	"github.com/ccfos/nightingale/v6/alert/process"
 	alertrt "github.com/ccfos/nightingale/v6/alert/router"
+	"github.com/ccfos/nightingale/v6/alert/sender/provider"
 	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/center/cconf/rsa"
 	"github.com/ccfos/nightingale/v6/center/integration"
@@ -359,6 +360,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	externalPushClean := externalpush.StartWithKeys(ctx.Ctx, db, externalpush.NewFileKeys(config.Center.ExternalPushKeyFiles))
 	httpClean := httpx.Init(config.HTTP, r)
 	opsContext, opsCancel := context.WithCancel(ctx.Ctx)
+	retryWait := provider.StartPlatform20Retries(ctx.WithContext(opsContext))
 	opsWait := centerRouter.Ops.Start(opsContext)
 	libraryWait := centerRouter.Library.Start(opsContext)
 	environmentWait := (&environment.Store{DB: db}).Start(opsContext)
@@ -373,6 +375,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 	return func() {
 		stopSite()
 		opsCancel()
+		retryWait()
 		opsWait()
 		libraryWait()
 		environmentWait()

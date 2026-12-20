@@ -992,6 +992,7 @@ func (rt *Router) Config(r *gin.Engine) {
 			service.GET("/notify-rules", rt.notifyRulesGetByService)
 
 			service.POST("/external-push-tasks", rt.externalPushRegister)
+			service.POST("/platform20-retries", rt.registerPlatform20Retry)
 			service.GET("/notify-channels", rt.notifyChannelConfigGets)
 
 			service.GET("/message-templates", rt.messageTemplateGets)

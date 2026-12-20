@@ -3,6 +3,7 @@ const es_ES = {
   "resizeWidth": "Arrastra para ajustar el ancho del panel lateral",
   "collapse": "Contraer el panel lateral",
   "expand": "Expandir el panel lateral",
+  "retryEmbeddedProducts": "Error al cargar integraciones. Reintentar",
   "quickJump": "Accesos rápidos",
   "quickOpenClose": "Abrir/cerrar",
   "quickSearchPlaceholder": "Escribe para buscar...",

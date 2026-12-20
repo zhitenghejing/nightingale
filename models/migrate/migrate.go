@@ -277,7 +277,7 @@ func MigrateTables(db *gorm.DB) error {
 	dts := []interface{}{&RecordingRule{}, &AlertRule{}, &AlertSubscribe{}, &AlertMute{},
 		&TaskRecord{}, &TaskTpl{}, &ChartShare{}, &Target{}, &Configs{}, &Datasource{}, &NotifyTpl{},
 		&Board{}, &BoardBusigroup{}, &Users{}, &SsoConfig{}, &models.BuiltinMetric{},
-		&models.MetricFilter{}, &models.ExternalPushTask{}, &models.ExternalPushStream{}, &models.ExternalPushAttempt{}, &models.ExternalPushOperation{}, &models.NotificationRecord{}, &models.TargetBusiGroup{},
+		&models.MetricFilter{}, &models.Platform20Retry{}, &models.ExternalPushTask{}, &models.ExternalPushStream{}, &models.ExternalPushAttempt{}, &models.ExternalPushOperation{}, &models.NotificationRecord{}, &models.TargetBusiGroup{},
 		&models.UserToken{}, &models.DashAnnotation{}, MessageTemplate{}, NotifyRule{}, NotifyChannelConfig{}, &EsIndexPatternMigrate{},
 		&models.EventPipeline{}, &models.EmbeddedProduct{}, &models.SourceToken{},
 		&models.SavedView{}, &models.UserViewFavorite{},
@@ -388,7 +388,7 @@ func MigrateTables(db *gorm.DB) error {
 			// Preserve historical best-effort migrations for unrelated modules.
 			// The new delivery ledger, like event identity, is a startup requirement.
 			switch dt.(type) {
-			case *models.OpsCredential, *models.OpsSSHConnection, *models.OpsAccessAudit, *models.ExternalPushTask, *models.ExternalPushStream, *models.ExternalPushAttempt, *models.ExternalPushOperation:
+			case *Users, *models.OpsCredential, *models.OpsSSHConnection, *models.OpsAccessAudit, *models.Platform20Retry, *models.ExternalPushTask, *models.ExternalPushStream, *models.ExternalPushAttempt, *models.ExternalPushOperation:
 				migrationErrors = append(migrationErrors, fmt.Errorf("migrate %T: %w", dt, err))
 			}
 		}
@@ -596,6 +596,7 @@ type Users struct {
 	Belong         string `gorm:"column:belong;type:varchar(16);default:'';comment:belong"`
 	LastActiveTime int64  `gorm:"column:last_active_time;type:int;default:0;comment:last_active_time"`
 	Phone          string `gorm:"column:phone;type:varchar(1024);not null;default:''"`
+	SessionEpoch   int64  `gorm:"column:session_epoch;type:bigint;not null;default:0"`
 	Disabled       int    `gorm:"column:disabled;type:int;not null;default:0;comment:0:enabled 1:disabled"`
 }
 

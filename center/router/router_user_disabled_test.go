@@ -306,6 +306,9 @@ func TestUpdateAllFieldsKeepsDisabled(t *testing.T) {
 	if !got.IsDisabled() {
 		t.Fatalf("profile update must not resurrect a disabled account")
 	}
+	if got.SessionEpoch <= stale.SessionEpoch {
+		t.Fatal("profile update must not roll back session revocation")
+	}
 	if got.Nickname != "张三丰" {
 		t.Fatalf("profile update should still apply, got nickname=%q", got.Nickname)
 	}

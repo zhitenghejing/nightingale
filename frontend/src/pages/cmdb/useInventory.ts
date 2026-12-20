@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, Catalog, Permissions, RackAlert } from './api';
+import { api, Catalog, InventoryAccessDenied, Permissions, RackAlert } from './api';
 import { Device } from './model';
 export default function useInventory(includeRackAlerts = false) {
   const [devices, setDevices] = useState<Device[]>([]);
@@ -15,8 +15,8 @@ export default function useInventory(includeRackAlerts = false) {
     try {
       const permission = await api<{ permissions: Permissions; admin: boolean }>('access');
       if (attempt !== revision.current) return;
+      if (!permission.permissions.read) throw new InventoryAccessDenied('当前账号没有资产管理查看权限，请联系致腾慧运维管理员授权');
       setAccess(permission);
-      if (!permission.permissions.read) throw new Error('当前账号没有资产管理查看权限，请联系致腾慧运维管理员授权');
       if (includeRackAlerts) {
         // A temporary alert error should leave the rack and device catalog usable.
         void api<Record<string, RackAlert[]>>('rack-alerts').then(
@@ -39,6 +39,15 @@ export default function useInventory(includeRackAlerts = false) {
       setError('');
     } catch (e) {
       if (attempt === revision.current) {
+        if (e instanceof InventoryAccessDenied) {
+          // Suppress late rack responses and remove every prior ownership reference.
+          revision.current++;
+          setAccess(undefined);
+          setDevices([]);
+          setCatalog({ rooms: [], racks: [] });
+          setRackAlertsFailed(false);
+          setLoading(false);
+        }
         setError(e instanceof Error ? e.message : '加载失败');
         setRackAlerts({});
       }

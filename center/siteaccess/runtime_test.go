@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/ccfos/nightingale/v6/center/cconf"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/oidcx"
 	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
@@ -415,6 +416,10 @@ func TestIsolatedNightingale(t *testing.T) {
 		t.Fatal("requires loopback GVA")
 	}
 	test, _, _ := fixture(t)
+	// A fresh installation seeds the maintainer role required for site-local Web grants.
+	if err := test.db.Create(&models.Role{Name: cconf.MaintainerRole}).Error; err != nil {
+		t.Fatal(err)
+	}
 	runtime := NewRuntime(socket, Config{}, test.db, test.cache)
 	runtime.bind = bind
 	runtime.lanBind = ""

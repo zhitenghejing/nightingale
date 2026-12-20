@@ -32,11 +32,15 @@ export interface RackAlert {
   severity: 1 | 2 | 3;
   trigger_time: number;
 }
+export class InventoryAccessDenied extends Error {}
+
 export const api = async <T>(path: string, method = 'GET', data?: unknown): Promise<T> => {
   let result;
   try {
     result = await request(`/api/cmdb/${path}`, { method, data, silence: true });
   } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status === 401 || status === 403) throw new InventoryAccessDenied((error as Error)?.message || '当前账号无权访问');
     if (error instanceof Error) throw error;
     // The shared request interceptor rejects HTTP failures as plain objects.
     const detail = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : 'CMDB 请求失败，请重试';

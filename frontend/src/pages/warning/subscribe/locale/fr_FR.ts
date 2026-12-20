@@ -1,5 +1,7 @@
 const fr_FR = {
   "title": "Règles d'abonnement",
+  "list_error": "Chargement des abonnements impossible",
+  "retry_list": "Réessayer",
   "search_placeholder": "Rechercher par nom d'abonnement, règle abonnée, étiquette ou groupe destinataire",
   "rule_name": "Règles abonnées",
   "sub_rule_name": "Règles d'alerte abonnées",

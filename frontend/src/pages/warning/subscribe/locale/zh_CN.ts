@@ -1,5 +1,7 @@
 const zh_CN = {
   title: '订阅规则',
+  list_error: '订阅列表加载失败，请重试',
+  retry_list: '重新加载',
   search_placeholder: '搜索订阅名称、订阅的规则、订阅标签、告警接收组',
   rule_name: '订阅的规则',
   sub_rule_name: '订阅告警规则',

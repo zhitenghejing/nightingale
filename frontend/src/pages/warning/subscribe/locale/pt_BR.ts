@@ -1,5 +1,7 @@
 const pt_BR = {
   "title": "Regras de assinatura",
+  "list_error": "Falha ao carregar as assinaturas",
+  "retry_list": "Tentar novamente",
   "search_placeholder": "Buscar por nome da assinatura, regra assinada, rótulo ou grupo destinatário",
   "rule_name": "Regras assinadas",
   "sub_rule_name": "Assinar regras de alerta",

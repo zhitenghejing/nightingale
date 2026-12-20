@@ -1,5 +1,7 @@
 const en_US = {
   title: 'Subscriptions',
+  list_error: 'Could not load subscriptions',
+  retry_list: 'Retry',
   search_placeholder: 'Search by name, subscribed rules, subscribed tags, and receiving groups',
   rule_name: 'Subscription rules',
   sub_rule_name: 'Subscribed alert rules',

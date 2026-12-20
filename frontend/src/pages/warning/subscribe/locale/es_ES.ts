@@ -1,5 +1,7 @@
 const es_ES = {
   "title": "Reglas de suscripción",
+  "list_error": "No se pudieron cargar las suscripciones",
+  "retry_list": "Reintentar",
   "search_placeholder": "Buscar por nombre de la suscripción, regla suscrita, etiqueta o grupo destinatario",
   "rule_name": "Reglas suscritas",
   "sub_rule_name": "Suscribirse a reglas de alerta",

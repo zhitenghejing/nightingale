@@ -128,3 +128,45 @@ it('gives each lifecycle state a distinct color in the inventory', async () => {
     expect(within(screen.getByRole('cell', { name: lifecycleStates[state] })).getByText(lifecycleStates[state])).toHaveClass(`ant-tag-${lifecycleColors[state]}`);
   }
 });
+
+it('clears the open device and stale rows on read revocation and does not reopen them on regrant', async () => {
+  render(<CMDB />);
+  fireEvent.click((await screen.findAllByRole('button', { name: /查\s*看/ }))[0]);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  jest.requireMock('./api').api.mockResolvedValueOnce({ admin: false, permissions: { read: false } });
+  fireEvent.focus(window);
+  await screen.findByText(/没有资产管理查看权限/);
+  expect(screen.queryByText('DEMO-LNV-001')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.focus(window);
+  await screen.findByText('DEMO-LNV-001');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('exports the server snapshot instead of stale visible rows', async () => {
+  const { setMockDevices } = jest.requireMock('./api');
+  const clicked = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const original = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  const create = jest.fn(() => 'blob:test');
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = jest.fn();
+  try {
+    render(<CMDB />);
+    await screen.findByText('DEMO-LNV-001');
+    setMockDevices([{ ...sampleDevices()[0], serial: 'AFTER-CHANGE' }]);
+    fireEvent.click(screen.getByRole('button', { name: /数据导出/ }));
+    await waitFor(() => expect(clicked).toHaveBeenCalled());
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText((create as jest.Mock).mock.calls[0][0]);
+    });
+    expect(text).toContain('AFTER-CHANGE');
+    expect(text).not.toContain('DEMO-LNV-001');
+  } finally {
+    clicked.mockRestore();
+    URL.createObjectURL = original;
+    URL.revokeObjectURL = revoke;
+  }
+});

@@ -3,6 +3,7 @@ const pt_BR = {
   "resizeWidth": "Arraste para ajustar a largura do painel lateral",
   "collapse": "Recolher painel lateral",
   "expand": "Expandir painel lateral",
+  "retryEmbeddedProducts": "Falha ao carregar integrações. Tentar novamente",
   "quickJump": "Atalhos de navegação",
   "quickOpenClose": "Abrir/fechar",
   "quickSearchPlaceholder": "Digite para buscar...",

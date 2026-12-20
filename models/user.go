@@ -96,6 +96,7 @@ type User struct {
 	Contacts       ormx.JSONObj    `json:"contacts"`       // 内容为 map[string]string 结构
 	Maintainer     int             `json:"maintainer"`     // 是否给管理员发消息 0:not send 1:send
 	Disabled       int             `json:"disabled"`       // 0:enabled 1:disabled
+	SessionEpoch   int64           `json:"-" gorm:"not null;default:0"`
 	CreateAt       int64           `json:"create_at"`
 	CreateBy       string          `json:"create_by"`
 	UpdateAt       int64           `json:"update_at"`
@@ -161,11 +162,15 @@ func (u *User) UpdateDisabled(ctx *ctx.Context, disabled int, updateBy string) e
 			}
 		}
 
-		return tx.Model(&User{}).Where("id = ?", u.Id).Updates(map[string]interface{}{
-			"disabled":  disabled,
-			"update_at": time.Now().Unix(),
-			"update_by": updateBy,
-		}).Error
+		// Increment atomically on either transition. Re-enabling a user who was
+		// already disabled before migration must invalidate legacy tokens too.
+		return tx.Model(&User{}).Where("id = ? AND disabled <> ?", u.Id, disabled).
+			Updates(map[string]interface{}{
+				"disabled":      disabled,
+				"session_epoch": gorm.Expr("session_epoch + 1"),
+				"update_at":     time.Now().Unix(),
+				"update_by":     updateBy,
+			}).Error
 	})
 }
 
@@ -410,7 +415,7 @@ func (u *User) UpdateAllFields(ctx *ctx.Context) error {
 	// 禁用状态只由 UpdateDisabled 维护：资料表单是先读后写的，读到的是禁用前的快照，
 	// 中间管理员完成禁用的话，这里的整表写回会把 disabled 又刷成 0
 	save := func(tx *gorm.DB) error {
-		return tx.Model(u).Select("*").Omit("disabled").Updates(u).Error
+		return tx.Model(u).Select("*").Omit("disabled", "session_epoch").Updates(u).Error
 	}
 	if u.Belong != ManagedOIDCSource || u.Roles == "" {
 		return save(DB(ctx))

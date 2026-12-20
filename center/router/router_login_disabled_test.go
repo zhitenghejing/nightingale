@@ -48,7 +48,7 @@ func TestRefreshPostRejectsDisabledUser(t *testing.T) {
 	rt.HTTP.JWTAuth = httpx.JWTAuth{SigningKey: "session-signing-key", AccessExpired: 10, RefreshExpired: 60}
 
 	userIdentity := "1-ui5326"
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
@@ -73,12 +73,20 @@ func TestRefreshPostRejectsDisabledUser(t *testing.T) {
 	}
 
 	// 重新签一套会话再禁用，验证禁用后刷新被拒
-	ts, err = rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err = rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
 	if err := rt.createAuth(newTestCtx().Request.Context(), userIdentity, ts); err != nil {
 		t.Fatalf("create auth: %v", err)
+	}
+	// This second device stays offline while the account is disabled.
+	offline, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.createAuth(newTestCtx().Request.Context(), userIdentity, offline); err != nil {
+		t.Fatal(err)
 	}
 	if err := user.UpdateDisabled(rt.Ctx, models.UserDisabled, "root"); err != nil {
 		t.Fatalf("disable user: %v", err)
@@ -92,6 +100,13 @@ func TestRefreshPostRejectsDisabledUser(t *testing.T) {
 	// 会话已经清掉，再刷一次也只能是 401，不会出现「刷新成功→重载→再 401」的死循环
 	if w := refresh(); w.Code != http.StatusUnauthorized {
 		t.Fatalf("disabled user refresh again: code=%d, want 401", w.Code)
+	}
+	if err := user.UpdateDisabled(rt.Ctx, models.UserEnabled, "root"); err != nil {
+		t.Fatal(err)
+	}
+	ts = offline
+	if w := refresh(); w.Code != http.StatusUnauthorized {
+		t.Fatalf("offline device could refresh after reactivation: code=%d", w.Code)
 	}
 }
 
