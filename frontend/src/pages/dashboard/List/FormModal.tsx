@@ -142,53 +142,58 @@ function index(props: Props & ModalWrapProps) {
             }
             destroy();
           } else {
-            let result;
-            if (action === 'edit' && initialValues?.id) {
-              result = await updateDashboard(initialValues.id, {
-                name: values.name,
-                ident: values.ident,
-                tags: _.join(values.tags, ' '),
-                note: values.note,
-              });
-              message.success(t('common:success.edit'));
-            } else if (action === 'create' && busiId) {
-              result = await createDashboard(busiId, {
-                name: values.name,
-                ident: values.ident,
-                tags: _.join(values.tags, ' '),
-                note: values.note,
-                configs: JSON.stringify({
-                  var: [],
-                  panels: [],
-                  version: DASHBOARD_VERSION,
-                }),
-              });
-              message.success(t('common:success.create'));
-            }
-            if (result) {
-              const configs = dashboardConfigs || (JSONParse(result.configs) as IDashboardConfig);
-              await updateDashboardConfigs(result.id, {
-                configs: JSON.stringify({
-                  ...configs,
-                  ...(isIframeDashboard
-                    ? {
-                        iframe_url: values.iframe_url,
-                        hideHeader: values.hideHeader,
-                        showTimePicker: values.showTimePicker,
-                      }
-                    : {
-                        graphTooltip: values.graphTooltip,
-                        graphZoom: values.graphZoom,
-                      }),
-                }),
-              });
+            try {
+              let result;
+              if (action === 'edit' && initialValues?.id) {
+                result = await updateDashboard(initialValues.id, {
+                  name: values.name,
+                  ident: values.ident,
+                  tags: _.join(values.tags, ' '),
+                  note: values.note,
+                });
+                message.success(t('common:success.edit'));
+              } else if (action === 'create' && busiId) {
+                result = await createDashboard(busiId, {
+                  name: values.name,
+                  ident: values.ident,
+                  tags: _.join(values.tags, ' '),
+                  note: values.note,
+                  configs: JSON.stringify({
+                    var: [],
+                    panels: [],
+                    version: DASHBOARD_VERSION,
+                  }),
+                });
+                message.success(t('common:success.create'));
+              }
+              if (result) {
+                const configs = dashboardConfigs || (JSONParse(result.configs) as IDashboardConfig);
+                await updateDashboardConfigs(result.id, {
+                  configs: JSON.stringify({
+                    ...configs,
+                    ...(isIframeDashboard
+                      ? {
+                          iframe_url: values.iframe_url,
+                          hideHeader: values.hideHeader,
+                          showTimePicker: values.showTimePicker,
+                        }
+                      : {
+                          graphTooltip: values.graphTooltip,
+                          graphZoom: values.graphZoom,
+                        }),
+                  }),
+                });
+              }
+            } catch {
+              // The request interceptor already shows the API error. Keep the form open for corrections.
+              return;
             }
             if (onOk) {
               onOk(values);
             }
             destroy();
           }
-        });
+        }, () => { /* Field validation errors are displayed by Form. */ });
       }}
     >
       <Form form={form} layout='vertical' preserve={false}>

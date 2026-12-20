@@ -1,6 +1,7 @@
 // Shared in-memory API double for component tests; production always calls the service.
 import { sampleDevices, Device } from './model';
 import type { RackAlert } from './api';
+export const InventoryAccessDenied = jest.requireActual('./api').InventoryAccessDenied;
 let rows: Device[] = [];
 let rackAlerts: Record<string, RackAlert[]> = {};
 export const catalog = {

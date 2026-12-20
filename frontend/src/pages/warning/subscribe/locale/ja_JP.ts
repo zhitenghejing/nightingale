@@ -1,5 +1,7 @@
 const ja_JP = {
   title: 'サブスクライブルール',
+  list_error: '購読一覧の読み込みに失敗しました',
+  retry_list: '再試行',
   search_placeholder: 'サブスクライブ名、サブスクライブのルール、サブスクライブのタグ、アラート受信グループを検索',
   rule_name: 'サブスクライブのルール',
   sub_rule_name: 'サブスクライブアラートルール',

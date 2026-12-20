@@ -1,5 +1,7 @@
 const zh_HK = {
   title: '訂閱規則',
+  list_error: '訂閱列表載入失敗',
+  retry_list: '重試',
   search_placeholder: '搜索訂閱名稱、訂閱的規則、訂閱標籤、告警接收組',
   rule_name: '訂閱的規則',
   sub_rule_name: '訂閱告警規則',

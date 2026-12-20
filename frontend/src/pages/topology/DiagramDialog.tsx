@@ -65,7 +65,17 @@ export default function DiagramDialog({ mode, diagram, version, onClose, onSaved
   }
 
   return (
-    <Modal title={titles[mode]} visible onCancel={busy ? undefined : onClose} onOk={() => form.submit()} confirmLoading={busy} maskClosable={!busy} closable={!busy}>
+    <Modal
+      title={titles[mode]}
+      centered
+      bodyStyle={{ maxHeight: 'calc(100vh - 160px)', overflowY: 'auto', overscrollBehavior: 'contain' }}
+      visible
+      onCancel={busy ? undefined : onClose}
+      onOk={() => form.submit()}
+      confirmLoading={busy}
+      maskClosable={!busy}
+      closable={!busy}
+    >
       <Form form={form} layout='vertical' initialValues={mode === 'edit' ? base : { category: 'network' }} onFinish={submit} disabled={busy}>
         {error && <Alert type='error' message={error} showIcon className='mb-4' />}
         {mode !== 'edit' && mode !== 'preview' && (

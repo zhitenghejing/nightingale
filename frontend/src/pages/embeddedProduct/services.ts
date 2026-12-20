@@ -3,9 +3,12 @@ import request from '@/utils/request';
 import { RequestMethod } from '@/store/common';
 import { EmbeddedProductParams, EmbeddedProductResponse } from './types';
 
-export const getEmbeddedProducts = (): Promise<EmbeddedProductResponse[]> => {
+export const getEmbeddedProducts = (options?: { silence?: boolean }): Promise<EmbeddedProductResponse[]> => {
   return request(`/api/n9e/embedded-product`, {
     method: RequestMethod.Get,
+    // Fetch failures do not carry the response interceptor's silence flag.
+    // Let the caller handle both transport and API errors in its own UI.
+    ...(options?.silence ? { silence: true, errorHandler: undefined } : {}),
   }).then((res) => res.dat);
 };
 

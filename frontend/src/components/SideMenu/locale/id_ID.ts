@@ -3,6 +3,7 @@ const id_ID = {
   "resizeWidth": "Seret untuk mengatur lebar panel samping",
   "collapse": "Ciutkan panel samping",
   "expand": "Bentangkan panel samping",
+  "retryEmbeddedProducts": "Gagal memuat integrasi. Coba lagi",
   "quickJump": "Pintasan navigasi",
   "quickOpenClose": "Buka/tutup",
   "quickSearchPlaceholder": "Ketik untuk mencari...",

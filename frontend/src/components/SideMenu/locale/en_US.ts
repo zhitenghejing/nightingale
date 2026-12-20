@@ -3,6 +3,7 @@ const en_US = {
   resizeWidth: 'Drag to resize sidebar',
   collapse: 'Collapse sidebar',
   expand: 'Expand sidebar',
+  retryEmbeddedProducts: 'Embedded products failed to load. Retry',
   quickJump: 'Quick jump',
   quickOpenClose: 'Open/Close',
   quickSearchPlaceholder: 'Search...',

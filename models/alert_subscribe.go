@@ -152,6 +152,13 @@ func (s *AlertSubscribe) Verify() error {
 }
 
 func (s *AlertSubscribe) FE2DB() error {
+	// Keep optional filters consistent with the non-null array columns.
+	if len(s.Tags) == 0 || string(s.Tags) == "null" {
+		s.Tags = ormx.JSONArr("[]")
+	}
+	if len(s.BusiGroups) == 0 || string(s.BusiGroups) == "null" {
+		s.BusiGroups = ormx.JSONArr("[]")
+	}
 	if len(s.DatasourceIdsJson) > 0 {
 		idsByte, _ := json.Marshal(s.DatasourceIdsJson)
 		s.DatasourceIds = string(idsByte)

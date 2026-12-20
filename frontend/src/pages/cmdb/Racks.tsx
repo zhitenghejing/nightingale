@@ -21,7 +21,19 @@ export function placement(d: Device, rack: Rack, start: number, devices: Device[
   if (devices.some((x) => x.id !== d.id && x.rackId === rack.id && x.uStart != null && x.uEnd != null && start <= x.uEnd && end >= x.uStart)) return '目标 U 位已被占用';
 }
 export default function Racks() {
-  const { devices, catalog, access, error, loading, reload, rackAlerts, rackAlertsFailed } = useInventory(true);
+  const inventory = useInventory(true);
+  if (!inventory.access && inventory.error) {
+    return (
+      <PageLayout title='机柜图' icon={<DatabaseOutlined />}>
+        <Alert className='m-4' type='error' showIcon message={inventory.error} action={<Button onClick={() => void inventory.reload().catch(() => {})}>重试</Button>} />
+      </PageLayout>
+    );
+  }
+  return <RackContent {...inventory} />;
+}
+
+// Losing read access unmounts the entire view, including drawers, dialogs and selection.
+function RackContent({ devices, catalog, access, error, loading, reload, rackAlerts, rackAlertsFailed }: ReturnType<typeof useInventory>) {
   const [side, setSide] = useState<PanelSide>('front');
   const [selected, setSelected] = useState<string>();
   const [compare, setCompare] = useState<string[]>([]);

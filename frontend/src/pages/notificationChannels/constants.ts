@@ -956,5 +956,6 @@ export const getNotificationChannelTypes = () => {
     },
   };
   // 商业版会在这里覆盖部分媒介的默认请求体（灭火图截图与详情/AI 链接），开源版原样返回
-  return typeof plusNotificationChannels.applyChannelDefaultValues === 'function' ? plusNotificationChannels.applyChannelDefaultValues(types) : types;
+  const applyDefaults = Reflect.get(plusNotificationChannels, 'applyChannelDefaultValues');
+  return typeof applyDefaults === 'function' ? applyDefaults(types) : types;
 };

@@ -64,7 +64,7 @@ func (rt *Router) demoLogin(c *gin.Context) {
 
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
 
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	if err == nil {
 		err = rt.createAuth(rctx, userIdentity, ts)
 	}

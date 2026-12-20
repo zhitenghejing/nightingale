@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	DefaultTokenKey = "X-User-Token"
+	DefaultTokenKey   = "X-User-Token"
+	sessionEpochClaim = "session_epoch"
 )
 
 type AccessDetails struct {
@@ -30,6 +31,7 @@ type AccessDetails struct {
 	UserIdentity string
 	ManagedLAN   bool
 	LANVersion   uint64
+	SessionEpoch string
 }
 
 func (rt *Router) handleProxyUser(c *gin.Context) *models.User {
@@ -105,6 +107,9 @@ func (rt *Router) setAuthUser(c *gin.Context, userid int64, username string) {
 	}
 	if user.IsDisabled() {
 		ginx.Bomb(http.StatusUnauthorized, models.ErrUserDisabled)
+	}
+	if epoch, ok := c.Get(sessionEpochClaim); ok && epoch != strconv.FormatInt(user.SessionEpoch, 10) {
+		ginx.Bomb(http.StatusUnauthorized, "session expired")
 	}
 	if c.GetBool(managedLANSessionKey) {
 		site := rt.currentSite()
@@ -211,6 +216,7 @@ func (rt *Router) tokenAuth() gin.HandlerFunc {
 			ginx.Bomb(http.StatusUnauthorized, "unauthorized")
 		}
 
+		c.Set(sessionEpochClaim, metadata.SessionEpoch)
 		c.Set(managedLANSessionKey, metadata.ManagedLAN)
 		c.Set(lanVersionKey, metadata.LANVersion)
 		rt.setAuthUser(c, userid, arr[1])
@@ -473,6 +479,16 @@ func (rt *Router) admin() gin.HandlerFunc {
 	}
 }
 
+// Sessions issued before this column existed belong to epoch zero.
+func sessionEpoch(claims map[string]interface{}) string {
+	v, ok := claims[sessionEpochClaim]
+	if !ok {
+		return "0"
+	}
+	epoch, _ := v.(string)
+	return epoch
+}
+
 func (rt *Router) extractTokenMetadata(r *http.Request) (*AccessDetails, error) {
 	token, err := rt.verifyToken(rt.HTTP.JWTAuth.SigningKey, rt.extractToken(r))
 	if err != nil {
@@ -502,7 +518,8 @@ func (rt *Router) extractTokenMetadata(r *http.Request) (*AccessDetails, error) 
 			return nil, errors.New("invalid site session version")
 		}
 		return &AccessDetails{
-			AccessUuid: accessUuid, UserIdentity: identity, ManagedLAN: managedLAN, LANVersion: version,
+			SessionEpoch: sessionEpoch(claims),
+			AccessUuid:   accessUuid, UserIdentity: identity, ManagedLAN: managedLAN, LANVersion: version,
 		}, nil
 	}
 
@@ -644,11 +661,11 @@ type TokenDetails struct {
 	RtExpires    int64
 }
 
-func (rt *Router) createTokens(signingKey, userIdentity string) (*TokenDetails, error) {
-	return rt.createSessionTokens(signingKey, userIdentity, false, 0, "")
+func (rt *Router) createTokens(signingKey, userIdentity string, epoch int64) (*TokenDetails, error) {
+	return rt.createSessionTokens(signingKey, userIdentity, epoch, false, 0, "")
 }
 
-func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLAN bool, sessionVersion uint64, binding string) (*TokenDetails, error) {
+func (rt *Router) createSessionTokens(signingKey, userIdentity string, epoch int64, managedLAN bool, sessionVersion uint64, binding string) (*TokenDetails, error) {
 	td := &TokenDetails{}
 	td.AtExpires = time.Now().Add(time.Minute * time.Duration(rt.HTTP.JWTAuth.AccessExpired)).Unix()
 	td.AccessUuid = uuid.NewString()
@@ -662,6 +679,7 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	atClaims["authorized"] = true
 	atClaims["access_uuid"] = td.AccessUuid
 	atClaims["user_identity"] = userIdentity
+	atClaims[sessionEpochClaim] = strconv.FormatInt(epoch, 10)
 	atClaims["exp"] = td.AtExpires
 	if managedLAN {
 		atClaims[managedLANClaim] = true
@@ -680,6 +698,7 @@ func (rt *Router) createSessionTokens(signingKey, userIdentity string, managedLA
 	rtClaims := jwt.MapClaims{}
 	rtClaims["refresh_uuid"] = td.RefreshUuid
 	rtClaims["user_identity"] = userIdentity
+	rtClaims[sessionEpochClaim] = strconv.FormatInt(epoch, 10)
 	rtClaims["exp"] = td.RtExpires
 	if managedLAN {
 		rtClaims[managedLANClaim] = true

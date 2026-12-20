@@ -3,6 +3,7 @@ const ja_JP = {
   resizeWidth: 'ドラッグしてサイドバー幅を変更',
   collapse: 'サイドバーを折りたたむ',
   expand: 'サイドバーを展開',
+  retryEmbeddedProducts: 'システム統合の読み込みに失敗しました。再試行',
   quickJump: 'クイックジャンプ',
   quickOpenClose: 'クイックオープン/クローズ',
   quickSearchPlaceholder: '検索してください...',

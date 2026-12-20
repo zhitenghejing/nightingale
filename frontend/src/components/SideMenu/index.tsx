@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { Dropdown, Menu } from 'antd';
-import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
+import { LogoutOutlined, ReloadOutlined, UserOutlined } from '@ant-design/icons';
 import { Settings, Sun } from 'lucide-react';
 import _ from 'lodash';
 import querystring from 'query-string';
@@ -168,11 +168,22 @@ const SideMenu = (props: SideMenuProps) => {
     return false;
   }, [location.pathname, location.search]);
 
-  const fetchEmbeddedProducts = () => {
-    if (hideSideMenu || !perms?.includes('/embedded-products')) return;
-    getEmbeddedProducts().then((res) => {
-      if (res) {
-        const items = res
+  const [embeddedProductsFailed, setEmbeddedProductsFailed] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refreshEmbeddedProducts = useCallback(() => setRefreshVersion((version) => version + 1), []);
+
+  useEffect(() => {
+    setEmbeddedProductsFailed(false);
+    if (hideSideMenu || !perms?.includes('/embedded-products')) {
+      setEmbeddedProductMenu([]);
+      return;
+    }
+
+    let active = true;
+    getEmbeddedProducts({ silence: true })
+      .then((products) => {
+        if (!active) return;
+        const items = (products ?? [])
           .filter((product) => !(product.hide ?? true))
           .map((product) => ({
             key: `${embeddedProductDetailPath}/${product.id}`,
@@ -180,17 +191,19 @@ const SideMenu = (props: SideMenuProps) => {
             children: [],
           }));
         setEmbeddedProductMenu(items);
-      }
-    });
-  };
+      })
+      .catch(() => {
+        if (!active) return;
+        setEmbeddedProductMenu([]);
+        setEmbeddedProductsFailed(true);
+      });
 
-  useEffect(() => {
-    fetchEmbeddedProducts();
-    eventBus.on(EVENT_KEYS.EMBEDDED_PRODUCT_UPDATED, fetchEmbeddedProducts);
+    eventBus.on(EVENT_KEYS.EMBEDDED_PRODUCT_UPDATED, refreshEmbeddedProducts);
     return () => {
-      eventBus.off(EVENT_KEYS.EMBEDDED_PRODUCT_UPDATED, fetchEmbeddedProducts);
+      active = false;
+      eventBus.off(EVENT_KEYS.EMBEDDED_PRODUCT_UPDATED, refreshEmbeddedProducts);
     };
-  }, [hideSideMenu, perms]);
+  }, [hideSideMenu, perms, refreshVersion, refreshEmbeddedProducts]);
 
   useEffect(() => {
     const filteredMenus = menuList
@@ -471,6 +484,18 @@ const SideMenu = (props: SideMenuProps) => {
               toggleTitle={collapsed ? t('expand') : t('collapse')}
             />
             <div className={cn('shrink-0 -mt-px h-px', collapsed ? 'mx-2' : 'mx-3', isCustomBg ? 'bg-[rgba(255,255,255,0.12)]' : 'bg-[hsla(240,5%,92%,0.7)]')} />
+            {embeddedProductsFailed && (
+              <button
+                type='button'
+                className={cn('mx-2 mt-2 flex items-center gap-2 rounded px-2 py-2 text-left text-xs hover:bg-black/10', collapsed && 'justify-center', isCustomBg && 'text-white')}
+                title={t('retryEmbeddedProducts')}
+                aria-label={t('retryEmbeddedProducts')}
+                onClick={refreshEmbeddedProducts}
+              >
+                <ReloadOutlined />
+                {!collapsed && t('retryEmbeddedProducts')}
+              </button>
+            )}
             <ScrollArea className='-mr-2 mt-3 flex-1'>
               <MenuList
                 list={menus}

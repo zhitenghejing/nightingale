@@ -53,6 +53,7 @@ interface Props {
   headerExtra?: React.ReactNode;
   data: subscribeItem[];
   loading: boolean;
+  loadFailed?: boolean;
   setRefreshFlag: (flag: string) => void;
   linkTarget?: string;
   gids?: string;
@@ -360,13 +361,8 @@ const Subscribe = (props: Props) => {
 
   return (
     <>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-        }}
-      >
-        <Space>
+      <div className='subscribe-toolbar'>
+        <Space wrap className='subscribe-filters'>
           <RefreshIcon
             onClick={() => {
               refreshList();
@@ -394,7 +390,7 @@ const Subscribe = (props: Props) => {
             }}
           />
           <Input
-            style={{ minWidth: 400 }}
+            className='subscribe-search'
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -421,7 +417,7 @@ const Subscribe = (props: Props) => {
             }}
           />
         </Space>
-        <Space>
+        <Space wrap>
           {headerExtra}
           <TableColumnSelect
             options={columnOptions}
@@ -450,7 +446,7 @@ const Subscribe = (props: Props) => {
         loading={loading}
         // 仅在「确实一条订阅都没有」时展示引导；搜索命中为空时回退到默认空态，避免误导
         locale={
-          !readonly && data.length === 0
+          !readonly && !loading && !props.loadFailed && data.length === 0
             ? {
                 emptyText: (
                   <EmptyGuide

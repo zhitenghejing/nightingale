@@ -600,6 +600,7 @@ var I18N = `{
     "duplicate tagkey(%s)": "tagkey(%s)重复了",
     "name is empty": "名称不能为空",
     "Ident duplicate": "仪表盘唯一标识已存在",
+    "Name duplicate": "仪表盘名称已存在",
     "No such dashboard": "仪表盘不存在",
     "Name has invalid characters": "名称包含非法字符",
     "Name is blank": "名称不能为空",

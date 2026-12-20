@@ -27,7 +27,19 @@ function statusTag(text: string) {
 }
 
 export default function CMDB() {
-  const { devices, catalog, access, error, loading, reload } = useInventory();
+  const inventory = useInventory();
+  if (!inventory.access && inventory.error) {
+    return (
+      <PageLayout title='资产管理' icon={<DatabaseOutlined />}>
+        <Alert className='m-4' type='error' showIcon message={inventory.error} action={<Button onClick={() => void inventory.reload().catch(() => {})}>重试</Button>} />
+      </PageLayout>
+    );
+  }
+  return <InventoryTable {...inventory} />;
+}
+
+// Losing read access unmounts the entire view, including drawers, dialogs and selection.
+function InventoryTable({ devices, catalog, access, error, loading, reload }: ReturnType<typeof useInventory>) {
   const [filters, setFilters] = useState<InventoryQuery>(emptyQuery);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<React.Key[]>([]);
@@ -36,10 +48,18 @@ export default function CMDB() {
   const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleState | 'unmanaged'>();
   const currentDevice = drawer && devices.find((device) => device.id === drawer.device.id);
   const today = new Date().toISOString().slice(0, 10);
-  const filtered = useMemo(
-    () => devices.filter((device) => (!lifecycleFilter || (device.lifecycleRecord?.state || 'unmanaged') === lifecycleFilter) && matchesInventoryQuery(device, filters, today)),
-    [devices, filters, lifecycleFilter, today],
+  const matches = React.useCallback(
+    (device: Device) => (!lifecycleFilter || (device.lifecycleRecord?.state || 'unmanaged') === lifecycleFilter) && matchesInventoryQuery(device, filters, today),
+    [filters, lifecycleFilter, today],
   );
+  const filtered = useMemo(() => devices.filter(matches), [devices, matches]);
+  const exportAllowed = React.useRef(false);
+  React.useLayoutEffect(() => {
+    exportAllowed.current = !!access?.permissions.export;
+    return () => {
+      exportAllowed.current = false;
+    };
+  }, [access?.permissions.export]);
 
   const openEditor = (mode: Mode, device?: Device) => setEditor({ mode, device });
   const openDrawer = (device: Device) => setDrawer({ device, visible: true });
@@ -53,7 +73,7 @@ export default function CMDB() {
       dataIndex: 'hostname',
       width: 185,
       render: (value, device) => (
-        <Button type='link' className='cmdb-name-link' onClick={() => openDrawer(device)}>
+        <Button type='link' className='cmdb-name-link' title={value} onClick={() => openDrawer(device)}>
           {value || '未命名设备'}
         </Button>
       ),
@@ -64,7 +84,7 @@ export default function CMDB() {
     { title: '业务 IP', dataIndex: 'businessIp', width: 135, render: (value) => value || '—' },
     { title: '设备类型', dataIndex: 'type', width: 135 },
     { title: '型号', dataIndex: 'model', width: 200 },
-    { title: '所属业务', dataIndex: 'business', width: 130 },
+    { title: '所属业务', dataIndex: 'business', width: 130, ellipsis: true },
     { title: '备注', dataIndex: 'note', width: 180, ellipsis: true },
     { title: '过保时间', dataIndex: 'expire', width: 130, sorter: (a, b) => (a.expire || '').localeCompare(b.expire || ''), render: (value) => value || '—' },
     { title: '保修状态', key: 'warranty', width: 110, render: (_, device) => statusTag(warrantyStatus(device.expire, today)) },
@@ -88,15 +108,17 @@ export default function CMDB() {
   ];
   const [visibleColumns, setVisibleColumns] = useState<string[]>(columns.map((column) => String(column.key || ('dataIndex' in column ? column.dataIndex : ''))));
   const download = async (template: boolean) => {
+    let rows: Device[] = [];
     if (!template) {
       try {
-        await api('export');
+        rows = (await api<Device[]>('export')).filter(matches);
+        if (!exportAllowed.current) return;
       } catch (e) {
         message.error(e instanceof Error ? e.message : '导出失败');
         return;
       }
     }
-    const url = URL.createObjectURL(new Blob([exportCsv(template ? [] : filtered)], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([exportCsv(rows)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = template ? '设备档案导入模板.csv' : '设备档案.csv';

@@ -31,3 +31,16 @@ func TestMatchCate(t *testing.T) {
 		})
 	}
 }
+
+func TestMissingSubscriptionTagsPersistAsEmptyArray(t *testing.T) {
+	s := AlertSubscribe{SeveritiesJson: []int{2}}
+	if err := s.Verify(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FE2DB(); err != nil {
+		t.Fatal(err)
+	}
+	if string(s.Tags) != "[]" {
+		t.Fatalf("missing tags must not insert SQL NULL, got %q", s.Tags)
+	}
+}

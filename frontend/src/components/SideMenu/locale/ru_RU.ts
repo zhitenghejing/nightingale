@@ -3,6 +3,7 @@ const ru_RU = {
   resizeWidth: 'Перетащите, чтобы изменить ширину панели',
   collapse: 'Свернуть боковую панель',
   expand: 'Развернуть боковую панель',
+  retryEmbeddedProducts: 'Не удалось загрузить панели. Повторить',
   quickJump: 'Быстрый переход',
   quickOpenClose: 'Открыть/закрыть',
   quickSearchPlaceholder: 'Введите текст для поиска...',

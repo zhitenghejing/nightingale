@@ -102,7 +102,7 @@ func (rt *Router) loginPost(c *gin.Context) {
 
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
 
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 
@@ -230,6 +230,13 @@ func (rt *Router) refreshPost(c *gin.Context) {
 			return
 		}
 
+		if sessionEpoch(claims) != strconv.FormatInt(u.SessionEpoch, 10) {
+			rt.deleteAuth(c.Request.Context(), refreshUuid)
+			rt.deleteAuth(c.Request.Context(), strings.Split(refreshUuid, "++")[0])
+			ginx.NewRender(c, http.StatusUnauthorized).Message("session expired")
+			return
+		}
+
 		managedLAN, _ := claims[managedLANClaim].(bool)
 		version, err := lanSessionVersion(claims)
 		if err != nil || managedLAN && !rt.validLANClient(claims) {
@@ -253,7 +260,7 @@ func (rt *Router) refreshPost(c *gin.Context) {
 
 		// Create new pairs of refresh and access tokens
 		binding, _ := claims[lanClientClaim].(string)
-		ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, managedLAN, version, binding)
+		ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, u.SessionEpoch, managedLAN, version, binding)
 		ginx.Dangerous(err)
 		ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 
@@ -450,7 +457,7 @@ func (rt *Router) loginCallback(c *gin.Context) {
 	if pair != nil {
 		binding = pair.Service.ClientBinding(oidc)
 	}
-	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, managed, sessionVersion, binding)
+	ts, err := rt.createSessionTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch, managed, sessionVersion, binding)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(rctx, userIdentity, ts))
 
@@ -548,7 +555,7 @@ func (rt *Router) loginCallbackCas(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	if err != nil {
 		logx.Errorf(rctx, "createTokens: %s", err)
 	}
@@ -660,7 +667,7 @@ func (rt *Router) loginCallbackDingTalk(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 
@@ -756,7 +763,7 @@ func (rt *Router) loginCallbackFeiShu(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 
@@ -823,7 +830,7 @@ func (rt *Router) loginCallbackOAuth(c *gin.Context) {
 
 	// set user login state
 	userIdentity := fmt.Sprintf("%d-%s", user.Id, user.Username)
-	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity)
+	ts, err := rt.createTokens(rt.HTTP.JWTAuth.SigningKey, userIdentity, user.SessionEpoch)
 	ginx.Dangerous(err)
 	ginx.Dangerous(rt.createAuth(c.Request.Context(), userIdentity, ts))
 

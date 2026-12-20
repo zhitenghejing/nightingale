@@ -3,6 +3,7 @@ const fr_FR = {
   "resizeWidth": "Faites glisser pour ajuster la largeur du panneau",
   "collapse": "Replier le panneau",
   "expand": "Déplier le panneau",
+  "retryEmbeddedProducts": "Échec du chargement des intégrations. Réessayer",
   "quickJump": "Accès rapide",
   "quickOpenClose": "Ouvrir / fermer",
   "quickSearchPlaceholder": "Saisissez votre recherche…",

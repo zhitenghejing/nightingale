@@ -676,6 +676,17 @@ func SendNotifyRuleMessage(ctx *ctx.Context, userCache *memsto.UserCacheType, us
 
 	// 传输层路由：根据 request_type 决定同步/异步
 	switch notifyChannel.RequestType {
+	case models.RequestTypePlatform20:
+		// The receiver acknowledges individual events, including partial failures.
+		for _, event := range nc.Request.Events {
+			if event == nil {
+				continue
+			}
+			request := *nc.Request
+			request.Events = []*models.AlertCurEvent{event}
+			result := provider.DeliverPlatform20(ctx, &request)
+			sender.NotifyRecord(ctx, request.Events, notifyRuleId, notifyChannel.Name, result.Target, result.Response, result.Err)
+		}
 	case "http":
 		// HTTP 类型走并发队列 (dingtalk/wecom/feishu/通用http 等都走这里)
 		success := notifyChannelCache.EnqueueNotifyTask(&memsto.NotifyTask{

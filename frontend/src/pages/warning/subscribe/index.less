@@ -50,3 +50,21 @@
     margin-top: 4px;
   }
 }
+.subscribe-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  .subscribe-filters {
+    min-width: 0;
+    flex: 1 1 300px;
+    > .ant-space-item {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+  .subscribe-search {
+    width: min(400px, 30vw);
+    max-width: 100%;
+  }
+}

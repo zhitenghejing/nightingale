@@ -25,10 +25,11 @@ async function main() {
   let api, device, oldDevice, component, entry, credential;
   const report = { base, buildId: manifest.buildId, checks, errors };
   const refreshEntry = async () => api(`collection/catalog/${component.id}`);
-  const select = async (locator, name) => {
+  const select = async (locator, name, search = false) => {
     const selector = await locator.evaluate((e) => e.classList.contains('ant-select-selector')) ? locator : locator.locator('xpath=ancestor::div[contains(@class,"ant-select-selector")][1]');
     await selector.click();
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: name }).last().click();
+    if (search) await locator.fill(name);
+    await locator.page().locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: name }).last().click();
   };
   try {
     const identity = await (await context.request.get(base + '/__preview/info')).json();
@@ -151,8 +152,8 @@ async function main() {
     await expect(editor.getByRole('combobox',{name:'品牌'})).toBeDisabled();
     await editor.locator('#name').fill(seed);
     await select(editor.getByRole('combobox',{name:'设备类型'}),'待归类');
-    await select(editor.getByRole('combobox',{name:'品牌'}),seed);
-    await select(editor.getByRole('combobox',{name:'设备型号'}),'通用');
+    await select(editor.getByRole('combobox',{name:'品牌'}),'未知品牌');
+    await select(editor.getByRole('combobox',{name:'设备型号'}),seed,true);
     await expect(editor.getByText('模板指定 SNMP 端口',{exact:true})).toBeVisible();
     await editor.locator('#address').fill('192.0.2.91');
     await editor.locator('#ident').fill(seed);
@@ -163,8 +164,8 @@ async function main() {
     await select(editor.getByRole('combobox',{name:'设备类型'}),'操作系统');
     await expect(editor.locator('#name')).toHaveValue(seed);
     await select(editor.getByRole('combobox',{name:'设备类型'}),'待归类');
-    await select(editor.getByRole('combobox',{name:'品牌'}),seed);
-    await select(editor.getByRole('combobox',{name:'设备型号'}),'通用');
+    await select(editor.getByRole('combobox',{name:'品牌'}),'未知品牌');
+    await select(editor.getByRole('combobox',{name:'设备型号'}),seed,true);
     await expect(editor.getByLabel('团体字',{exact:true})).toHaveValue('');
     await editor.getByLabel('团体字',{exact:true}).fill(privateValue);
     await editor.locator('#enabled').click(); // Test objects never contact a target.
@@ -190,21 +191,20 @@ async function main() {
     report.fixture.deviceId=device.id;report.fixture.inlineCredentialId=device.credential_id;
     fs.writeFileSync(path.join(artifacts,'owned-fixtures.json'),JSON.stringify(report.fixture,null,2),{mode:0o600});
     const mysqlPage=await context.newPage();mysqlPage.on('pageerror',(e)=>errors.push(e.message));
-    const mysqlSelect=async(locator,name)=>{const selector=await locator.evaluate((e)=>e.classList.contains('ant-select-selector'))?locator:locator.locator('xpath=ancestor::div[contains(@class,"ant-select-selector")][1]');await selector.click();await mysqlPage.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({hasText:name}).last().click();};
     await mysqlPage.goto(base+'/targets?ids='+group.id+'&isLeaf=true');
     await mysqlPage.getByRole('button',{name:/新增采集设备|Add collection device/}).click();
     const databaseEditor=mysqlPage.getByRole('dialog',{name:/^(新增采集设备|Add collection device)$/});
     assert.equal(await databaseEditor.locator('.collection-wizard-layout').evaluate((e)=>getComputedStyle(e).display),'grid');
-    await mysqlSelect(databaseEditor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
-    await mysqlSelect(databaseEditor.getByRole('combobox',{name:'设备类型'}),'数据库');
-    await mysqlSelect(databaseEditor.getByRole('combobox',{name:'品牌'}),'甲骨文');
-    await mysqlSelect(databaseEditor.getByRole('combobox',{name:'设备型号'}),'MySQL 8.4 LTS');
+    await select(databaseEditor.locator('.ant-select-selector:has(#collector_id)'),collector.name);
+    await select(databaseEditor.getByRole('combobox',{name:'设备类型'}),'数据库',true);
+    await select(databaseEditor.getByRole('combobox',{name:'品牌'}),'甲骨文');
+    await select(databaseEditor.getByRole('combobox',{name:'设备型号'}),'MySQL 8.4 LTS');
     await expect(databaseEditor.getByLabel('MySQL 端口',{exact:true})).toHaveValue('3306');
     await expect(databaseEditor.getByLabel('监控账号',{exact:true})).toBeVisible();
     assert.equal(await databaseEditor.getByLabel('监控密码',{exact:true}).getAttribute('type'),'password');
     await expect(databaseEditor.getByLabel('团体字',{exact:true})).toHaveCount(0);
     await databaseEditor.locator('#name').fill(seed+' database preview');await databaseEditor.locator('#address').fill('192.0.2.92');
-    await mysqlSelect(databaseEditor.locator('.ant-select-selector:has(#group_id)'),group.name);
+    await select(databaseEditor.locator('.ant-select-selector:has(#group_id)'),group.name);
     await databaseEditor.getByLabel('监控账号',{exact:true}).fill('monitor');
     await databaseEditor.getByLabel('监控密码',{exact:true}).fill('preview-only-no-connection');
     await databaseEditor.getByRole('button',{name:'下一步',exact:true}).click();

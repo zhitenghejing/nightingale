@@ -3,6 +3,7 @@ const ko_KR = {
   "resizeWidth": "드래그해서 사이드바 너비 조절",
   "collapse": "사이드바 접기",
   "expand": "사이드바 펼치기",
+  "retryEmbeddedProducts": "시스템 통합 로드 실패. 다시 시도",
   "quickJump": "빠른 이동",
   "quickOpenClose": "열기/닫기",
   "quickSearchPlaceholder": "검색어를 입력하세요…",

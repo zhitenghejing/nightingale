@@ -1,5 +1,7 @@
 const ko_KR = {
   "title": "구독 규칙",
+  "list_error": "구독 목록을 불러오지 못했습니다",
+  "retry_list": "다시 시도",
   "search_placeholder": "구독 이름, 구독한 규칙, 구독 레이블, 알림 수신 그룹 검색",
   "rule_name": "구독한 규칙",
   "sub_rule_name": "구독할 알림 규칙",
