@@ -14,6 +14,9 @@ import (
 // discard hidden inputs, and seal secrets before any device or audit is stored.
 func (s *Store) prepareParameters(tx *gorm.DB, scope Scope, f *DeviceInput, old models.MonitorDevice) error {
 	if f.Parameters == nil {
+		if f.Protocol == "redfish" {
+			return bad("iLO requires the published device form")
+		}
 		if f.Protocol == "ssh" {
 			return bad("Linux SSH requires the published device form")
 		}

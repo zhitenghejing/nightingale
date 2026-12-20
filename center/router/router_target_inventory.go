@@ -125,10 +125,7 @@ func (rt *Router) targetInventory(c *gin.Context, targets []*models.Target) erro
 			}
 			item.TemplatePath = append([]string{}, paths[device.TemplateVersionID]...)
 			if len(item.TemplatePath) > 0 {
-				item.DeviceType, item.DeviceModel = inventoryClassification(item.TemplatePath)
-				if taxonomies[device.TemplateVersionID] == collection.TypeBrandModelTaxonomy && len(item.TemplatePath) == 3 {
-					item.DeviceModel = inventoryText(item.TemplatePath[2])
-				}
+				setInventoryClassification(item, item.TemplatePath, taxonomies[device.TemplateVersionID])
 			}
 			item.Method, item.Plugin = inventoryMethod(device.Protocol)
 			item.CollectionOK = false
@@ -184,6 +181,19 @@ func nativeInventoryModel(os string) string {
 func inventoryText(value string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(value, "/", " ")), " ")
 }
+
+func setInventoryClassification(item *models.TargetInventory, path []string, taxonomy string) {
+	if taxonomy == collection.TypeBrandModelTaxonomy && len(path) == 3 {
+		item.DeviceType = inventoryText(path[0])
+		item.DeviceBrand = strings.TrimSpace(path[1])
+		item.DeviceModel = inventoryText(path[2])
+		return
+	}
+	// Legacy paths may use the second level for a model or software version.
+	item.DeviceBrand = ""
+	item.DeviceType, item.DeviceModel = inventoryClassification(path)
+}
+
 func inventoryClassification(path []string) (string, string) {
 	if len(path) == 0 {
 		return "", ""

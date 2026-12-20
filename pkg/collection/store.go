@@ -537,6 +537,9 @@ func (s *Store) publish(tx *gorm.DB, c *models.MonitorCollector, scope Scope, re
 		var content ConfigContent
 		plugin := "snmp"
 		switch d.Protocol {
+		case "redfish":
+			plugin = "redfish"
+			content, err = compileILO(f, d.ID, d.DesiredRevision, params, documentConfig(tpl), false)
 		case "ssh":
 			plugin = sshPlugin
 			content, err = compileSSH(f, d.ID, d.DesiredRevision, params, documentConfig(tpl), false)
@@ -600,7 +603,7 @@ func (s *Store) publish(tx *gorm.DB, c *models.MonitorCollector, scope Scope, re
 		if plugin == "" {
 			plugin = "snmp"
 		}
-		if plugin != "snmp" && plugin != "mysql" && plugin != sshPlugin {
+		if plugin != "snmp" && plugin != "mysql" && plugin != sshPlugin && plugin != "redfish" {
 			return bad("unknown probe adapter")
 		}
 		if configs[plugin] == nil {

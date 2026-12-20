@@ -66,6 +66,8 @@ func (f *DeviceInput) normalize() error {
 		f.Port = 161
 		if f.Protocol == "ssh" {
 			f.Port = 22
+		} else if f.Protocol == "redfish" {
+			f.Port = 443
 		}
 	}
 	if f.Port < 1 || f.Port > 65535 {
@@ -83,7 +85,7 @@ func (f *DeviceInput) normalize() error {
 	if f.Protocol == "" {
 		f.Protocol = "snmp_v2c"
 	}
-	if f.Protocol != "snmp_v2c" && f.Protocol != "mysql" && f.Protocol != "ssh" {
+	if f.Protocol != "snmp_v2c" && f.Protocol != "mysql" && f.Protocol != "ssh" && f.Protocol != "redfish" {
 		return errors.New("collection adapter is not executable")
 	}
 	if f.TemplateVersionID == "" {
@@ -109,6 +111,9 @@ func (f *DeviceInput) normalize() error {
 	maxTimeout := 10
 	if f.Protocol == "mysql" || f.Protocol == "ssh" {
 		maxTimeout = 60
+	}
+	if f.Protocol == "redfish" && f.Retries != 0 {
+		return errors.New("Redfish does not support retries")
 	}
 	if f.TimeoutSeconds < 1 || f.TimeoutSeconds > maxTimeout || f.Retries < 0 || f.Retries > 3 || (f.Protocol == "ssh" && (!validSSHTimeout(f.TimeoutSeconds) || f.Retries != 0)) {
 		return errors.New("invalid timeout or retries")
@@ -253,4 +258,23 @@ func sortedUnique(values []string) []string {
 		}
 	}
 	return out
+}
+
+func collectionLabels(f DeviceInput, id, revision string, probe bool) map[string]string {
+	labels := make(map[string]string, len(f.Labels)+6)
+	for k, v := range f.Labels {
+		labels[k] = v
+	}
+	labels["ident"] = f.Ident
+	labels["collection_collector_id"] = f.CollectorID
+	labels["collection_revision"] = revision
+	labels["collection_template_version"] = f.TemplateVersionID
+	if probe {
+		labels["collection_mode"] = "probe"
+		labels["probe_id"] = id
+	} else {
+		labels["collection_mode"] = "managed"
+		labels["collection_device_id"] = id
+	}
+	return labels
 }
