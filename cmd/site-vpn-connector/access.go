@@ -61,7 +61,11 @@ func lanOrigin(value string) bool {
 func issuerURL(value string) bool {
 	u, err := url.Parse(value)
 	if err != nil || u.Scheme != "https" || sitevpn.NormalizeOrigin("https://"+u.Host) == "" || value != "https://"+u.Host+u.Path ||
-		!strings.HasSuffix(u.Path, "/realms/gva-local") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		return false
+	}
+	// Keep the production realm scoped to its exact issuer, including the port.
+	if value != "https://auth.ztservice.cn:2443/realms/gva" && !strings.HasSuffix(u.Path, "/realms/gva-local") {
 		return false
 	}
 	_, err = netip.ParseAddr(u.Hostname())

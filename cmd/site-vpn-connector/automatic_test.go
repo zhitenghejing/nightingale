@@ -43,7 +43,31 @@ func TestVPNRouteConstraints(t *testing.T) {
 	}
 }
 
+func TestProductionIssuerConstraints(t *testing.T) {
+	for _, issuer := range []string{
+		"https://other.example.org/realms/gva",
+		"https://auth.ztservice.cn/realms/gva",
+		"http://auth.ztservice.cn:2443/realms/gva",
+		"https://auth.ztservice.cn:2443/realms/gva?extra=1",
+		"https://auth.ztservice.cn:2443/realms/gva#fragment",
+		"https://auth.ztservice.cn:2443/realms/other",
+	} {
+		if issuerURL(issuer) {
+			t.Errorf("accepted unexpected issuer %q", issuer)
+		}
+	}
+}
+
 func TestAutomaticPairUpgrade(t *testing.T) {
+	for _, issuer := range []string{
+		"https://auth.example.org/realms/gva-local",
+		"https://auth.ztservice.cn:2443/realms/gva",
+	} {
+		t.Run(issuer, func(t *testing.T) { testAutomaticPairUpgrade(t, issuer) })
+	}
+}
+
+func testAutomaticPairUpgrade(t *testing.T, issuer string) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	root := fiveYearRoot(t, time.Now().AddDate(1, 0, 0))
@@ -90,6 +114,7 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 				return
 			}
 			a = siteProfile(t, f, expiry, root)
+			a["issuer"] = issuer
 			a["vpnSubnet"] = "10.253.17.0/24"
 			a["controlTarget"] = "10.253.17.1:443"
 			a["issuerTarget"] = "10.253.17.1:444"
@@ -123,8 +148,14 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 	fresh := settings
 	fresh.directory = t.TempDir()
 	initial, err := newConnector(fresh)
-	if err != nil || initial.pair(ctx, sitevpn.PairRequest{Code: "C" + req.Code[1:]}) != "" || initial.installed() == nil {
-		t.Fatal("fresh enrollment should omit expectedSiteId")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problem := initial.pair(ctx, sitevpn.PairRequest{Code: "C" + req.Code[1:]}); problem != "" {
+		t.Fatalf("fresh enrollment failed: %s", problem)
+	}
+	if inst := initial.installed(); inst == nil || inst.Access.Issuer != issuer {
+		t.Fatal("fresh enrollment did not preserve issuer")
 	}
 	c := open()
 	if c.pair(ctx, sitevpn.PairRequest{Code: req.Code, GVAOrigin: "https://other.example.org"}) != "origin_locked" {
