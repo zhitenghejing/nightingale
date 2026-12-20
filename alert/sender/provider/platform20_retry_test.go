@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,9 +17,85 @@ import (
 
 	"github.com/ccfos/nightingale/v6/models"
 	nctx "github.com/ccfos/nightingale/v6/pkg/ctx"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
+
+func TestPlatform20VPNDeliveryAndRetry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("site connector uses a Unix socket")
+	}
+	t.Setenv(sitevpn.SocketEnv, "")
+	const gateway = "10.23.0.1:9444"
+	token := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("v", 32)))
+	var calls atomic.Int32
+	socket := filepath.Join(t.TempDir(), "vpn.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Host != gateway || r.RequestURI != sitevpn.AlertPath || r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("unexpected connector request")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	connector.Listener.Close()
+	connector.Listener = listener
+	connector.Start()
+	defer connector.Close()
+
+	req := platform20TestRequest(connector, token, &models.AlertCurEvent{Id: 17, Severity: 2, IsRecovered: true})
+	req.HttpClient = &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		t.Error("VPN delivery attempted to use the host network")
+		return nil, errors.New("unexpected direct dial")
+	}}}
+	cfg := platform20Config(req.Config)
+	cfg.Endpoint = "http://" + gateway + sitevpn.AlertPath
+	ctx := sitevpn.WithAlertSocket(context.Background(), socket)
+	if result := (&Platform20Provider{}).Notify(ctx, req); result.Err != nil || calls.Load() != 1 {
+		t.Fatalf("interactive VPN delivery failed: %v", result.Err)
+	}
+
+	// A legacy HTTPS gateway must not fall back to a direct connection while
+	// the connector is unavailable. Its queued recovery uses the same socket.
+	cfg.Endpoint = "https://" + gateway + sitevpn.AlertPath
+	req.Config.ID, req.NotifyRuleId = 2, 8
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "vpn.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sql.Close()
+	if err := db.AutoMigrate(&models.NotifyChannelConfig{}, &models.NotifyRule{}, &models.Platform20Retry{}, &models.NotificationRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(req.Config).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.NotifyRule{ID: 8, Enable: true, NotifyConfigs: []models.NotifyConfig{{ChannelID: 2}}}).Error; err != nil {
+		t.Fatal(err)
+	}
+	c := nctx.NewContext(context.Background(), db, true)
+	if result := DeliverPlatform20(c, req); result.Err == nil || !strings.Contains(result.Err.Error(), Platform20Queued) || calls.Load() != 1 {
+		t.Fatalf("expected deferred VPN delivery: %v", result.Err)
+	}
+	worker := platform20Worker{center: c.WithContext(ctx), client: func(*models.NotifyChannelConfig) (*http.Client, error) { return req.HttpClient, nil }}
+	if err := worker.drain(time.Now().Add(time.Minute).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	var pending int64
+	if err := db.Model(&models.Platform20Retry{}).Count(&pending).Error; err != nil || pending != 0 || calls.Load() != 2 {
+		t.Fatalf("VPN retry requests=%d pending=%d err=%v", calls.Load(), pending, err)
+	}
+}
 
 func TestPlatform20RecoveryAfterRestart(t *testing.T) {
 	var requests atomic.Int32

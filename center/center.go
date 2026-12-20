@@ -45,6 +45,7 @@ import (
 	"github.com/ccfos/nightingale/v6/pkg/remoteaccess"
 	"github.com/ccfos/nightingale/v6/pkg/remotediag"
 	"github.com/ccfos/nightingale/v6/pkg/siteevent"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 	"github.com/ccfos/nightingale/v6/pkg/topology"
 	"github.com/ccfos/nightingale/v6/pkg/version"
 	"github.com/ccfos/nightingale/v6/prom"
@@ -86,6 +87,7 @@ func Initialize(configDir string, cryptoKey string) (func(), error) {
 		return nil, err
 	}
 	ctx := ctx.NewContext(context.Background(), db, true)
+	ctx.Ctx = sitevpn.WithAlertSocket(ctx.Ctx, config.Center.SiteVPNSocket)
 	if err := migrate.MigrateChecked(db); err != nil {
 		logxClean()
 		return nil, fmt.Errorf("initialize database schema: %w", err)

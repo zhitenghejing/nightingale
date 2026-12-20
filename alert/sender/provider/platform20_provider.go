@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 )
 
 type Platform20Provider struct{}
@@ -79,10 +80,26 @@ func notifyPlatform20(ctx context.Context, req *NotifyRequest, enqueue func(*mod
 
 func sendPlatform20(ctx context.Context, httpClient *http.Client, cfg *models.Platform20RequestConfig, body []byte, retries int, sleep time.Duration) error {
 	client := *httpClient
+	endpoint, token := strings.TrimSpace(cfg.Endpoint), strings.TrimSpace(cfg.Token)
+	target, err := url.Parse(endpoint)
+	if err != nil {
+		return err
+	}
+	// Both initial sends and deferred retries must use the connector, including
+	// channels still configured with the former HTTPS gateway URL.
+	if sitevpn.IsAlertEndpoint(target) {
+		vpn, err := sitevpn.AlertClient(ctx)
+		if err != nil {
+			return err
+		}
+		client = *vpn
+		defer client.CloseIdleConnections()
+		target.Scheme = "http"
+		endpoint = target.String()
+	}
 	// A redirect is not an acknowledgment and must not forward the site token.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	endpoint, token := strings.TrimSpace(cfg.Endpoint), strings.TrimSpace(cfg.Token)
-	_, err := doWithRetry(ctx, &client, retries, sleep, func(ctx context.Context) (*http.Request, error) {
+	_, err = doWithRetry(ctx, &client, retries, sleep, func(ctx context.Context) (*http.Request, error) {
 		r, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
 			return nil, err

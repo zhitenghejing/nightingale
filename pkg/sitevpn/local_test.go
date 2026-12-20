@@ -39,7 +39,7 @@ func TestEnrollmentOrigin(t *testing.T) {
 			t.Errorf("accepted invalid origin %q", raw)
 		}
 	}
-	for _, code := range []string{good[1:], good + "=", good + "\n", good + ".x", strings.Repeat("X", 43) + good[43:]} {
+	for _, code := range []string{strings.Repeat("A", 43), strings.Repeat("A", 43) + ".dGVzdA", good[1:], good + "=", good + "\n", good + ".x", strings.Repeat("X", 43) + good[43:]} {
 		if ValidEnrollmentCode(code) {
 			t.Error("accepted malformed code")
 		}

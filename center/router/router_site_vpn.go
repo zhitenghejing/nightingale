@@ -68,7 +68,7 @@ func (rt *Router) siteVPNPair(c *gin.Context) {
 		ginx.NewRender(c).Message("invalid_code")
 		return
 	}
-	if origin != "" && input.GVAOrigin != "" && origin != sitevpn.NormalizeOrigin(input.GVAOrigin) {
+	if input.GVAOrigin != "" && origin != sitevpn.NormalizeOrigin(input.GVAOrigin) {
 		ginx.NewRender(c).Message("origin_locked")
 		return
 	}

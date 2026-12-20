@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -47,9 +45,6 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	root := fiveYearRoot(t, time.Now().AddDate(1, 0, 0))
-	codeFor := func(origin string) string {
-		return strings.Repeat("A", 43) + ".v2." + base64.RawURLEncoding.EncodeToString([]byte(origin))
-	}
 	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var f map[string]string
 		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&f) != nil {
@@ -57,7 +52,7 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 			return
 		}
 		expected, hasExpected := f["expectedSiteId"]
-		originalCode := codeFor("https://" + r.Host)
+		originalCode := testSiteCode("https://" + r.Host)
 		freshCode := "C" + originalCode[1:]
 		if f["code"] != "" && f["code"] != testToken && f["code"] != freshCode {
 			if len(f) != 5 || expected != "vpn-a" {
@@ -112,7 +107,7 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 		}
 		return c
 	}
-	req := sitevpn.PairRequest{Code: codeFor(service.URL)}
+	req := sitevpn.PairRequest{Code: testSiteCode(service.URL)}
 	if open().pair(ctx, req) != "gva_unavailable" {
 		t.Fatal("loopback without CA")
 	}
@@ -130,14 +125,23 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 	if c.pair(ctx, sitevpn.PairRequest{Code: req.Code, GVAOrigin: "https://other.example.org"}) != "origin_locked" {
 		t.Fatal("cross-origin override")
 	}
-	if c.pair(ctx, sitevpn.PairRequest{Code: testToken, GVAOrigin: service.URL}) != "" || c.installed() != nil {
-		t.Fatal("legacy pairing failed")
+	if c.pair(ctx, sitevpn.PairRequest{Code: testToken, GVAOrigin: service.URL}) != "invalid_code" {
+		t.Fatal("accepted a legacy code with an explicit origin")
+	}
+	// Simulate a VPN-only installation persisted before the upgrade.
+	key, err := readOrCreateKey(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, problem := c.requestCredential(ctx, service.URL, "enroll", testToken, key)
+	if problem != "" || c.publish(prior, key) != nil || c.installed() != nil {
+		t.Fatal("failed to seed existing VPN credentials")
 	}
 	var current *vpnSession
 	if c.applyEnabled(&current, false) != "" {
 		t.Fatal("disable failed")
 	}
-	if c.pair(ctx, sitevpn.PairRequest{Code: codeFor("https://other.example.org")}) != "origin_locked" || c.appliedStatus().Enabled {
+	if c.pair(ctx, sitevpn.PairRequest{Code: testSiteCode("https://other.example.org")}) != "origin_locked" || c.appliedStatus().Enabled {
 		t.Fatal("saved origin changed")
 	}
 	if problem := c.pair(ctx, req); problem != "" {
@@ -146,6 +150,9 @@ func TestAutomaticPairUpgrade(t *testing.T) {
 	c = open()
 	if !c.appliedStatus().Enabled || c.installed() == nil || c.installed().Access.ControlTarget != "10.253.17.1:443" {
 		t.Fatal("upgrade not persisted")
+	}
+	if c.appliedStatus().SiteName != "Test site" {
+		t.Fatal("paired site name missing after restart")
 	}
 	before := c.installed()
 	if problem := c.pair(ctx, sitevpn.PairRequest{Code: "B" + req.Code[1:]}); problem != "site_mismatch" || open().installed().Revision != before.Revision {

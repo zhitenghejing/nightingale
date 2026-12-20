@@ -88,9 +88,9 @@ func TestEnrollmentSendsIndependentSigningRequests(t *testing.T) {
 	}))
 	defer service.Close()
 	_, socket := connectForTest(t, service, t.TempDir())
-	st, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testToken})
-	if err != nil || st.SiteID != "vpn-legacy" {
-		t.Fatalf("pairing: %v", err)
+	st, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testSiteCode(service.URL)})
+	if err == nil || err.Error() != "enrollment_rejected" || st.SiteID != "" {
+		t.Fatalf("accepted response without business credentials: %v", err)
 	}
 }
 
@@ -227,7 +227,7 @@ func TestPairedAccessIsPrivateAndRenewsTogether(t *testing.T) {
 	_, socket := connectForTest(t, service, dir)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	st, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testToken})
+	st, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testSiteCode(service.URL)})
 	if err != nil || st.Access == nil || st.Access.SiteID != businessID || st.SiteID != "vpn-a" {
 		t.Fatalf("access status missing, err %v", err)
 	}
@@ -320,11 +320,11 @@ func TestCompanionChannelsRequireIndependentSecrets(t *testing.T) {
 	defer service.Close()
 	c, socket := connectForTest(t, service, t.TempDir())
 	for range 3 {
-		if _, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testToken}); err == nil || c.installed() != nil {
+		if _, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testSiteCode(service.URL)}); err == nil || c.installed() != nil {
 			t.Fatal("invalid channel accepted")
 		}
 	}
-	if _, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testToken}); err != nil {
+	if _, err := sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: testSiteCode(service.URL)}); err != nil {
 		t.Fatal(err)
 	}
 	inst := c.installed()
@@ -348,7 +348,7 @@ func TestExpiredInstallationRootRequiresFreshPairing(t *testing.T) {
 		switch f["code"] {
 		case testToken + "expired":
 			root, expiry = expired, expired.ca.NotAfter
-		case testToken + "too-short":
+		case "B" + testSiteCode("https://" + r.Host)[1:]:
 			root = short
 		}
 		vpn := issueTestCredential(t, "vpn-a", f["csrPem"], now.Add(90*24*time.Hour))
@@ -384,12 +384,12 @@ func TestExpiredInstallationRootRequiresFreshPairing(t *testing.T) {
 	if c.appliedStatus().Problem != "certificate_expired" || c.installed() != nil || saved.AgentKeyPEM != prior.AgentKeyPEM || saved.IngressKeyPEM != prior.IngressKeyPEM || saved.SiteAccess.IngressCAPEM != expired.pem {
 		t.Fatal("automatic renewal silently replaced the installation trust root")
 	}
-	if _, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testToken + "too-short"}); err == nil {
+	if _, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: "B" + testSiteCode(service.URL)[1:]}); err == nil {
 		t.Fatal("leaf outlives installation root")
 	}
-	fresh, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testToken + "fresh"})
+	fresh, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testSiteCode(service.URL)})
 	active := c.installed()
-	if err != nil || fresh.Access == nil || active == nil || active.Access.IngressCAPEM != replacement.pem || active.AgentKeyPEM == prior.AgentKeyPEM || active.IngressKeyPEM == prior.IngressKeyPEM ||
+	if err != nil || fresh.Access == nil || active == nil || active.Access.IngressCAPEM != replacement.pem || active.AgentKeyPEM != prior.AgentKeyPEM || active.IngressKeyPEM != prior.IngressKeyPEM ||
 		fresh.Access.IngressCAFingerprint == st.Access.IngressCAFingerprint || fresh.Access.IngressCAState != "" {
 		t.Fatal("fresh enrollment did not recover expired installation")
 	}
