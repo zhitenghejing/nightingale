@@ -1,4 +1,9 @@
 const zh_CN = {
+  ownership: '共享模板 · 所属用户组 ID：{{groups}} · 创建者：{{creator}}',
+  scope_public: '公共可见（非个人草稿）',
+  scope_private: '所属用户组可见（非个人草稿）',
+  readonly: '只读',
+
   title: '消息模板',
   add_title: '新增消息模板',
   edit_title: '编辑消息模板',
