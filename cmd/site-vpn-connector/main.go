@@ -202,7 +202,7 @@ func (c *connector) appliedStatus() sitevpn.Status {
 
 func (c *connector) statusLocked() sitevpn.Status {
 	result := sitevpn.Status{Configured: true, Enabled: !c.disabled, State: "unpaired", Problem: c.problem}
-	result.GVAOrigin, result.OriginEditable = c.origin, c.origin == ""
+	result.GVAOrigin = c.origin
 	if c.credential.GVAOrigin != "" {
 		result.GVAOrigin = c.credential.GVAOrigin
 	}
@@ -214,6 +214,7 @@ func (c *connector) statusLocked() sitevpn.Status {
 		return result
 	}
 	if a := c.credential.SiteAccess; a != nil {
+		result.SiteName = strings.TrimSpace(a.SiteName)
 		result.Access = &sitevpn.AccessStatus{SiteID: a.SiteID, LocalOrigin: a.LocalOrigin, RemoteOrigin: a.RemoteOrigin, Issuer: a.Issuer, ExpiresAt: a.ExpiresAt.Format(time.RFC3339), Proxy: "disabled", State: "pending"}
 		now := time.Now()
 		_, fingerprint, expiry := a.PublicCA()
@@ -242,7 +243,9 @@ func (c *connector) statusLocked() sitevpn.Status {
 	}
 	result.SiteID = c.credential.SiteID
 	result.CustomerName = c.credential.CustomerName
-	result.SiteName = strings.TrimSpace(c.credential.SiteName)
+	if result.SiteName == "" {
+		result.SiteName = strings.TrimSpace(c.credential.SiteName)
+	}
 	result.Server = net.JoinHostPort(c.credential.RemoteHost, strconv.Itoa(c.credential.RemotePort))
 	result.Protocol = c.credential.Protocol
 	result.ExpiresAt = c.credential.ExpiresAt.Format(time.RFC3339)
@@ -294,7 +297,7 @@ func (c *connector) publish(value credential, key *ecdsa.PrivateKey) error {
 
 func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string {
 	code := input.Code
-	embedded, ok := sitevpn.EnrollmentOrigin(code)
+	origin, ok := sitevpn.EnrollmentOrigin(code)
 	if !ok {
 		return "invalid_code"
 	}
@@ -303,23 +306,8 @@ func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string 
 	}
 	defer c.operation.Unlock()
 	status := c.appliedStatus()
-	if !status.Enabled && embedded == "" {
-		return "connector_disabled"
-	}
-	origin := status.GVAOrigin
-	if input.GVAOrigin != "" {
-		origin = sitevpn.NormalizeOrigin(input.GVAOrigin)
-	}
-	if embedded != "" {
-		if (input.GVAOrigin != "" && origin != embedded) || (status.GVAOrigin != "" && status.GVAOrigin != embedded) {
-			return "origin_locked"
-		}
-		origin = embedded
-	}
-	if origin == "" {
-		return "invalid_origin"
-	}
-	if c.origin != "" && origin != c.origin {
+	if (input.GVAOrigin != "" && sitevpn.NormalizeOrigin(input.GVAOrigin) != origin) ||
+		(status.GVAOrigin != "" && status.GVAOrigin != origin) {
 		return "origin_locked"
 	}
 	key, err := readOrCreateKey(c.directory)
@@ -330,10 +318,7 @@ func (c *connector) pair(ctx context.Context, input sitevpn.PairRequest) string 
 	if problem != "" {
 		return problem
 	}
-	if !c.routes.accepts(value.SiteAccess) || value.validate(key, time.Now(), true) != nil {
-		return "enrollment_rejected"
-	}
-	if embedded != "" && value.SiteAccess == nil {
+	if value.SiteAccess == nil || !c.routes.accepts(value.SiteAccess) || value.validate(key, time.Now(), true) != nil {
 		return "enrollment_rejected"
 	}
 	if err := c.publish(value, key); err != nil {
@@ -453,6 +438,7 @@ func (c *connector) control() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /site-access", c.siteAccess)
 	mux.HandleFunc("GET /site-access/{route}", c.backchannel)
+	mux.HandleFunc("POST "+sitevpn.AlertPath, c.forwardAlert)
 	send := func(w http.ResponseWriter, status int, problem string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")

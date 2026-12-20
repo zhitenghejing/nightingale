@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ccfos/nightingale/v6/models"
+	"github.com/ccfos/nightingale/v6/pkg/sitevpn"
 )
 
 type Platform20Provider struct{}
@@ -44,6 +45,17 @@ func (*Platform20Provider) Notify(ctx context.Context, req *NotifyRequest) *Noti
 	result := &NotifyResult{Target: target.Host}
 
 	client := *req.HttpClient
+	if sitevpn.IsAlertEndpoint(target) {
+		// Existing channels may still store the former HTTPS gateway URL.
+		vpn, err := sitevpn.AlertClient(ctx)
+		if err != nil {
+			return &NotifyResult{Target: target.Host, Err: err}
+		}
+		client = *vpn
+		defer client.CloseIdleConnections()
+		target.Scheme = "http"
+		endpoint = target.String()
+	}
 	// A redirect is not an acknowledgment and must not forward the site token.
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	token := strings.TrimSpace(cfg.Token)

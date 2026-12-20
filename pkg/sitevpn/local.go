@@ -33,21 +33,20 @@ func Socket(path string) string {
 }
 
 var originLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-var enrollmentCodePattern = regexp.MustCompile("^[A-Za-z0-9_-]{32,128}(\\.[A-Za-z0-9_-]+)?$")
 
 func ValidEnrollmentCode(code string) bool {
 	_, ok := EnrollmentOrigin(code)
 	return ok
 }
 
-// EnrollmentOrigin returns an empty origin only for compatible legacy codes.
+// EnrollmentOrigin validates the complete site code and extracts its HTTPS issuer.
 func EnrollmentOrigin(code string) (string, bool) {
 	if len(code) > 2048 || strings.ContainsAny(code, "\r\n") {
 		return "", false
 	}
 	token, suffix, v2 := strings.Cut(code, ".v2.")
 	if !v2 {
-		return "", enrollmentCodePattern.MatchString(code)
+		return "", false
 	}
 	enc := base64.RawURLEncoding.Strict()
 	secret, err := enc.DecodeString(token)
