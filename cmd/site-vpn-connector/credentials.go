@@ -206,14 +206,9 @@ func vpnProfile(value credential, key *ecdsa.PrivateKey) ([]byte, error) {
 
 func (c *connector) requestCredential(ctx context.Context, origin, action, secret string, key *ecdsa.PrivateKey) (credential, string) {
 	var result credential
-	var prior credential
-	// Only origin-checked v2 enrollment can reuse an existing installation.
-	// Legacy codes retain their explicit site replacement behavior.
-	if action == "renew" || (action == "enroll" && strings.Contains(secret, ".v2.")) {
-		prior, _, _ = c.snapshot()
-		if prior.SiteID != "" && prior.GVAOrigin != origin {
-			return result, "origin_locked"
-		}
+	prior, _, _ := c.snapshot()
+	if prior.SiteID != "" && prior.GVAOrigin != origin {
+		return result, "origin_locked"
 	}
 	agent, agentPEM, err := newSigningKey(prior.AgentKeyPEM)
 	if err != nil {

@@ -61,11 +61,24 @@ func issueTestCredential(t *testing.T, siteID string, request string, expiry tim
 		CertificatePEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER})), ExpiresAt: expiry}
 }
 
+func testSiteCode(origin string) string {
+	return strings.Repeat("A", 43) + ".v2." + base64.RawURLEncoding.EncodeToString([]byte(origin))
+}
+
+func writeSiteResponse(t *testing.T, w http.ResponseWriter, fields map[string]string, vpn credential, root *testAuthority) {
+	t.Helper()
+	data := struct {
+		credential
+		Access map[string]any `json:"siteAccess"`
+	}{vpn, siteProfile(t, fields, vpn.ExpiresAt, root)}
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
+}
+
 func TestPairViaPrivateSocketPersistsKeyAndRenewal(t *testing.T) {
 	now := time.Now().Round(time.Second)
 	var renewed atomic.Bool
 	customerName := strings.Repeat("𠮷", 255)
-	enrollmentCode := testToken + "." + base64.RawURLEncoding.EncodeToString([]byte(customerName))
+	root := fiveYearRoot(t, now.AddDate(1, 0, 0))
 	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fields := map[string]string{}
 		if json.NewDecoder(r.Body).Decode(&fields) != nil || fields["csrPem"] == "" {
@@ -76,12 +89,13 @@ func TestPairViaPrivateSocketPersistsKeyAndRenewal(t *testing.T) {
 		siteID, expiry := "site-a", now.Add(2*24*time.Hour)
 		switch r.URL.Path {
 		case "/api/site-vpn/enroll":
-			if _, exists := fields["expectedSiteId"]; exists {
-				t.Error("pairing must use only the site specified by the enrollment code")
-			}
-			if fields["code"] == testToken+"other" {
+			code := testSiteCode("https://" + r.Host)
+			if fields["code"] == "B"+code[1:] {
+				if fields["expectedSiteId"] != "site-a" {
+					t.Error("missing current site constraint")
+				}
 				siteID = "site-b"
-			} else if fields["code"] != enrollmentCode {
+			} else if fields["code"] != code || fields["expectedSiteId"] != "" {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
@@ -105,7 +119,7 @@ func TestPairViaPrivateSocketPersistsKeyAndRenewal(t *testing.T) {
 		} else {
 			credentials.RenewalToken = ""
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": credentials})
+		writeSiteResponse(t, w, fields, credentials, root)
 	}))
 	defer service.Close()
 	dir := t.TempDir()
@@ -133,6 +147,7 @@ func TestPairViaPrivateSocketPersistsKeyAndRenewal(t *testing.T) {
 	if _, err := sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: strings.Repeat("x", 32)}); err == nil {
 		t.Fatal("unexpected enrollment success")
 	}
+	enrollmentCode := testSiteCode(service.URL)
 	status, err = sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: enrollmentCode})
 	if err != nil || status.SiteID != "site-a" || status.ExpiresAt == "" || status.CustomerName != customerName {
 		t.Fatalf("pair status %v %v", status, err)
@@ -168,16 +183,16 @@ func TestPairViaPrivateSocketPersistsKeyAndRenewal(t *testing.T) {
 	if current.validate(key, now, true) == nil {
 		t.Fatal("accepted a PEM trailer")
 	}
-	status, err = sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: testToken + "other"})
-	if err != nil || status.SiteID != "site-b" {
-		t.Fatalf("valid code did not select the new site: %+v, %v", status, err)
+	_, err = sitevpn.Call(ctx, socket, &sitevpn.PairRequest{Code: "B" + enrollmentCode[1:]})
+	if err == nil || err.Error() != "site_mismatch" {
+		t.Fatal("accepted a different site")
 	}
 	switched, err := newConnector(connectorSettings{origin: service.URL, directory: dir, port: "8443", caFile: ca})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := switched.appliedStatus(); status.SiteID != "site-b" {
-		t.Fatalf("replacement was not persisted: %+v", status)
+	if status := switched.appliedStatus(); status.SiteID != "site-a" {
+		t.Fatalf("original site was not retained: %+v", status)
 	}
 }
 
@@ -190,7 +205,7 @@ func TestEnrollmentNeverFollowsRedirect(t *testing.T) {
 	defer target.Close()
 	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fields := map[string]string{}
-		if json.NewDecoder(r.Body).Decode(&fields) != nil || fields["code"] != testToken {
+		if json.NewDecoder(r.Body).Decode(&fields) != nil || fields["code"] != testSiteCode("https://"+r.Host) {
 			t.Error("expected the enrollment code")
 		}
 		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
@@ -205,7 +220,7 @@ func TestEnrollmentNeverFollowsRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reason := c.pair(context.Background(), sitevpn.PairRequest{Code: testToken}); reason != "enrollment_rejected" || followed.Load() {
+	if reason := c.pair(context.Background(), sitevpn.PairRequest{Code: testSiteCode(origin.URL)}); reason != "enrollment_rejected" || followed.Load() {
 		t.Fatalf("redirect attempt returned %s, forwarded %t", reason, followed.Load())
 	}
 }
@@ -383,7 +398,7 @@ func TestEnableSwitchPreservesPairingAndSurvivesRestart(t *testing.T) {
 	if err != nil || status.Enabled || status.State != "disabled" || !status.Configured {
 		t.Fatalf("disable: %+v %v", status, err)
 	}
-	if problem := c.pair(ctx, sitevpn.PairRequest{Code: testToken}); problem != "connector_disabled" {
+	if problem := c.pair(ctx, sitevpn.PairRequest{Code: testToken}); problem != "invalid_code" {
 		t.Fatalf("disabled pairing: %s", problem)
 	}
 	status, err = sitevpn.Test(ctx, socket)
@@ -448,7 +463,8 @@ func TestUnconfiguredConnectorStartsReadyForEnrollment(t *testing.T) {
 	}
 }
 
-func TestPageOriginEnrollment(t *testing.T) {
+func TestEmbeddedOriginEnrollment(t *testing.T) {
+	root := fiveYearRoot(t, time.Now().AddDate(1, 0, 0))
 	var renewed atomic.Bool
 	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var fields map[string]string
@@ -458,7 +474,7 @@ func TestPageOriginEnrollment(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/site-vpn/enroll":
-			if fields["code"] != testToken {
+			if fields["code"] != testSiteCode("https://"+r.Host) {
 				w.WriteHeader(403)
 				return
 			}
@@ -473,7 +489,7 @@ func TestPageOriginEnrollment(t *testing.T) {
 		}
 		value := issueTestCredential(t, "page-site", fields["csrPem"], time.Now().Add(48*time.Hour).Round(time.Second))
 		value.GVAOrigin = "https://untrusted.example"
-		json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": value})
+		writeSiteResponse(t, w, fields, value, root)
 	}))
 	defer service.Close()
 	settings := connectorSettings{directory: t.TempDir(), port: "8443"}
@@ -495,19 +511,20 @@ func TestPageOriginEnrollment(t *testing.T) {
 	server := &http.Server{Handler: c.control()}
 	defer server.Close()
 	go server.Serve(ln)
-	pair := func(origin, code string) (sitevpn.Status, error) {
-		return sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{GVAOrigin: origin, Code: code})
+	pair := func(code string) (sitevpn.Status, error) {
+		return sitevpn.Call(context.Background(), socket, &sitevpn.PairRequest{Code: code})
 	}
 	for _, invalid := range []string{"", "http://host", "https://user@host", "https://host/api", "https://host?key", "https://host#", "https://host:0", "https://host:65536", "https://host:"} {
-		if _, err := pair(invalid, testToken); err == nil || err.Error() != "invalid_origin" {
+		if _, err := pair(testSiteCode(invalid)); err == nil || err.Error() != "invalid_code" {
 			t.Fatalf("origin %q: %v", invalid, err)
 		}
 	}
-	s, err := pair(service.URL+"/", testToken)
-	if err != nil || s.SiteID != "page-site" || s.GVAOrigin != service.URL || !s.OriginEditable {
+	code := testSiteCode(service.URL)
+	s, err := pair(code)
+	if err != nil || s.SiteID != "page-site" || s.GVAOrigin != service.URL || s.OriginEditable {
 		t.Fatalf("pair: %+v %v", s, err)
 	}
-	if _, err = pair(service.URL, testToken+"bad"); err == nil {
+	if _, err = pair("B" + code[1:]); err == nil {
 		t.Fatal("wrong code accepted")
 	}
 	reloaded := open()
@@ -521,7 +538,7 @@ func TestPageOriginEnrollment(t *testing.T) {
 	}
 	settings.directory = t.TempDir()
 	pinned := open()
-	if pinned.appliedStatus().OriginEditable || pinned.pair(context.Background(), sitevpn.PairRequest{Code: testToken, GVAOrigin: service.URL}) != "origin_locked" {
+	if pinned.appliedStatus().OriginEditable || pinned.pair(context.Background(), sitevpn.PairRequest{Code: code}) != "origin_locked" {
 		t.Fatal("overrode pinned GVA")
 	}
 }

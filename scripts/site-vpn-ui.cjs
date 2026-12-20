@@ -14,7 +14,7 @@ async function main() {
     const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1040 } });
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript((host) => { if (window.top === window && location.origin === host) localStorage.setItem('access_token', 'fixture'); }, origin);
-    let status = { configured: true, enabled: true, state: 'unpaired', originEditable: true };
+    let status = { configured: true, enabled: true, state: 'unpaired' };
     const base = { ...status };
     const access = {
       state: 'pending', proxy: 'ready', siteId: 'business-1', localOrigin: 'http://192.168.0.30:17000',
@@ -38,14 +38,9 @@ async function main() {
         if (p.startsWith('/api/n9e/site-vpn/')) {
           if (p.endsWith('/pair')) {
             const body = request.postDataJSON();
-            if (body.code === 'X'.repeat(40)) {
-              expect(body.gvaOrigin).toBe('https://gva.example.test');
-              status = { ...status, state: 'connected', siteId: 'vpn-1', gvaOrigin: body.gvaOrigin };
-            } else {
-              expect(body).toEqual({ code });
-              paired = true;
-              status = { ...status, enabled: true, state: 'connected', siteId: 'vpn-1', siteAccess: access };
-            }
+            expect(body).toEqual({ code });
+            paired = true;
+            status = { ...status, enabled: true, state: 'connected', siteId: 'vpn-1', siteAccess: access };
           }
           if (p.endsWith('/lan-ca')) {
             expect(url.searchParams.get('fingerprint')).toBe(access.ingressCaFingerprint);
@@ -69,12 +64,12 @@ async function main() {
     const tab = page.getByRole('tab', { name: 'OpenVPN 客户端' });
     await expect(tab).toBeVisible({ timeout: 20000 });
     await tab.click();
-    await expect(page.locator('#gvaOrigin')).toBeHidden();
-    await page.getByText('高级设置（旧版接入码）').click();
-    await page.locator('#gvaOrigin').fill('https://gva.example.test');
-    await page.locator('#code').fill('X'.repeat(40));
+    await expect(page.locator('#gvaOrigin')).toHaveCount(0);
+    await expect(page.getByText(/旧版接入码/)).toHaveCount(0);
+    await page.locator('#code').fill('X'.repeat(43));
     await page.getByRole('button', { name: '保存并连接' }).click();
-    await expect(page.getByText(/业务尚未配对/)).toBeVisible();
+    await expect(page.getByText('请粘贴完整的站点自动接入码')).toBeVisible();
+    expect(paired).toBe(false);
     await page.locator('#code').fill(code);
     await page.getByRole('button', { name: '保存并连接' }).click();
     await expect(page.getByText(/正在应用站点配置/)).toBeVisible();

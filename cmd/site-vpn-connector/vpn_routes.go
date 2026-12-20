@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"time"
 
@@ -39,9 +40,58 @@ func (c *connector) dialVPN(ctx context.Context, a sitevpn.Access, target string
 	address := c.credential.TunnelAddress
 	ready := c.connected && !c.disabled && c.access != nil && c.access.Access == a
 	c.mu.RUnlock()
-	if !ready || !validVPNRoutes(a, address) || (target != a.ControlTarget && target != a.IssuerTarget) || !c.tunnelConnected(address) {
+	if !ready || target == "" || !validVPNRoutes(a, address) ||
+		(target != a.ControlTarget && target != a.IssuerTarget && target != alertGateway(a)) || !c.tunnelConnected(address) {
 		return nil, errors.New("VPN route unavailable")
 	}
 	d := net.Dialer{Timeout: 5 * time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(address)}, Control: bindTunnel}
 	return d.DialContext(ctx, "tcp4", target)
+}
+
+func alertGateway(a sitevpn.Access) string {
+	subnet, err := netip.ParsePrefix(a.VPNSubnet)
+	if err != nil || !subnet.Addr().Is4() || !subnet.Addr().IsPrivate() {
+		return ""
+	}
+	return netip.AddrPortFrom(subnet.Masked().Addr().Next(), sitevpn.AlertPort).String()
+}
+
+// The private socket accepts only an alert POST for the enrolled VPN gateway.
+// Never forward arbitrary URLs or client headers, even on a trusted socket.
+func (c *connector) forwardAlert(w http.ResponseWriter, r *http.Request) {
+	inst, active := c.activeAccess()
+	if inst == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	target := alertGateway(inst.Access)
+	if target == "" || r.Host != target || r.URL.RequestURI() != sitevpn.AlertPath {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(active, cancel)
+	defer stop()
+	body := http.MaxBytesReader(w, r.Body, 4<<20)
+	out, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+target+sitevpn.AlertPath, body)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	out.Header.Set("Content-Type", "application/json")
+	out.Header.Set("Authorization", r.Header.Get("Authorization"))
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return c.dialVPN(ctx, inst.Access, target)
+		},
+	}
+	resp, err := transport.RoundTrip(out)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	w.WriteHeader(resp.StatusCode)
 }
