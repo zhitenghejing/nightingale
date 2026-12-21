@@ -1,3 +1,5 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 import React, { useState, useContext, useEffect } from 'react';
 import { Drawer, Tag, Dropdown, Menu, Button, Row, Col, Space, Select, Input } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
@@ -5,7 +7,6 @@ import { useAntdTable } from 'ahooks';
 import _ from 'lodash';
 import moment from 'moment';
 import { useTranslation } from 'react-i18next';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
 import { useHistory } from 'react-router-dom';
 import queryString from 'query-string';
 
@@ -41,7 +42,6 @@ export interface Props {
   onClose: () => void;
 }
 
-const SeverityColor = ['red', 'orange', 'yellow', 'green'];
 const fetchData = (rid, filter, { current, pageSize }) => {
   const params: any = {
     p: current,
@@ -292,9 +292,7 @@ export default function index(props: Props) {
             }}
             dropdownMatchSelectWidth={false}
           >
-            <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-            <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-            <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+            {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
           </Select>
           <Input
             style={{ width: 300 }}
@@ -413,7 +411,7 @@ export default function index(props: Props) {
         actionColumn={{ title: t('common:table.operations'), width: 100 }}
         {...tableProps}
         rowClassName={(record) => {
-          return SeverityColor[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+          return eventBorderClass(record);
         }}
         rowSelection={{
           selectedRowKeys: selectedRowKeys,

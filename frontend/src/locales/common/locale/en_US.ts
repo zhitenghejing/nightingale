@@ -158,8 +158,9 @@ const en_US = {
   },
   severity: {
     1: 'S1 (Critical)',
-    2: 'S2 (Warning)',
-    3: 'S3 (Info)',
+    2: 'S2 (Severe)',
+    3: 'S3 (Warning)',
+    4: 'S4 (Info)',
   },
   download_json: 'Download JSON',
   batch: {

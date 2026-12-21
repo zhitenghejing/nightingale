@@ -118,7 +118,7 @@ it('filters to affected cabinets, switches off the lights independently and link
       { id: '124', severity: 3, rule_name: '磁盘使用率偏高', trigger_time: 1800000001 },
     ],
     'asset-1': [{ id: '125', severity: 2, rule_name: '端口错误率升高', trigger_time: 1800000002 }],
-    'asset-2': [{ id: '126', severity: 3, rule_name: '监控采样偏低', trigger_time: 1800000003 }],
+    'asset-2': [{ id: '126', severity: 4, rule_name: '监控采样偏低', trigger_time: 1800000003 }],
   });
   render(
     <MemoryRouter>
@@ -128,10 +128,10 @@ it('filters to affected cabinets, switches off the lights independently and link
   await screen.findByTitle('3 台设备有当前告警');
   fireEvent.click(screen.getByRole('checkbox', { name: '仅告警机柜' }));
   expect(screen.queryByTitle(`5号柜 · ${catalog.rooms[0].name}`)).not.toBeInTheDocument();
-  const critical = await screen.findByTitle(/严重设备.*一级告警 · 2 条当前告警/);
+  const critical = await screen.findByTitle(/严重设备.*一级告警（灾难） · 2 条当前告警/);
   expect(critical).toHaveAttribute('data-rack-alert-level', '1');
   expect(screen.getByTitle(/告警设备.*二级告警/)).toHaveAttribute('data-rack-alert-level', '2');
-  expect(screen.getByTitle(/提示设备.*三级告警/)).toHaveAttribute('data-rack-alert-level', '3');
+  expect(screen.getByTitle(/提示设备.*四级告警（信息）/)).toHaveAttribute('data-rack-alert-level', '4');
   fireEvent.click(screen.getByRole('switch', { name: '告警亮灯' }));
   expect(critical).not.toHaveAttribute('data-rack-alert-level');
   expect(document.querySelectorAll('.rack-device-alert-light')).toHaveLength(0);

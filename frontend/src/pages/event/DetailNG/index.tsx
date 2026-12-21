@@ -10,7 +10,7 @@ import { getESIndexPatternsWithParmas } from '@/pages/log/IndexPatterns/services
 import { DatasourceCateEnum, IS_ENT } from '@/utils/constant';
 import { AiButton } from '@/components/AiChatNG/FlashAiButton';
 import { getAlertEventDetailPrompts } from '@/components/AiChatNG/recommend';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import SeverityLabel from '@/components/SeverityLabel';
 
 import EventNotifyRecords from '../EventNotifyRecords';
 import TaskTpls from '../TaskTpls';
@@ -192,20 +192,13 @@ export default function DetailNG(props: Props) {
     {
       label: t('detail.severity'),
       key: 'severity',
-      render: (severity) => {
-        const severityMap = {
-          1: { color: '#cc0204' },
-          2: { color: '#fd6e00' },
-          3: { color: '#f2d204' },
-        };
-        return <Tag color={severityMap[severity].color}>{getAlertSeverityName(severity)}</Tag>;
-      },
+      render: (severity) => <SeverityLabel severity={severity} filled />,
     },
     {
       label: t('detail.is_recovered'),
       key: 'is_recovered',
       render(isRecovered) {
-        return <Tag color={isRecovered ? 'green' : 'red'}>{isRecovered ? 'Recovered' : 'Triggered'}</Tag>;
+        return isRecovered ? <Tag color='green'>Recovered</Tag> : <SeverityLabel severity={eventDetail?.severity} filled>Triggered</SeverityLabel>;
       },
     },
     {

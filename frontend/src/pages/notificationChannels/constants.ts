@@ -887,7 +887,7 @@ export const getNotificationChannelTypes = () => {
         },
         request_config: {
           jsm_alert_request_config: {
-            priority_map: { '1': 'P1', '2': 'P2', '3': 'P3' },
+            priority_map: { '1': 'P1', '2': 'P2', '3': 'P3', '4': 'P4' },
             timeout: 10000,
             retry_times: 3,
             retry_sleep: 1000,

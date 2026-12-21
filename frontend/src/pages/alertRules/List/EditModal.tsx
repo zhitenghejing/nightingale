@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -417,9 +418,7 @@ const editModal: React.FC<Props> = ({ isModalVisible, editModalFinish, selectedR
                   <>
                     <Form.Item label={changetoText} name='severity' initialValue={2}>
                       <Radio.Group>
-                        <Radio value={1}>{t('common:severity.1')}</Radio>
-                        <Radio value={2}>{t('common:severity.2')}</Radio>
-                        <Radio value={3}>{t('common:severity.3')}</Radio>
+                        {severityChoices().map(({ value, label }) => <Radio key={value} value={value}>{label}</Radio>)}
                       </Radio.Group>
                     </Form.Item>
                   </>

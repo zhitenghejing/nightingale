@@ -75,6 +75,50 @@ class PreviewCollectionCollectorTest(unittest.TestCase):
         self.assertFalse(config["heartbeat"]["enable"])
         self.assertEqual(list(path.parent.glob("input.*")), [])
 
+    def test_docker_collector_drops_to_nonroot_with_only_net_raw(self):
+        endpoint = "http://172.18.0.1:30336"
+        provider = collector.read_account(self.provider)
+        writer = collector.read_account(self.writer)
+        directory = self.root / "collector"
+        binary = directory / "categraf"
+        config = directory / "conf" / "config.toml"
+        collector.create_config("fixture", endpoint, provider, writer, config)
+        binary.touch(mode=0o700)
+        manifest = self.root / "manifest.json"
+        record = {"backendPort": 30123, "instance": self.root.name, "role": "development"}
+        manifest.write_text(json.dumps(record))
+        image = "sha256:" + "a" * 64
+
+        def command(uid=1234):
+            return collector.docker_command(self.root, directory, "fixture", image, uid, 2345,
+                                            endpoint, provider, writer)
+
+        args = command()
+        self.assertIn("n9e.preview.instance=" + self.root.name, args)
+        self.assertIn("no-new-privileges", args)
+        self.assertNotIn("--privileged", args)
+        self.assertEqual(args[args.index("--user") + 1], "0:2345")
+        self.assertEqual(args[args.index("--cap-drop") + 1], "ALL")
+        self.assertEqual([args[i+1] for i, arg in enumerate(args) if arg == "--cap-add"],
+                         ["NET_RAW", "SETUID", "SETPCAP"])
+        self.assertEqual(args[args.index("--entrypoint"):], [
+            "--entrypoint", "/usr/bin/setpriv", image, "--reuid=1234", "--bounding-set=-all,+net_raw",
+            "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw", "--no-new-privs",
+            "/usr/bin/categraf", "-configs=/etc/categraf/conf"])
+        self.assertEqual([args[i+1] for i, arg in enumerate(args) if arg == "--mount"], [
+            f"type=bind,src={binary},dst=/usr/bin/categraf,readonly",
+            f"type=bind,src={config.parent},dst=/etc/categraf/conf,readonly"])
+        self.assertNotIn("fixture-password", " ".join(args))
+        with self.assertRaises(ValueError):
+            command(uid=0)
+        provider["password"] = "rotated"
+        with self.assertRaises(ValueError):
+            command()
+        provider.update(collector.read_account(self.provider))
+        manifest.write_text(json.dumps(dict(record, role="stable")))
+        with self.assertRaises(ValueError):
+            command()
+
     def test_bridge_isolates_accounts_and_follows_the_backend(self):
         def upstream(marker):
             class Handler(BaseHTTPRequestHandler):

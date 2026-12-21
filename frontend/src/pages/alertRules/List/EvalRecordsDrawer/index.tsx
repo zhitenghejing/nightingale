@@ -11,7 +11,7 @@ import { CommonStateContext, basePrefix } from '@/App';
 import TimeRangePicker, { parseRange, IRawTimeRange } from '@/components/TimeRangePicker';
 import RefreshIcon from '@/components/RefreshIcon';
 import { getAlertRuleEvalRecords, EvalRecord, EvalQueryRecord, EvalRecordsNodeErr } from '@/pages/alertRules/services';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import SeverityLabel from '@/components/SeverityLabel';
 
 import './style.less';
 
@@ -23,9 +23,9 @@ export interface Props {
 }
 
 const FETCH_LIMIT = 1000;
-const SeverityColor = ['red', 'orange', 'yellow', 'green'];
 
-// 事件裁决阶段的着色：触发红、等待黄、恢复绿，未产生通知的各类拦截为灰
+
+// 事件裁决阶段的着色：触发按告警级别、等待黄、恢复绿，未产生通知的各类拦截为灰
 const STAGE_COLOR: Record<string, string | undefined> = {
   fired: 'red',
   pending: 'gold',
@@ -146,7 +146,7 @@ function RecordDetail({ record, t }: { record: EvalRecord; t: TFunction }) {
                 dataIndex: 'key',
                 render: (val, r: any) => (
                   <Space size={4}>
-                    <Tag color={SeverityColor[r.severity - 1]}>{getAlertSeverityName(r.severity)}</Tag>
+                    <SeverityLabel severity={r.severity} filled />
                     {r.recover && <Tag color='green'>{t('eval_records.recover')}</Tag>}
                     {r.trigger_type === 'nodata' && <Tag>nodata</Tag>}
                     <span className='eval-records-anomaly-key'>{val}</span>
@@ -196,7 +196,7 @@ function RecordDetail({ record, t }: { record: EvalRecord; t: TFunction }) {
                 dataIndex: 'tags',
                 render: (tags: string | undefined, r: any) => (
                   <Space size={4} wrap>
-                    {!!r.severity && <Tag color={SeverityColor[r.severity - 1]}>{getAlertSeverityName(r.severity)}</Tag>}
+                    {!!r.severity && <SeverityLabel severity={r.severity} filled />}
                     {_.map(_.compact(_.split(tags || '', ',,')), (tag, i) => (
                       <Tag key={i}>{tag}</Tag>
                     ))}
@@ -207,7 +207,10 @@ function RecordDetail({ record, t }: { record: EvalRecord; t: TFunction }) {
                 title: t('eval_records.stage'),
                 dataIndex: 'stage',
                 width: 120,
-                render: (stage: string) => <Tag color={STAGE_COLOR[stage]}>{t(`eval_records.stage_${stage}`, { defaultValue: stage })}</Tag>,
+                render: (stage: string, record: { severity?: number }) => {
+                  const label = t(`eval_records.stage_${stage}`, { defaultValue: stage });
+                  return stage === 'fired' && record.severity ? <SeverityLabel severity={record.severity} filled>{label}</SeverityLabel> : <Tag color={STAGE_COLOR[stage]}>{label}</Tag>;
+                },
               },
               {
                 title: t('eval_records.stage_detail'),

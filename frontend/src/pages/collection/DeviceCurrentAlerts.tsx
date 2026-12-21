@@ -1,5 +1,7 @@
+import SeverityLabel from '@/components/SeverityLabel';
+import { severities } from '@/utils/alertSeverity';
 import React, { useEffect, useState } from 'react';
-import { Alert, Empty, Table, Tag } from 'antd';
+import { Alert, Empty, Table } from 'antd';
 import moment from 'moment';
 import { useTranslation } from 'react-i18next';
 import { DeviceAlert, DeviceSubject, getDeviceAlerts } from '@/services/collection';
@@ -7,7 +9,7 @@ import { errorText } from './errors';
 
 export function DeviceSeverity({ severity }: { severity: number }) {
   const { t } = useTranslation('collection');
-  return severity >= 1 && severity <= 3 ? <Tag color={severity === 1 ? 'red' : severity === 2 ? 'orange' : 'blue'}>{t(`device_severity_${severity}`)}</Tag> : <span>{t('device_rule_severity')}</span>;
+  return severities.some((value) => value === severity) ? <SeverityLabel severity={severity} filled /> : <span>{t('device_rule_severity')}</span>;
 }
 export default function DeviceCurrentAlerts({ subject, active, refresh, history = false }: { subject: DeviceSubject; active: boolean; refresh: number; history?: boolean }) {
   const { t } = useTranslation('collection');
@@ -32,7 +34,7 @@ export default function DeviceCurrentAlerts({ subject, active, refresh, history 
       locale={{ emptyText: <Empty description={error ? t('query_failed') : history ? '暂无历史告警' : t('device_no_current_alerts')} /> }}
       pagination={{ current: page, pageSize: 20, total: error ? 0 : result.total, onChange: setPage, showSizeChanger: false }}
       columns={[
-        { title: t('device_alert_severity'), dataIndex: 'severity', width: 100, render: (severity) => <DeviceSeverity severity={severity} /> },
+        { title: t('device_alert_severity'), dataIndex: 'severity', width: 160, render: (severity) => <DeviceSeverity severity={severity} /> },
         { title: t('device_alert_rule'), dataIndex: 'rule_name' },
         { title: t('device_alert_time'), dataIndex: 'trigger_time', width: 200, render: (value) => value ? moment.unix(value).format('YYYY-MM-DD HH:mm:ss') : '—' },
         { title: t('device_alert_value'), dataIndex: 'trigger_value' },

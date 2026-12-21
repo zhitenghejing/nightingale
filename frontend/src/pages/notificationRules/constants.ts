@@ -1,3 +1,4 @@
+import { severities } from '@/utils/alertSeverity';
 import moment from 'moment';
 
 export const NS = 'notification-rules';
@@ -8,7 +9,7 @@ export const DEFAULT_VALUES = {
   enable: true,
   notify_configs: [
     {
-      severities: [1, 2, 3],
+      severities: [...severities],
     },
   ],
 };

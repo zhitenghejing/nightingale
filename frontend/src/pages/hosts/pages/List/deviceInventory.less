@@ -10,7 +10,12 @@
   .device-inventory-name > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .device-inventory-method:not(.is-success) { color: #000; }
   .device-inventory-ip { font-variant-numeric: tabular-nums; }
-  .device-inventory-alerts .ant-tag { margin-right: 0; }
+  .device-inventory-alerts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    [data-alert-severity] { white-space: normal !important; overflow-wrap: anywhere; }
+  }
   .device-inventory-actions {
     background: var(--fc-fill-1);
     border-left: 1px solid var(--fc-border-color);

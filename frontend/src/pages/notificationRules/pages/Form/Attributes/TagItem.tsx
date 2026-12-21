@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 import React, { useContext } from 'react';
 import { Form, Input, Select, Col, Row } from 'antd';
 import { MinusCircleOutlined } from '@ant-design/icons';
@@ -26,7 +27,8 @@ const TagItem = (props: Props) => {
   const key = Form.useWatch([...fullName, field.name, 'key']);
   const func = Form.useWatch([...fullName, field.name, 'func']);
   let selectOptions: {
-    label: string;
+    label: React.ReactNode;
+    title?: string;
     value: string | number;
   }[] = [];
   let funcOptions: {
@@ -75,11 +77,7 @@ const TagItem = (props: Props) => {
       { label: '!=', value: '!=' },
     ];
   } else if (key === 'severity') {
-    selectOptions = [
-      { label: t('common:severity.1'), value: 1 },
-      { label: t('common:severity.2'), value: 2 },
-      { label: t('common:severity.3'), value: 3 },
-    ];
+    selectOptions = severityChoices();
     funcOptions = [
       { label: '==', value: '==' },
       { label: 'in', value: 'in' },
@@ -202,12 +200,12 @@ const TagItem = (props: Props) => {
                   return { value };
                 }}
               >
-                <Select mode='multiple' showSearch optionFilterProp='label' options={selectOptions} />
+                <Select mode='multiple' showSearch optionFilterProp={key === 'severity' ? 'title' : 'label'} options={selectOptions} />
               </Form.Item>
             )}
             {_.includes(['==', '!='], func) && (
               <Form.Item name={[field.name, 'value']} rules={[{ required: true, message: t('tag.value.msg') }]}>
-                <Select showSearch optionFilterProp='label' options={selectOptions} />
+                <Select showSearch optionFilterProp={key === 'severity' ? 'title' : 'label'} options={selectOptions} />
               </Form.Item>
             )}
             {_.includes(['=~', '!~'], func) && (

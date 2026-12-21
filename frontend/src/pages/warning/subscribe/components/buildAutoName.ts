@@ -1,3 +1,4 @@
+import { severities as alertLevels } from '@/utils/alertSeverity';
 import _ from 'lodash';
 
 export interface FilterTagItem {
@@ -81,7 +82,7 @@ export function buildAutoName(input: AutoNameInput, texts: AutoNameTexts): strin
   const parts: string[] = [subject || texts.all];
 
   const severities = input.severities;
-  if (!_.isEmpty(severities) && _.size(severities) < 3) {
+  if (!_.isEmpty(severities) && _.size(severities) < alertLevels.length) {
     parts.push(_.map(_.sortBy(severities), (item) => `S${item}`).join('/'));
   }
 

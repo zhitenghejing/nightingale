@@ -1,3 +1,5 @@
+import SeverityLabel from '@/components/SeverityLabel';
+import { severities } from '@/utils/alertSeverity';
 import React from 'react';
 import { Alert, Collapse, Form, Input, InputNumber, Select, Space } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +9,7 @@ import { NS } from '../../constants';
 const names = ['request_config', 'jsm_alert_request_config'];
 
 // 与后端 models.JSMAlertRequestConfig.Priority 的默认值一致
-const DEFAULT_PRIORITY: Record<string, string> = { '1': 'P1', '2': 'P2', '3': 'P3' };
+const DEFAULT_PRIORITY: Record<string, string> = { '1': 'P1', '2': 'P2', '3': 'P3', '4': 'P4' };
 const PRIORITY_OPTIONS = ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => ({ label: p, value: p }));
 
 /**
@@ -39,9 +41,9 @@ export default function JSMAlert() {
       </Form.Item>
       <Form.Item label={t('jsm_alert_request_config.priority_map')} tooltip={t('jsm_alert_request_config.priority_map_tip')}>
         <Space wrap>
-          {['1', '2', '3'].map((sev) => (
+          {severities.map(String).map((sev) => (
             <Space key={sev} size={4}>
-              <span>S{sev}</span>
+              <SeverityLabel severity={Number(sev)} />
               <Form.Item noStyle name={[...names, 'priority_map', sev]} getValueProps={(v) => ({ value: v || DEFAULT_PRIORITY[sev] })}>
                 <Select style={{ width: 90 }} options={PRIORITY_OPTIONS} />
               </Form.Item>

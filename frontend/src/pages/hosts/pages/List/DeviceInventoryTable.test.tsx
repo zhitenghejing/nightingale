@@ -14,7 +14,7 @@ jest.mock('@/pages/collection/DeviceDetail', () => ({ __esModule: true, default:
 jest.mock('@/pages/targets/TargetMetaDrawer', () => ({ ident, extraActions, onDrawerOpenChange }) => <div role='dialog' aria-label='native-device-detail'>{ident}{extraActions}<button onClick={() => onDrawerOpenChange(false)}>close native detail</button></div>);
 jest.mock('@/pages/targets/components/Explorer', () => ({ selectedIdents }) => <div aria-label='native metrics'>{selectedIdents.join(',')}</div>);
 jest.mock('./OperationModal', () => () => null);
-jest.mock('./Tags', () => ({ data }) => <span>{data.join(', ')}</span>);
+jest.mock('@/utils', () => ({ copy2ClipBoard: jest.fn() }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, args?: { column?: string }) => args?.column ? `${key} ${args.column}` : key }) }));
 
 const row = {
@@ -38,15 +38,21 @@ test('inventory has the requested fields, real alert counts, and a fixed pair of
   expect(headers.indexOf('inventory.owner')).toBe(headers.indexOf('inventory.ip') + 1);
   expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('SNMP');
   expect(container.querySelector('.device-inventory-method.ant-tag-green')).toBeTruthy();
-  expect(screen.queryByText(/Agent \/|操作系统 \/|inventory.critical 0|inventory.warning 0/)).toBeNull();
-  expect(screen.getByText('inventory.critical 2')).toBeTruthy();
-  expect(screen.getByText('inventory.warning 1')).toBeTruthy();
+  expect(screen.queryByText(/Agent \/|操作系统 \/|一级告警（灾难） 0|二级告警（严重） 0/)).toBeNull();
+  expect(screen.getByText('一级告警（灾难） 2')).toBeTruthy();
+  expect(screen.getByText('二级告警（严重） 1')).toBeTruthy();
   expect(screen.getByText('inventory.reachability_unknown')).toBeTruthy();
   expect(screen.queryByText('inventory.reachability_up')).toBeNull();
   expect(container.querySelector('td.device-inventory-actions.ant-table-cell-fix-right')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'inventory.edit dev01' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'inventory.delete dev01' })).toBeTruthy();
-  expect(screen.getByText('env=test, owner=张三, os=windows')).toBeTruthy();
+  expect(screen.getByTitle('env=test').textContent).toBe('env=test');
+  expect(screen.getByTitle('os=windows').textContent).toBe('os=windows');
+  const owner = container.querySelector('span[title="张三"]') as HTMLElement;
+  expect(owner.textContent).toBe('张三');
+  expect(container.textContent).not.toContain('owner=张三');
+  fireEvent.click(owner);
+  expect(props.onTagClick).toHaveBeenCalledWith('owner=张三');
 });
 
 test('a legacy template without a brand keeps the model and shows a placeholder', () => {
@@ -87,8 +93,8 @@ test('zero alert severities stay blank and unsuccessful collection is black', ()
   const inactive = { ...row, tags: [], inventory: { ...row.inventory!, method: 'mysql', collection_ok: false, current_alerts: { critical: 0, warning: 2, info: 0 } } };
   const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [inactive], pagination: false }} />);
   expect(container.querySelector('.device-inventory-owner')?.textContent).toBe('—');
-  expect(screen.queryByText('inventory.critical 0')).toBeNull();
-  expect(screen.getByText('inventory.warning 2')).toBeTruthy();
+  expect(container.querySelectorAll('.device-inventory-alerts [data-alert-severity]')).toHaveLength(1);
+  expect(screen.getByText('二级告警（严重） 2')).toBeTruthy();
   expect(container.querySelector('.device-inventory-method')?.textContent).toBe('mysql');
   expect(container.querySelector('.device-inventory-method.is-success')).toBeNull();
   expect(container.querySelector('.device-inventory-method.ant-tag')).toBeTruthy();
@@ -103,7 +109,7 @@ test('native Agent collection uses the same framed success tag', () => {
 test('no current events leaves the alert cell empty', () => {
   const clear = { ...row, inventory: { ...row.inventory!, current_alerts: { critical: 0, warning: 0, info: 0 } } };
   render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [clear], pagination: false }} />);
-  expect(screen.queryByText(/^inventory\.(critical|warning|info) /)).toBeNull();
+  expect(document.querySelector('.device-inventory-alerts')?.textContent).toBe('');
   expect(screen.queryByText('inventory.unavailable')).toBeNull();
 });
 
@@ -129,4 +135,13 @@ test('native names open the shared details before explicit Edit opens existing n
   expect(await screen.findByRole('dialog', { name: 'native-device-detail' })).toBeTruthy();
   expect(screen.queryByRole('dialog', { name: 'existing-device-detail' })).toBeNull();
   expect(screen.getByRole('button', { name: 'bind_tag.title' })).toBeTruthy();
+});
+
+test('current alerts use the four site severity colors independently of an ICMP error', () => {
+  const inventory: Item['inventory'] = { ...row.inventory!, reachability: 'error', current_alerts: { critical: 1, warning: 2, info: 3, level4: 4 } };
+  const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [{ ...row, inventory }], pagination: false }} />);
+  const badges = [...container.querySelectorAll<HTMLElement>('.device-inventory-alerts [data-alert-severity]')];
+  expect(badges.map((node) => node.textContent)).toEqual(['一级告警（灾难） 1', '二级告警（严重） 2', '三级告警（警告） 3', '四级告警（信息） 4']);
+  expect(badges.map((node) => node.style.backgroundColor)).toEqual(['rgb(204, 2, 4)', 'rgb(253, 110, 0)', 'rgb(242, 210, 4)', 'rgb(0, 0, 0)']);
+  expect(screen.getByText('inventory.reachability_error')).toBeTruthy();
 });

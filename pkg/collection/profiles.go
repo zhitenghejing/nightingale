@@ -3,6 +3,7 @@ package collection
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,16 @@ func (s *Store) DeviceProfile(d models.MonitorDevice) (*ProfileView, error) {
 		return nil, err
 	}
 	metrics := append([]models.BuiltinMetric{}, p.Profile.Metrics...)
+	if p.Catalog != nil && slices.ContainsFunc(metrics, func(m models.BuiltinMetric) bool { return m.StandardCode == "" }) {
+		var component models.BuiltinComponent
+		if err := s.DB.Select("ident").Where("id = ?", p.Profile.ComponentID).Find(&component).Error; err != nil {
+			return nil, err
+		}
+		standardizeMetrics(component.Ident, metrics)
+		if pack := p.Catalog.Definition.Pack; pack != nil {
+			standardizeMetrics(component.Ident, pack.Metrics)
+		}
+	}
 	for i := range metrics {
 		// Documentation copied from a device should query that device too.
 		// Preserve non-PromQL documentation rather than blocking device reads.

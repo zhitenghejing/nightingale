@@ -65,7 +65,7 @@ const zh_CN = {
       RuleName: '规则名称',
       RuleNote: '规则备注',
       RuleHash: '规则哈希值',
-      Severity: '告警级别(1-3)',
+      Severity: '告警级别(1-4)',
       Status: '告警状态',
       PromQl: '告警查询语句',
       PromForDuration: '持续时长(秒)',

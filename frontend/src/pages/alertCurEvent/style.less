@@ -3,6 +3,13 @@
 
 .@{namespace} {
   .event-card-new {
+    &.black {
+      color: #fff;
+      background-color: #000;
+      border: 2px solid #000;
+      &.selected { border-color: #aaa; }
+    }
+
     &.yellow {
       color: var(--fc-gold-6-color);
       background-color: var(--fc-gold-1-color);
@@ -37,12 +44,18 @@
   .event-card-circle {
     color: #fff;
 
+    &.black {
+      background-color: #000;
+      box-shadow: 0 0 0 1px #888;
+    }
     &.yellow {
+      color: #000;
       background-color: #f2d204;
     }
 
     &.orange {
       background-color: #fd6e00;
+      color: #000;
     }
 
     &.red {
