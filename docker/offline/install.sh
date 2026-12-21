@@ -22,10 +22,7 @@ if ! command -v docker >/dev/null; then
 fi
 for i in {1..60}; do docker info >/dev/null 2>&1 && break; sleep 1; done
 docker info >/dev/null
-docker load -i images.tar.gz
-while read -r image arch digest; do
-  [[ $arch == amd64 && $(docker image inspect --format '{{.Architecture}} {{.Id}}' "$image") == "$arch $digest" ]] || { echo "镜像不匹配 $image"; exit 1; }
-done <images.txt
+bash check-draw.sh --load
 if [[ ! -e .env ]]; then
   bash prepare.sh "${1:-/data/nightingale}" "${2:-0.0.0.0}"
 fi

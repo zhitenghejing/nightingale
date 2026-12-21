@@ -9,10 +9,12 @@ b=$w/bundle
 mkdir -p "$b/runtime/rpms" "$w/base"
 cp "$d/Dockerfile.runtime" "$w/base/Dockerfile"
 cat /usr/share/ca-certificates/mozilla/*.crt >"$w/base/ca-certificates.crt"
-docker build -t "n9e-offline-runtime:$(git rev-parse --short=8 HEAD)" "$w/base"
+tag=$(git rev-parse --short=8 HEAD)
+docker build -t "n9e-offline-core:$tag" "$w/base"
+docker build --build-arg "BASE=n9e-offline-core:$tag" -t "n9e-offline-runtime:$tag" "$d/draw"
 bash "$d/build-app.sh" "$w"
 bash "$d/images.sh" "$w"
-cp "$d"/{compose.yaml,lan.yaml,*.service,nginx.conf,prometheus.yml,db-init.sh,install.sh,prepare.sh,manage.sh,upgrade.sh,restore.sh,README.md} "$b/"
+cp "$d"/{compose.yaml,lan.yaml,*.service,nginx.conf,prometheus.yml,db-init.sh,check-draw.sh,install.sh,prepare.sh,manage.sh,upgrade.sh,restore.sh,README.md} "$b/"
 cd "$b/runtime"
 curl -fsSL --retry 3 https://download.docker.com/linux/static/stable/x86_64/docker-29.10.2.tgz -o docker.tgz
 curl -fsSL --retry 3 https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-x86_64 -o docker-compose

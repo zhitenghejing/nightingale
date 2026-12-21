@@ -28,4 +28,6 @@ grep -Fxq "$vpn_image amd64 $vpn_id" "$b/images.txt" || {
   echo '离线镜像清单缺少匹配的 OpenVPN 客户端' >&2
   exit 1
 }
+cp docker/offline/check-draw.sh "$b/"
+bash "$b/check-draw.sh"
 docker save "${images[@]}" | gzip -1 >"$b/images.tar.gz"

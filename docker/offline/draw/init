@@ -1,0 +1,45 @@
+#!/busybox sh
+# PID 1. Only the immutable system and input disks and one bounded result disk exist.
+set -eu
+/busybox --install -s /tools
+export PATH=/tools
+# Real mount root is required by pivot_root in bubblewrap.
+if [ "$#" = 0 ]; then
+ mkdir /new
+ mount -t tmpfs -o size=32m tmpfs /new
+ mkdir -p /new/tools /new/proc /new/sys /new/dev /new/tmp /new/etc /new/usr /new/base
+ cp -r /modules /init /render /busybox /new
+ for d in bin sbin lib lib64; do ln -s usr/$d /new/$d; done
+ exec /busybox switch_root /new /busybox sh /init stage2
+fi
+trap '/busybox sync; /busybox poweroff -f' EXIT
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+for mod in virtio_ring virtio virtio_pci_legacy_dev virtio_pci_modern_dev virtio_pci virtio_blk squashfs; do
+ insmod "/modules/$mod.ko"
+done
+for i in $(seq 1 80); do [ ! -b /dev/vdc ] || break; sleep 0.05; done
+mount -t squashfs -o ro /dev/vda /base
+mount --bind /base/usr /usr
+mount --bind /base/etc /etc
+mount -t tmpfs -o nosuid,nodev,size=132m tmpfs /tmp
+chmod 1777 /tmp
+set -- $(cat /proc/cmdline)
+for arg in "$@"; do
+ case "$arg" in
+  inputbytes=*) size=${arg#inputbytes=} ;;
+  format=vsd|format=vsdx) ext=${arg#format=} ;;
+ esac
+done
+test "$size" -gt 0 && test "$size" -le 52428800
+head -c "$size" /dev/vdb >"/tmp/drawing.$ext"
+chmod 0444 "/tmp/drawing.$ext"
+mkdir /tmp/out; chown 1000:1000 /tmp/out
+export PATH=/usr/bin:/bin
+/usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /render "/tmp/drawing.$ext"
+size=$(stat -c %s /tmp/out/drawing.pdf)
+test "$size" -gt 0 && test "$size" -le 52428800
+# Publish the length only after the complete result has been flushed.
+dd if=/tmp/out/drawing.pdf of=/dev/vdc bs=4096 seek=1 conv=notrunc,fsync
+printf 'PDF1 %08d' "$size" | dd of=/dev/vdc conv=notrunc,fsync
