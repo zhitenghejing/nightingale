@@ -70,7 +70,7 @@ const en_US = {
       RuleName: 'Rule name',
       RuleNote: 'Rule note',
       RuleHash: 'Rule hash value',
-      Severity: 'Alert level (1-3)',
+      Severity: 'Alert level (1-4)',
       Status: 'Alert status',
       PromQl: 'Alert query statement',
       PromForDuration: 'Duration (seconds)',

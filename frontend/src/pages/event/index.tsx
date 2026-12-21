@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -18,7 +19,6 @@ import React, { useContext, useState } from 'react';
 import { Button, Input, Select, Space, Row, Col, Dropdown, Menu } from 'antd';
 import { AlertOutlined, SearchOutlined, AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
 import _ from 'lodash';
 import queryString from 'query-string';
 import { useLocation, useHistory } from 'react-router-dom';
@@ -163,9 +163,7 @@ const Event: React.FC = () => {
             }}
             dropdownMatchSelectWidth={false}
           >
-            <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-            <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-            <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+            {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
           </Select>
           <Input
             className='search-input'

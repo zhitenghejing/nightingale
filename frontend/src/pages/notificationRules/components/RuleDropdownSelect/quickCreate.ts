@@ -1,3 +1,4 @@
+import { severities } from '@/utils/alertSeverity';
 import i18next from 'i18next';
 import _ from 'lodash';
 
@@ -254,7 +255,7 @@ async function createRule(input: { name: string; userGroupIds: number[]; channel
         channel_id: channelId,
         ...(templateId ? { template_id: templateId } : {}),
         params,
-        severities: [1, 2, 3],
+        severities: [...severities],
       },
     ],
   };

@@ -162,10 +162,11 @@ const es_ES = {
       "Sábado"
     ]
   },
-  "severity": {
-    "1": "Alerta de nivel 1 (Critical)",
-    "2": "Alerta de nivel 2 (Warning)",
-    "3": "Alerta de nivel 3 (Info)"
+  severity: {
+    1: 'Crítico',
+    2: 'Grave',
+    3: 'Advertencia',
+    4: 'Información',
   },
   "download_json": "Descargar JSON",
   "batch": {

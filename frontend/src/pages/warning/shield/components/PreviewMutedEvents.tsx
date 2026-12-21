@@ -1,3 +1,4 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
 import React, { useState, useContext } from 'react';
 import { Alert, Button, Modal, Tooltip, Tag, Table } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,7 @@ import moment from 'moment';
 import { Link } from 'react-router-dom';
 import { previewMutedEvents } from '@/services/shield';
 import { CommonStateContext } from '@/App';
-import { deleteAlertEventsModal, SeverityColor } from '@/pages/event';
+import { deleteAlertEventsModal } from '@/pages/event';
 import { processFormValues } from './utils';
 import '@/pages/event/index.less';
 
@@ -174,7 +175,7 @@ export default function PreviewMutedEvents(props: Props) {
           columns={columns}
           dataSource={data}
           rowClassName={(record: { severity: number; is_recovered: number }) => {
-            return SeverityColor[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+            return eventBorderClass(record);
           }}
           rowSelection={{
             selectedRowKeys: selectedRowKeys,

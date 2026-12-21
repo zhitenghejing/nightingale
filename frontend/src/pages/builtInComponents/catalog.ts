@@ -28,7 +28,13 @@ export interface NotificationPreset {
   message: string;
   rule_ids: number[];
 }
+export interface MetricCondition {
+  code: string;
+  operator: '>' | '>=' | '<' | '<=' | '==' | '!=';
+  threshold: number;
+}
 export interface PackResource {
+  metric_condition?: MetricCondition;
   id: number;
   name: string;
   content: string;

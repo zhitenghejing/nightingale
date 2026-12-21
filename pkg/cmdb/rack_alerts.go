@@ -30,7 +30,7 @@ func ReadRackAlerts(query *gorm.DB, devices []Document) (map[string][]RackAlert,
 		COALESCE(alert_cur_event.trigger_time, 0), COALESCE(alert_cur_event.target_ident, ''),
 		COALESCE(target.host_ip, ''), COALESCE(alert_cur_event.tags, ''), COALESCE(alert_cur_event.original_tags, '')`).
 		Joins("LEFT JOIN target ON target.ident = alert_cur_event.target_ident AND target.ident <> ''").
-		Where("alert_cur_event.severity IN ?", []int{1, 2, 3}).
+		Where("alert_cur_event.severity IN ?", []int{1, 2, 3, 4}).
 		Order("alert_cur_event.severity, alert_cur_event.trigger_time DESC, alert_cur_event.id DESC").Rows()
 	if err != nil {
 		return nil, err

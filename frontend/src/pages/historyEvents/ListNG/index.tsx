@@ -1,8 +1,9 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useRef, useEffect } from 'react';
 import { SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
 import moment from 'moment';
 import _ from 'lodash';
 import { useAntdTable } from 'ahooks';
@@ -29,7 +30,6 @@ import Tags from '@/components/TableTags/Tags';
 import { HISTORY_EVENT_TAGS_EXPANDED_TABLE_KEY, readAlertEventTagsExpanded, writeAlertEventTagsExpanded } from '@/pages/alertCurEvent/utils/eventColumnExpandedStorage';
 
 import exportEvents, { downloadFile } from '../exportEvents';
-import { SeverityColor } from '../../event/shared';
 import DeleteEventsModal from './DeleteEventsModal';
 
 // @ts-ignore
@@ -351,9 +351,7 @@ const Event = (props: Props) => {
               }}
               dropdownMatchSelectWidth={false}
             >
-              <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-              <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-              <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+              {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
             </Select>
             <Select
               style={{ minWidth: 60 }}
@@ -521,7 +519,7 @@ const Event = (props: Props) => {
           : {})}
         {...tableProps}
         rowClassName={(record: { severity: number; is_recovered: number }) => {
-          return SeverityColor[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+          return eventBorderClass(record);
         }}
         pagination={{
           ...pagination,

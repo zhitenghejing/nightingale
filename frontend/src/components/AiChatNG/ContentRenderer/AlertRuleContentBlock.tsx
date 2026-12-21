@@ -1,3 +1,4 @@
+import SeverityLabel from '@/components/SeverityLabel';
 import React from 'react';
 import { Tooltip, message as antdMessage } from 'antd';
 import { AlertOutlined, CopyOutlined, ExportOutlined } from '@ant-design/icons';
@@ -37,36 +38,9 @@ function safeParsePayload(raw: string): IAlertRulePayload | undefined {
   }
 }
 
-function getSeverityColor(severity?: number) {
-  if (severity === 1) return 'text-error';
-  if (severity === 2) return 'text-alert';
-  if (severity === 3) return 'text-warning';
-  return 'text-main';
-}
-
-function SeverityText(props: { severity?: number; levelName?: string }) {
-  const { severity, levelName } = props;
-  const text = severity ? `${severity}${levelName ? ` (${levelName})` : ''}` : '--';
-  const colorClass = getSeverityColor(severity);
-
-  return (
-    <span className={`inline-flex items-center gap-2 ${colorClass}`}>
-      <span>{text}</span>
-    </span>
-  );
-}
-
 export default function AlertRuleContentBlock(props: { responseContent: string }) {
   const { t } = useTranslation(NAME_SPACE);
   const payload = React.useMemo(() => safeParsePayload(props.responseContent), [props.responseContent]);
-
-  const severityLevelName = React.useMemo(() => {
-    const s = payload?.severity;
-    if (s === 1) return t('alert_rule.severity.critical');
-    if (s === 2) return t('alert_rule.severity.warning');
-    if (s === 3) return t('alert_rule.severity.info');
-    return '';
-  }, [payload?.severity, t]);
 
   if (!payload) {
     return <div className='rounded-lg border border-dashed border-fc-200 bg-fc-50 px-4 py-3 text-sm text-hint'>{t('message.unsupported_type', { type: 'alert_rule' })}</div>;
@@ -121,7 +95,7 @@ export default function AlertRuleContentBlock(props: { responseContent: string }
       <RowItem label={t('alert_rule.field.group')} value={groupText} />
       <RowItem label={t('alert_rule.field.datasource')} value={datasourceText} />
       <RowItem label={t('alert_rule.field.cate')} value={payload.cate || '--'} />
-      <RowItem label={t('alert_rule.field.severity')} value={<SeverityText severity={payload.severity} levelName={severityLevelName} />} />
+      <RowItem label={t('alert_rule.field.severity')} value={payload.severity ? <SeverityLabel severity={payload.severity} filled /> : '--'} />
       {payload.metric ? <RowItem label={t('alert_rule.field.metric')} value={payload.metric} /> : null}
       <RowItem label={t('alert_rule.field.condition')} value={conditionText} />
       <RowItem label={t('alert_rule.field.note')} value={<div className='whitespace-pre-wrap break-words'>{payload.note || '--'}</div>} />

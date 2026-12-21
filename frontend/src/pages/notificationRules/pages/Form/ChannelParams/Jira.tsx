@@ -1,3 +1,5 @@
+import SeverityLabel from '@/components/SeverityLabel';
+import { severities } from '@/utils/alertSeverity';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Col, Collapse, Form, Input, Radio, Row, Select, Space, Spin, Switch, Tooltip } from 'antd';
 import { MinusCircleOutlined, PlusCircleOutlined, QuestionCircleOutlined } from '@ant-design/icons';
@@ -271,8 +273,8 @@ function toJSONOrUndefined(value: any): string | undefined {
   return JSON.stringify(value);
 }
 
-const SEVERITIES = [1, 2, 3];
-const COMMON_PRIORITIES: Record<number, string> = { 1: 'Highest', 2: 'High', 3: 'Medium' };
+
+const COMMON_PRIORITIES: Record<number, string> = { 1: 'Highest', 2: 'High', 3: 'Medium', 4: 'Low' };
 
 function PriorityMapInput(props: { value?: string; onChange?: (v?: string) => void; priorities: JiraPriority[] }) {
   const { t } = useTranslation(NS);
@@ -283,9 +285,9 @@ function PriorityMapInput(props: { value?: string; onChange?: (v?: string) => vo
 
   return (
     <Space wrap align='start'>
-      {_.map(SEVERITIES, (sev) => (
+      {_.map(severities, (sev) => (
         <Space key={sev} size={4}>
-          <span>S{sev}</span>
+          <SeverityLabel severity={sev} />
           <Select
             allowClear
             style={{ width: 140 }}

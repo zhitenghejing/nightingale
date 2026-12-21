@@ -49,13 +49,15 @@ func ConvertAlert(rule PromRule, interval string, datasouceQueries []DatasourceQ
 			if k != "severity" {
 				appendTags = append(appendTags, fmt.Sprintf("%s=%s", strings.ReplaceAll(k, " ", ""), strings.ReplaceAll(v, " ", "")))
 			} else {
-				switch v {
-				case "critical", "Critical", "CRITICAL", "error", "Error", "ERROR", "fatal", "Fatal", "FATAL", "page", "Page", "PAGE", "sev1", "SEV1", "Severity1", "severity1", "SEVERITY1":
+				switch strings.ToLower(v) {
+				case "disaster", "critical", "emergency", "fatal", "page", "sev1", "severity1", "1", "灾难":
 					severity = 1
-				case "warning", "Warning", "WARNING", "warn", "Warn", "WARN", "sev2", "SEV2", "Severity2", "severity2", "SEVERITY2":
+				case "error", "severe", "sev2", "severity2", "2", "严重":
 					severity = 2
-				case "info", "Info", "INFO", "notice", "Notice", "NOTICE", "sev3", "SEV3", "Severity3", "severity3", "SEVERITY3":
+				case "warn", "warning", "sev3", "severity3", "3", "警告":
 					severity = 3
+				case "info", "notice", "sev4", "severity4", "4", "信息":
+					severity = SeverityInfo
 				}
 				ruleName += "-" + v
 			}

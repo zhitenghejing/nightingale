@@ -3,6 +3,8 @@ import React, { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { Alert, Button, message, Modal, Space, Spin, Table, Tag, Tooltip } from 'antd';
 import type { ColumnType, TableProps } from 'antd/es/table';
 import { useTranslation } from 'react-i18next';
+import SeverityLabel from '@/components/SeverityLabel';
+import { getAlertSeverityName, severities } from '@/utils/alertSeverity';
 import { CommonStateContext } from '@/App';
 import { Device, getDevice, setDeviceState } from '@/services/collection';
 import { deleteTargets } from '@/services/targets';
@@ -19,6 +21,7 @@ import './deviceInventory.less';
 const DeviceEditor = lazy(() => import('@/pages/collection/DeviceEditor'));
 const DeviceDetail = lazy(() => import('@/pages/collection/DeviceDetail'));
 const DeviceConsole = lazy(() => import('@/pages/remoteAccess/DeviceConsole'));
+const deviceTagLabel = (tag: string) => (tag.startsWith('owner=') ? tag.slice(6).trim() || '—' : tag);
 const methodLabels = new Map([
   ['snmp', 'SNMP'],
   ['ssh', 'SSH'],
@@ -146,16 +149,22 @@ export default function DeviceInventoryTable({ tableProps, selectedRows, setSele
     column('alerts', t('inventory.alerts'), (_, row) => {
       const counts = row.inventory?.current_alerts;
       if (!counts) return <span className='text-secondary'>{t('inventory.unavailable')}</span>;
-      return <Space size={3} wrap className='device-inventory-alerts'>
-        {!!counts.critical && <Tag color='red'>{t('inventory.critical')} {counts.critical}</Tag>}
-        {!!counts.warning && <Tag color='orange'>{t('inventory.warning')} {counts.warning}</Tag>}
-        {!!counts.info && <Tag color='blue'>{t('inventory.info')} {counts.info}</Tag>}
-      </Space>;
+      // The first three API keys predate configurable severity names.
+      const totals = { 1: counts.critical, 2: counts.warning, 3: counts.info, 4: counts.level4 ?? 0 };
+      return (
+        <div className='device-inventory-alerts'>
+          {severities.map((level) => totals[level] > 0 && (
+            <SeverityLabel key={level} severity={level} filled>
+              {getAlertSeverityName(level)} {totals[level]}
+            </SeverityLabel>
+          ))}
+        </div>
+      );
     }),
     column('groups', t('inventory.groups'), (_, row) => row.group_objs?.length ? <Tags type='fill' data={row.group_objs.map((g) => g.name)} /> : '—'),
     column('tags', t('inventory.tags'), (_, row) => {
       const tags = [...new Set([...(row.tags || []), ...(row.host_tags || [])])];
-      return tags.length ? <Tags type='outline' data={tags} onTagClick={onTagClick} /> : '—';
+      return tags.length ? <Tags type='outline' data={tags} getLabel={deviceTagLabel} onTagClick={onTagClick} /> : '—';
     }),
     {
       key: 'actions', title: t('inventory.actions'), width: actionsWidth, fixed: 'right', className: 'device-inventory-actions',

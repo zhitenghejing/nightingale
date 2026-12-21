@@ -1,9 +1,23 @@
 import i18next from 'i18next';
+import zhCN from '@/locales/common/locale/zh_CN';
 
-export type AlertSeverity = 1 | 2 | 3;
+export const severities = [1, 2, 3, 4] as const;
+export type AlertSeverity = typeof severities[number];
+
+export const severityClasses = ['red', 'orange', 'yellow', 'black'];
+const severityColors = ['#cc0204', '#fd6e00', '#f2d204', '#000000'];
+
+export function severityStyle(severity: number) {
+  return { backgroundColor: severityColors[severity - 1] || '#666666', color: severity === 2 || severity === 3 ? '#000000' : '#ffffff' };
+}
+
+export function eventBorderClass(record: { severity: number; is_recovered?: number | boolean }) {
+  const color = record.is_recovered ? 'green' : severityClasses[record.severity - 1];
+  return color ? color + '-left-border' : '';
+}
+
 export type AlertSeverityNames = Partial<Record<string, Partial<Record<AlertSeverity, string>>>>;
 
-const severities: AlertSeverity[] = [1, 2, 3];
 const defaults: Partial<Record<string, Partial<Record<AlertSeverity, string>>>> = {};
 
 export function getDefaultAlertSeverityName(severity: number | undefined, language = i18next.language): string {
@@ -12,6 +26,7 @@ export function getDefaultAlertSeverityName(severity: number | undefined, langua
 }
 
 function getDefaultName(language: string, severity: AlertSeverity): string {
+  if (!i18next.isInitialized) return zhCN.severity[severity];
   defaults[language] ||= {};
   if (!defaults[language]?.[severity]) {
     defaults[language]![severity] = (i18next.getResource(language, 'common', `severity.${severity}`) || i18next.t(`common:severity.${severity}`, { lng: language })) as string;
@@ -63,5 +78,5 @@ export function setAlertSeverityNames(names: AlertSeverityNames | undefined) {
 }
 
 export function getAlertSeverityByIncidentName(value: string | undefined): AlertSeverity | undefined {
-  return value === 'Critical' ? 1 : value === 'Warning' ? 2 : value === 'Info' ? 3 : undefined;
+  return value === 'Critical' ? 1 : value === 'Severe' ? 2 : value === 'Warning' ? 3 : value === 'Info' ? 4 : undefined;
 }

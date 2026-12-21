@@ -11,7 +11,8 @@ import { api, Rack, RackAlert, Room, saveAsset } from './api';
 import { Device, blankDevice } from './model';
 import useInventory from './useInventory';
 import DeviceEditor, { Editor } from './DeviceEditor';
-import RackDeviceAlerts, { rackAlertLevels } from './RackDeviceAlerts';
+import { getAlertSeverityName } from '@/utils/alertSeverity';
+import RackDeviceAlerts from './RackDeviceAlerts';
 import './index.less';
 
 export function placement(d: Device, rack: Rack, start: number, devices: Device[]): string | undefined {
@@ -276,7 +277,7 @@ function RackContent({ devices, catalog, access, error, loading, reload, rackAle
               {placed.map((d) => {
                 const alerts = rackAlerts[d.id];
                 const severity = alerts?.[0]?.severity;
-                const label = severity ? ` · ${rackAlertLevels[severity].label} · ${alerts.length} 条当前告警` : '';
+                const label = severity ? ` · ${getAlertSeverityName(severity)} · ${alerts.length} 条当前告警` : '';
                 return (
                   <button
                     key={d.id}

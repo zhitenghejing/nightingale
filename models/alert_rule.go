@@ -60,7 +60,8 @@ const (
 	SeverityEmergency = 1
 	SeverityWarning   = 2
 	SeverityNotice    = 3
-	SeverityLowest    = 4
+	SeverityInfo      = 4
+	SeverityLowest    = SeverityInfo
 )
 
 type AlertRule struct {
@@ -78,8 +79,8 @@ type AlertRule struct {
 	AlgoParams            string                 `json:"-" gorm:"algo_params"`                                                   // params algorithm need
 	AlgoParamsJson        interface{}            `json:"algo_params" gorm:"-"`                                                   // for fe
 	Delay                 int                    `json:"delay"`                                                                  // Time (in seconds) to delay evaluation
-	Severity              int                    `json:"severity"`                                                               // 1: Emergency 2: Warning 3: Notice
-	Severities            []int                  `json:"severities" gorm:"-"`                                                    // 1: Emergency 2: Warning 3: Notice
+	Severity              int                    `json:"severity"`                                                               // 1: 灾难 2: 严重 3: 警告 4: 信息
+	Severities            []int                  `json:"severities" gorm:"-"`                                                    // 1: 灾难 2: 严重 3: 警告 4: 信息
 	Disabled              int                    `json:"disabled"`                                                               // 0: enabled, 1: disabled
 	PromForDuration       int                    `json:"prom_for_duration"`                                                      // Deprecated: use cron pattern instead                                                     // prometheus for, unit:s
 	PromQl                string                 `json:"prom_ql"`                                                                // just one ql
@@ -722,15 +723,19 @@ type alertRuleConfigForVerify struct {
 	} `json:"anomaly_trigger"`
 }
 
+func ValidAlertSeverity(severity int) bool {
+	return severity >= SeverityEmergency && severity <= SeverityLowest
+}
+
 func validateAlertRuleSeverity(field string, severity int) error {
-	if severity < SeverityEmergency || severity > SeverityNotice {
-		return fmt.Errorf("%s(%d) invalid: severity must be 1, 2 or 3", field, severity)
+	if !ValidAlertSeverity(severity) {
+		return fmt.Errorf("%s(%d) invalid: severity must be 1, 2, 3 or 4", field, severity)
 	}
 	return nil
 }
 
 // ValidateRuleConfig checks the rule_config fields every alert event depends
-// on: severities must be 1, 2 or 3 and the query/trigger expressions must not
+// on: severities must be 1, 2, 3 or 4 and the query/trigger expressions must not
 // be blank. The top-level AlertRule.Severity and rule_config.severity are
 // legacy shadow fields and may legitimately be zero when a rule uses queries
 // or triggers. Non-zero values in those fields must still be valid severities.
@@ -1022,7 +1027,7 @@ func (ar *AlertRule) UpdateColumn(ctx *ctx.Context, column string, value interfa
 	if column == "severity" {
 		severityValue, ok := value.(float64)
 		if !ok || severityValue != float64(int(severityValue)) {
-			return fmt.Errorf("severity(%v) invalid: severity must be 1, 2 or 3", value)
+			return fmt.Errorf("severity(%v) invalid: severity must be 1, 2, 3 or 4", value)
 		}
 		severity := int(severityValue)
 		if err := validateAlertRuleSeverity("severity", severity); err != nil {
@@ -1182,35 +1187,46 @@ func (ar *AlertRule) FillDatasourceQueries() error {
 }
 
 func (ar *AlertRule) FillSeverities() error {
+	ar.Severities = nil
+	var config alertRuleConfigForVerify
 	if ar.RuleConfig != "" {
-		var rule RuleQuery
-		if err := json.Unmarshal([]byte(ar.RuleConfig), &rule); err != nil {
+		if err := json.Unmarshal([]byte(ar.RuleConfig), &config); err != nil {
 			return err
 		}
-
-		m := make(map[int]struct{})
-		if (ar.Cate == PROMETHEUS || ar.Cate == LOKI) && rule.Version != "v2" {
-			var rule PromRuleConfig
-			if err := json.Unmarshal([]byte(ar.RuleConfig), &rule); err != nil {
-				return err
-			}
-
-			if len(rule.Queries) == 0 {
-				ar.Severities = append(ar.Severities, rule.Severity)
-				return nil
-			}
-			for i := range rule.Queries {
-				m[rule.Queries[i].Severity] = struct{}{}
-			}
-		} else {
-			for i := range rule.Triggers {
-				m[rule.Triggers[i].Severity] = struct{}{}
+	}
+	var present [SeverityLowest + 1]bool
+	add := func(n int) {
+		if ValidAlertSeverity(n) {
+			present[n] = true
+		}
+	}
+	if config.NodataTrigger.Enable {
+		add(config.NodataTrigger.Severity)
+	}
+	if config.AnomalyTrigger.Enable {
+		add(config.AnomalyTrigger.Severity)
+	}
+	if ar.Prod != HOST && (ar.Cate == PROMETHEUS || ar.Cate == LOKI) && config.Version != "v2" {
+		if len(config.Queries) == 0 && config.Severity != nil {
+			add(*config.Severity)
+		}
+		if !config.AnomalyTrigger.Enable {
+			for _, q := range config.Queries {
+				add(q.Severity)
 			}
 		}
-
-		for k := range m {
-			ar.Severities = append(ar.Severities, k)
+	} else if !config.ExpTriggerDisable {
+		for _, t := range config.Triggers {
+			add(t.Severity)
 		}
+	}
+	for level, enabled := range present {
+		if enabled {
+			ar.Severities = append(ar.Severities, level)
+		}
+	}
+	if len(ar.Severities) == 0 && ValidAlertSeverity(ar.Severity) {
+		ar.Severities = []int{ar.Severity}
 	}
 	return nil
 }

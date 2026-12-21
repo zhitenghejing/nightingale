@@ -29,7 +29,7 @@ func newMockEvent(spec mockEventSpec) *models.AlertCurEvent {
 
 	// 调用方给的级别可能来自用户输入，越界时回落到 Warning
 	severity := spec.Severity
-	if severity < 1 || severity > 3 {
+	if !models.ValidAlertSeverity(severity) {
 		severity = 2
 	}
 

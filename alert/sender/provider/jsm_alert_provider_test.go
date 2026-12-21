@@ -213,7 +213,7 @@ func TestJSMAlertPriorityMapAndLimits(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []map[string]string{{"2": "urgent"}, {"4": "P1"}} {
+	for _, bad := range []map[string]string{{"2": "urgent"}, {"5": "P1"}} {
 		nc := &models.NotifyChannelConfig{Ident: models.JSMAlert, RequestType: models.RequestTypeJSMAlert,
 			RequestConfig: &models.RequestConfig{JSMAlertRequestConfig: &models.JSMAlertRequestConfig{PriorityMap: bad}}}
 		if err := (&JSMAlertProvider{}).Check(nc); err == nil {

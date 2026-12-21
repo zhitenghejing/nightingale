@@ -9,7 +9,7 @@ const zh_CN = {
       "tags_mode": "多个事件标签值拼接",
       "invalid_list": "请配置1～64个不重复的标签键，不能留空或带首尾空格；每项须明确是否必填。",
       "reset_list": "明确重置来源列表",
-      "invalid_levels": "等级映射须为有效JSON；请为1、2、3级明确选择灾难、严重、警告或一般。",
+      "invalid_levels": "等级映射须为有效JSON；请为所选告警级别明确选择灾难、严重、警告或一般。",
       "label_placeholder": "待确认后手动填写标签键",
       "add_source": "＋ 添加来源标签键",
       "join_notice": "按顺序用英文逗号 , 拼接。可选项缺失或空值时跳过并留痕；全部为空仍阻止发送。",
@@ -23,7 +23,7 @@ const zh_CN = {
       "mode": "允许的取值方式",
       "configuration": "来源配置 / 自动取值",
       "rules": "填写规则及示例",
-      "level_notice": "沿用事件Severity（由告警规则确定），不读取标签中的等级。",
+      "level_notice": "按规则的告警级别映射。四级告警（信息）在 1.0 平台对应“一般”。",
       "once_notice": "1.0平台：故障通知次数和重复间隔由告警规则统一控制，本渠道不额外拦截合法重复提醒。同一次派发只创建一份目的端任务。结果不明时暂停后续投递，不自动重投；人工核对及授权重发留痕。",
       "preview_title": "检查草稿映射（只读，管理员）",
       "preview_notice": "填写一条已有历史事件ID，查看当前草稿解析结果。仅校验字段，不执行工作流、不判断通知规则是否命中、不登记任务、不读取密钥或发送请求。配置变化后需重新检查。",
@@ -61,7 +61,7 @@ const zh_CN = {
             "problemTime": "按媒介时区格式化；恢复保留对应故障的problemTime。",
             "recoveryTime": "保持现有规则：取引擎确认恢复的时间，不取HTTP发送时间。",
             "triggerName": "取原始事件规则名称；恢复沿用对应故障内容。",
-            "level": "保留已确认关系1→灾难、2→严重、3→警告；也可显式调整为四种允许等级。",
+            "level": "新建映射默认使用1→灾难、2→严重、3→警告、4→一般；也可显式调整为四种允许等级。",
             "deviceTags": "多项按配置顺序取值、英文逗号拼接为字符串，不加方括号、不拆值；歧义值始终阻止发送。",
             "sign": "problemTime去普通空格＋文件密码串，UTF-8 MD5转大写；沿用原算法与密钥引用。"
       }
@@ -115,7 +115,7 @@ const zh_CN = {
       problemTime: '自动：FirstTriggerTime，按渠道时区格式化；恢复沿用实际已受理故障的原值。',
       recoveryTime: '自动：故障为空字符串；恢复取 RecoverTime（历史记录 recover_time）。',
       triggerName: '自动：RuleName / 历史 rule_name；恢复沿用原故障内容。',
-      level: '规则：事件Severity经显式level_map转换，沿用1→灾难、2→严重、3→警告；不读取等级标签。',
+      level: '规则：事件Severity经显式level_map转换，沿用1→灾难、2→严重、3→警告、4→一般；不读取等级标签。',
       deviceTags: '新配置：多个事件标签值按序用英文逗号拼接为字符串，可选缺失项省略并留痕；旧CMDB、附加标签和固定字符串映射保留兼容。',
       sign: 'worker按最终problemTime去普通空格后拼接文件密钥，计算大写MD5；密钥只在center。不是故障身份或去重键，真实模式仅允许文件密钥签名。',
     },
@@ -178,7 +178,7 @@ const zh_CN = {
       device_type: '设备类型（固定值）',
       device_name_label: '设备名称来源标签键（如 ident）',
       device_tags: '标签字符串（完整原文）',
-      level_map: '等级映射 JSON（本次约定：1灾难、2严重、3警告）',
+      level_map: '等级映射 JSON（一级灾难、二级严重、三级警告、四级信息对应接收端的一般）',
       repeat_policy: '旧版重复策略参数（已停用）',
     },
     states: {
@@ -374,7 +374,7 @@ const zh_CN = {
     api_url_tip: '留空使用 https://api.atlassian.com；接口路径 /jsm/ops/integration/v2/alerts 会自动拼上',
     api_url_invalid: '须以 http:// 或 https:// 开头',
     priority_map: '级别与优先级',
-    priority_map_tip: '致腾慧运维各告警级别对应的 JSM 告警优先级。JSM 的优先级全站统一，所以在媒介里配一次，所有规则共用；默认 S1→P1、S2→P2、S3→P3',
+    priority_map_tip: '致腾慧运维各告警级别对应的 JSM 告警优先级。JSM 的优先级全站统一，所以在媒介里配一次，所有规则共用；默认 S1→P1、S2→P2、S3→P3、S4→P4',
     proxy_tip: '访问 api.atlassian.com 需要经过代理时填写，如 http://127.0.0.1:7890',
   },
   pagerduty_request_config: {

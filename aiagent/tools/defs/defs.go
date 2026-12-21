@@ -15,7 +15,7 @@ var SearchActiveAlerts = aiagent.AgentTool{
 	Type:        aiagent.ToolTypeBuiltin,
 	Parameters: []aiagent.ToolParameter{
 		{Name: "query", Type: "string", Description: "搜索关键词，匹配告警规则名称或标签", Required: false},
-		{Name: "severity", Type: "integer", Description: "告警级别过滤: 1=一级告警, 2=二级告警, 3=三级告警, -1=全部（默认-1）", Required: false},
+		{Name: "severity", Type: "integer", Description: "告警级别过滤: 1=灾难, 2=严重, 3=警告, 4=信息, -1=全部（默认-1）", Required: false},
 		{Name: "time_range", Type: "string", Description: "时间范围，如 1h, 6h, 24h, 7d（默认不限）", Required: false},
 		{Name: "limit", Type: "integer", Description: "返回数量限制，默认20，最大100", Required: false},
 	},
@@ -27,7 +27,7 @@ var SearchHistoryAlerts = aiagent.AgentTool{
 	Type:        aiagent.ToolTypeBuiltin,
 	Parameters: []aiagent.ToolParameter{
 		{Name: "query", Type: "string", Description: "搜索关键词，匹配告警规则名称或标签", Required: false},
-		{Name: "severity", Type: "integer", Description: "告警级别过滤: 1=一级告警, 2=二级告警, 3=三级告警, -1=全部（默认-1）", Required: false},
+		{Name: "severity", Type: "integer", Description: "告警级别过滤: 1=灾难, 2=严重, 3=警告, 4=信息, -1=全部（默认-1）", Required: false},
 		{Name: "time_range", Type: "string", Description: "时间范围，如 1h, 6h, 24h, 7d（默认24h）", Required: false},
 		{Name: "is_recovered", Type: "integer", Description: "恢复状态过滤: 0=未恢复, 1=已恢复, -1=全部（默认-1）", Required: false},
 		{Name: "limit", Type: "integer", Description: "返回数量限制，默认20，最大100", Required: false},
@@ -145,7 +145,7 @@ var CreateAlertRule = aiagent.AgentTool{
 		{Name: "prom_ql", Type: "string", Description: "PromQL 查询表达式（仅 cate=prometheus 简化路径使用），只写查询不要包含阈值，例如 cpu_usage_active{cpu=\"cpu-total\"}", Required: false},
 		{Name: "threshold", Type: "number", Description: "触发阈值（仅 cate=prometheus 简化路径使用），例如 80", Required: false},
 		{Name: "operator", Type: "string", Description: "比较操作符: > / >= / < / <= / == / !=（默认 >，仅 cate=prometheus 简化路径使用）", Required: false},
-		{Name: "severity", Type: "integer", Description: "告警级别: 1=Critical, 2=Warning, 3=Info（默认 2）", Required: false},
+		{Name: "severity", Type: "integer", Description: "告警级别: 1=灾难, 2=严重, 3=警告, 4=信息（默认 2）", Required: false},
 		{Name: "note", Type: "string", Description: "告警说明/通知正文", Required: false},
 		{Name: "eval_interval", Type: "integer", Description: "评估周期（秒），默认 30", Required: false},
 		{Name: "for_duration", Type: "integer", Description: "持续时长（秒），告警条件需持续这么久才触发，默认 60", Required: false},
@@ -186,7 +186,7 @@ var UpdateAlertRule = aiagent.AgentTool{
 		{Name: "prom_ql", Type: "string", Description: "新 PromQL 查询表达式（仅 cate=prometheus 简化路径，只写查询不含阈值，可选）", Required: false},
 		{Name: "name", Type: "string", Description: "新规则名称（同业务组内不能重名）", Required: false},
 		{Name: "note", Type: "string", Description: "新告警说明/通知正文", Required: false},
-		{Name: "severity", Type: "integer", Description: "新告警级别: 1=Critical, 2=Warning, 3=Info", Required: false},
+		{Name: "severity", Type: "integer", Description: "新告警级别: 1=灾难, 2=严重, 3=警告, 4=信息", Required: false},
 		{Name: "disabled", Type: "integer", Description: "启停: 0=启用, 1=禁用", Required: false},
 		{Name: "eval_interval", Type: "integer", Description: "新评估周期（秒）", Required: false},
 		{Name: "for_duration", Type: "integer", Description: "新持续时长（秒），告警条件需持续这么久才触发", Required: false},
@@ -203,7 +203,7 @@ var ImportPromRuleYAML = aiagent.AgentTool{
 	Name: "import_prom_rule_yaml",
 	Description: `把 Prometheus 告警规则 YAML 批量导入到指定业务组。
 - 支持三种格式：顶层 groups / 纯 rules 数组 / 单条 rule
-- labels.severity (critical/warning/info) 会自动映射到 n9e 的 1/2/3
+- labels.severity (critical/severe/warning/info) 会自动映射到 n9e 的 1/2/3/4
 - 其他 labels 自动转成 append_tags
 - **同名规则自动跳过**，返回 status=skipped_duplicate；不算 failed，**不要**用 name_prefix 重试整份 YAML（会让已创建的规则全部多写一份）
 - name_prefix/name_suffix 用于刻意让导入的规则与现有规则并存（如对比测试），不是用于"重试失败项"
@@ -661,7 +661,7 @@ var CreateAlertMute = aiagent.AgentTool{
 	Parameters: []aiagent.ToolParameter{
 		{Name: "group_id", Type: "integer", Description: "业务组ID。不传则从页面上下文/表单注入；都没有会弹业务组选择表单", Required: false},
 		{Name: "duration", Type: "string", Description: `固定时段屏蔽的持续时长，如 "2h"/"30m"/"7d"/"1d12h"（支持 s/m/h/d/w）。传了它就无需在 config 里算 etime：工具按 etime=btime+duration 自动算（btime 默认当前时间）。`, Required: false},
-		{Name: "config", Type: "string", Description: `屏蔽规则 JSON 对象字符串。形如 {"note":"标题","cause":"屏蔽原因","prod":"metric","cate":"prometheus","severities":[1,2,3],"tags":[{"key":"ident","func":"==","value":"web01"}],"mute_time_type":0}。tags 为标签匹配条件数组(func: == / != / =~ / !~ / in / not in；in/not in 的 value 可传数组)。时间：固定时段(mute_time_type=0)优先用顶层 duration 参数，不必填 btime/etime(btime 默认当前时间)；周期屏蔽(mute_time_type=1)填 periodic_mutes(enable_days_of_week 可写"工作日"/"每天"/"周末"，时段可写"全天")，btime/etime 可省。datasource_ids 不传默认全部。`, Required: true},
+		{Name: "config", Type: "string", Description: `屏蔽规则 JSON 对象字符串。形如 {"note":"标题","cause":"屏蔽原因","prod":"metric","cate":"prometheus","severities":[1,2,3,4],"tags":[{"key":"ident","func":"==","value":"web01"}],"mute_time_type":0}。tags 为标签匹配条件数组(func: == / != / =~ / !~ / in / not in；in/not in 的 value 可传数组)。时间：固定时段(mute_time_type=0)优先用顶层 duration 参数，不必填 btime/etime(btime 默认当前时间)；周期屏蔽(mute_time_type=1)填 periodic_mutes(enable_days_of_week 可写"工作日"/"每天"/"周末"，时段可写"全天")，btime/etime 可省。datasource_ids 不传默认全部。`, Required: true},
 	},
 }
 
@@ -713,7 +713,7 @@ var CreateNotifyRule = aiagent.AgentTool{
 创建成功返回 {id, name, url, ...}，最终回复务必把规则名以 Markdown 链接 [name](url) 形式展示，让用户可点击打开配置页。`,
 	Type: aiagent.ToolTypeBuiltin,
 	Parameters: []aiagent.ToolParameter{
-		{Name: "config", Type: "string", Description: `通知规则 JSON 对象字符串。形如 {"name":"规则名","description":"备注","enable":true,"user_group_ids":[1,2],"notify_configs":[{"channel_id":1,"template_id":1,"severities":[1,2,3],"time_ranges":[{"week":[1,2,3,4,5],"start":"09:00","end":"18:00"}],"label_keys":[],"attributes":[]}]}。user_group_ids 是接收通知的团队ID列表(没带会弹团队选择表单)。notify_configs[].channel_id 必须>0(真实通知媒介ID，用 list_notify_channels 获取)，severities 取值 1/2/3。notify_configs[].params 按媒介形状填：contact_key 类媒介填 {"user_ids":[...],"user_group_ids":[...]} 选接收人；custom_params 类媒介(钉钉/企微/飞书群机器人等)逐 key 填字符串值(如 {"access_token":"...","bot_name":"..."})：token/key/url 必须由用户提供不要编造；bot_name/note 等备注参数用户没给时按规则名/用途自动生成，不要留空。time_ranges 为空=不限时段；label_keys/attributes 为标签/属性过滤(func: == / != / =~ / !~ / in / not in)。`, Required: true},
+		{Name: "config", Type: "string", Description: `通知规则 JSON 对象字符串。形如 {"name":"规则名","description":"备注","enable":true,"user_group_ids":[1,2],"notify_configs":[{"channel_id":1,"template_id":1,"severities":[1,2,3,4],"time_ranges":[{"week":[1,2,3,4,5],"start":"09:00","end":"18:00"}],"label_keys":[],"attributes":[]}]}。user_group_ids 是接收通知的团队ID列表(没带会弹团队选择表单)。notify_configs[].channel_id 必须>0(真实通知媒介ID，用 list_notify_channels 获取)，severities 取值 1/2/3。notify_configs[].params 按媒介形状填：contact_key 类媒介填 {"user_ids":[...],"user_group_ids":[...]} 选接收人；custom_params 类媒介(钉钉/企微/飞书群机器人等)逐 key 填字符串值(如 {"access_token":"...","bot_name":"..."})：token/key/url 必须由用户提供不要编造；bot_name/note 等备注参数用户没给时按规则名/用途自动生成，不要留空。time_ranges 为空=不限时段；label_keys/attributes 为标签/属性过滤(func: == / != / =~ / !~ / in / not in)。`, Required: true},
 	},
 }
 
@@ -829,7 +829,7 @@ var CreateAlertSubscribe = aiagent.AgentTool{
 	Type: aiagent.ToolTypeBuiltin,
 	Parameters: []aiagent.ToolParameter{
 		{Name: "group_id", Type: "integer", Description: "业务组ID。不传则从页面上下文/表单注入；都没有会弹业务组选择表单", Required: false},
-		{Name: "config", Type: "string", Description: `订阅规则 JSON 对象字符串。形如 {"name":"订阅名","note":"备注","prod":"metric","cate":"prometheus","severities":[1,2,3],"tags":[{"key":"app","func":"==","value":"redis"}],"rule_ids":[],"notify_version":1,"notify_rule_ids":[5]}。severities 必填(取值 1/2/3)。tags 为事件标签过滤(func: == / != / =~ / !~ / in / not in)。新版路由用 notify_version=1 且 notify_rule_ids 非空(关联的通知规则ID)。rule_ids 可选(只订阅指定告警规则的事件)。datasource_ids 不传默认全部。`, Required: true},
+		{Name: "config", Type: "string", Description: `订阅规则 JSON 对象字符串。形如 {"name":"订阅名","note":"备注","prod":"metric","cate":"prometheus","severities":[1,2,3,4],"tags":[{"key":"app","func":"==","value":"redis"}],"rule_ids":[],"notify_version":1,"notify_rule_ids":[5]}。severities 必填(取值 1/2/3)。tags 为事件标签过滤(func: == / != / =~ / !~ / in / not in)。新版路由用 notify_version=1 且 notify_rule_ids 非空(关联的通知规则ID)。rule_ids 可选(只订阅指定告警规则的事件)。datasource_ids 不传默认全部。`, Required: true},
 	},
 }
 

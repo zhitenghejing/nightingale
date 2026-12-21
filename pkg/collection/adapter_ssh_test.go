@@ -41,6 +41,13 @@ func TestLinuxSSHCollectionPublication(t *testing.T) {
 	require.Equal(t, 22, device.Port)
 	require.Equal(t, 12, device.TimeoutSeconds)
 	require.NotContains(t, string(device.Parameters), password)
+	const code = "os_linux_x86arm_ssh_cpu_usage_percent"
+	queries, err := s.ProfileMetricQueries(device, []string{code, "CPU 使用率"})
+	require.NoError(t, err)
+	require.Equal(t, queries["CPU 使用率"], queries[code])
+	for _, part := range []string{"100 * linux_ssh_cpu_usage_ratio", `cpu="all"`, device.ID, device.CollectorID, device.DesiredRevision} {
+		require.Contains(t, queries[code], part)
+	}
 
 	snapshot, _, err := s.Provider(collector.ID, token, "")
 	require.NoError(t, err)

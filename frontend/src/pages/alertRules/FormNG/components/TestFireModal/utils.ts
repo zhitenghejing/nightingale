@@ -1,3 +1,4 @@
+import { severities } from '@/utils/alertSeverity';
 import _ from 'lodash';
 
 export type TestFireStageStatus = 'pass' | 'warn' | 'fail' | 'skip';
@@ -20,7 +21,10 @@ export interface SampleSeries {
  */
 export function getConfiguredSeverities(ruleConfig: any): number[] {
   const candidates = _.concat(_.map(_.get(ruleConfig, 'queries'), 'severity'), _.map(_.get(ruleConfig, 'triggers'), 'severity'));
-  return _.sortBy(_.uniq(_.filter(candidates, (item) => _.includes([1, 2, 3], item))));
+  if (ruleConfig?.nodata_trigger?.enable) candidates.push(ruleConfig.nodata_trigger.severity);
+  if (ruleConfig?.anomaly_trigger?.enable) candidates.push(ruleConfig.anomaly_trigger.severity);
+  if (!candidates.length && ruleConfig?.severity) candidates.push(ruleConfig.severity);
+  return severities.filter((value) => candidates.includes(value));
 }
 
 /** 默认模拟级别：取规则里配置的最高级别（数值最小），没有则回退 S2 */

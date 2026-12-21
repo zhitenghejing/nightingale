@@ -282,10 +282,10 @@ const en_US = {
     basic_auth_pass_placeholder: 'Please enter the authorization password',
   },
   event_drop: {
-    hint: 'The event is dropped when the template outputs true; any other output lets it through. Available variables: $event.Severity (1/2/3), $event.IsRecovered, $event.RuleName, $event.TagsMap.<label>',
+    hint: 'The event is dropped when the template outputs true; any other output lets it through. Available variables: $event.Severity (1/2/3/4), $event.IsRecovered, $event.RuleName, $event.TagsMap.<label>',
     snippets_label: 'Insert example',
     snippets: {
-      severity: 'Drop S3 (Info) alerts',
+      severity: 'Drop S3 (Warning) alerts',
       recovered: 'Drop recovery notifications',
       tag: 'Drop by label',
       rule_name: 'Drop by rule name',
