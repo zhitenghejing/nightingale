@@ -1,4 +1,4 @@
-import { useCanOperate } from '@/components/AuthorizationWrapper';
+import { useTemplatePermissions } from '../../utils/useTemplatePermissions';
 import React, { useEffect, useState, forwardRef, useImperativeHandle } from 'react';
 import { Space, message, Modal, Form } from 'antd';
 import { EditOutlined, CopyOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -20,10 +20,10 @@ interface Props {
 }
 
 export default forwardRef(function ItemDetail(props: Props, ref) {
-  const can = useCanOperate();
   const { t } = useTranslation(NS);
   const { id, onChange, onDelete } = props;
   const [data, setData] = useState<Item>();
+  const permissions = useTemplatePermissions(data?.id === id ? data : undefined);
   const [form] = Form.useForm();
   const contentRef = React.useRef<{ key: string; value?: string }[]>();
   const [formModalState, setFormModalState] = useState<{
@@ -76,7 +76,10 @@ export default forwardRef(function ItemDetail(props: Props, ref) {
           }}
         >
           <span>{data?.name}</span>
-          {can('/notification-templates/put') && (
+          <span>{t('ownership', { groups: data?.user_group_ids?.join(', ') || '—', creator: data?.create_by || '—' })}</span>
+          <span>{t(data?.private === 0 ? 'scope_public' : 'scope_private')}</span>
+          {!permissions.edit && <span>{t('readonly')}</span>}
+          {permissions.edit && (
             <EditOutlined
               onClick={() => {
                 if (data) {
@@ -85,7 +88,7 @@ export default forwardRef(function ItemDetail(props: Props, ref) {
               }}
             />
           )}
-          {can('/notification-templates/add') && (
+          {permissions.add && (
             <CopyOutlined
               onClick={() => {
                 if (data) {
@@ -94,7 +97,7 @@ export default forwardRef(function ItemDetail(props: Props, ref) {
               }}
             />
           )}
-          {can('/notification-templates/del') && (
+          {permissions.delete && (
             <DeleteOutlined
               onClick={() => {
                 Modal.confirm({
@@ -125,6 +128,7 @@ export default forwardRef(function ItemDetail(props: Props, ref) {
         </div>
       </div>
       <FormCpt
+        readOnly={!permissions.edit}
         form={form}
         item={data}
         contentRef={contentRef}

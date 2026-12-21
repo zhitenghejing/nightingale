@@ -1,4 +1,4 @@
-import { useCanOperate } from '@/components/AuthorizationWrapper';
+import { useTemplatePermissions } from '../../utils/useTemplatePermissions';
 import React, { useState, useEffect } from 'react';
 import { Space, Modal, Input, List, Button } from 'antd';
 import { NotificationOutlined, SearchOutlined } from '@ant-design/icons';
@@ -26,7 +26,7 @@ const DEFAULT_DOCUMENT_WIDTH = 600;
 const MIN_DOCUMENT_WIDTH = 100;
 
 export default function ListCpt() {
-  const can = useCanOperate();
+  const permissions = useTemplatePermissions();
   const { t } = useTranslation(NS);
   const urlQuery = queryString.parse(useLocation().search);
   const [search, setSearch] = useState('');
@@ -85,7 +85,7 @@ export default function ListCpt() {
           <div className={`${CN}-sidebar`}>
             <div className={`${CN}-sidebar-header`}>
               {t('title')}
-              {can('/notification-templates/add') && (
+              {permissions.add && (
                 <a
                   onClick={() => {
                     setFormModalState({ mode: 'add', visible: true });
@@ -161,7 +161,7 @@ export default function ListCpt() {
                 title={t('empty_guide.title')}
                 description={t('empty_guide.desc')}
                 actions={
-                  can('/notification-templates/add') ? (
+                  permissions.add ? (
                     <Button
                       type='primary'
                       onClick={() => {
