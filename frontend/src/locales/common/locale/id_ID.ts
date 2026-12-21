@@ -162,10 +162,11 @@ const id_ID = {
       "Sabtu"
     ]
   },
-  "severity": {
-    "1": "Alert tingkat 1 (Critical)",
-    "2": "Alert tingkat 2 (Warning)",
-    "3": "Alert tingkat 3 (Info)"
+  severity: {
+    1: 'Kritis',
+    2: 'Berat',
+    3: 'Peringatan',
+    4: 'Informasi',
   },
   "download_json": "Unduh JSON",
   "batch": {

@@ -139,3 +139,9 @@ describe('summarizeNotifyResults (通知结果汇总)', () => {
     expect(summarizeNotifyResults([])).toEqual({ matched: 0, sent: 0, failed: 0, notMatched: 0 });
   });
 });
+
+it('keeps level 4 for single, missing-data and anomaly triggers', () => {
+  expect(getDefaultSeverity({ queries: [{ severity: 4 }] })).toBe(4);
+  expect(getConfiguredSeverities({ triggers: [{ severity: 3 }], nodata_trigger: { enable: true, severity: 4 } })).toEqual([3, 4]);
+  expect(getConfiguredSeverities({ anomaly_trigger: { enable: true, severity: 4 } })).toEqual([4]);
+});

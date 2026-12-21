@@ -102,6 +102,7 @@ export const publishTemplate = (values: Omit<CollectionTemplate, 'id' | 'version
   collectionRequest('templates', RequestMethod.Post, values);
 
 export interface ProfileMetric {
+  standard_code?: string;
   name: string;
   note: string;
   expression: string;
@@ -130,7 +131,7 @@ export interface DeviceDetailData {
   device?: Device;
   collector_name: string;
   metrics: ProfileMetric[];
-  rules: { id: number; name: string; disabled: number; severity: number; source: 'template' | 'event' }[];
+  rules: { id: number; name: string; disabled: number; severity: number; severities?: number[]; source: 'template' | 'event' }[];
 }
 export interface DeviceSubject { device_id?: string; ident?: string; }
 export interface DeviceAlert {

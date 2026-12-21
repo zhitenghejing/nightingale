@@ -57,6 +57,8 @@ func buildTeamsCard(req *NotifyRequest) teamsAdaptiveCard {
 		status, color, style = "Triggered", "Attention", "attention"
 		if event.IsRecovered {
 			status, color, style = "Recovered", "Good", "good"
+		} else if event.Severity == models.SeverityInfo {
+			color, style = "Default", "default"
 		} else if event.Severity > 1 {
 			color, style = "Warning", "warning"
 		}

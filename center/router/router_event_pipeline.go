@@ -358,7 +358,7 @@ func (rt *Router) updateEventPipelinesDisabled(c *gin.Context) {
 // 所以额外允许前端指定级别与恢复态。
 type MockEventForm struct {
 	UseMockEvent    bool `json:"use_mock_event"`
-	MockSeverity    int  `json:"mock_severity"`     // 1/2/3，缺省或非法时按 2 处理
+	MockSeverity    int  `json:"mock_severity"`     // 1/2/3/4，缺省或非法时按 2 处理
 	MockIsRecovered bool `json:"mock_is_recovered"` // 缺省为告警事件
 }
 

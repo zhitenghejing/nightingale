@@ -91,6 +91,8 @@ func SendPagerDuty(config *models.PagerDutyRequestConfig, events []*models.Alert
 			severity = "error"
 		case 3:
 			severity = "warning"
+		case models.SeverityInfo:
+			severity = "info"
 		}
 
 		jsonBody := map[string]interface{}{

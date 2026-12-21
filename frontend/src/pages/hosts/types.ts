@@ -41,7 +41,7 @@ export interface Item {
     plugin?: string;
     reachability: 'up' | 'down' | 'unknown' | 'error' | 'conflict';
     reachability_at: number;
-    current_alerts: { critical: number; warning: number; info: number } | null;
+    current_alerts: { critical: number; warning: number; info: number; level4?: number } | null;
   };
 }
 

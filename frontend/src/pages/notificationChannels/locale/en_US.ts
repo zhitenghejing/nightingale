@@ -9,7 +9,7 @@ const en_US = {
       "tags_mode": "Join event label values",
       "invalid_list": "Configure 1–64 distinct nonempty label keys without surrounding spaces, each with an explicit required flag.",
       "reset_list": "Explicitly reset source list",
-      "invalid_levels": "Provide valid JSON and an explicit allowed mapping for severities 1, 2 and 3.",
+      "invalid_levels": "Provide valid JSON and an explicit allowed mapping for the selected severities.",
       "label_placeholder": "Enter a confirmed event label key",
       "add_source": "+ Add source label",
       "join_notice": "Join in order with ASCII comma. Omit missing/empty optional labels with an audit trail; an entirely empty result still blocks delivery.",
@@ -61,7 +61,7 @@ const en_US = {
             "problemTime": "Format in the channel timezone; recovery preserves the original problemTime.",
             "recoveryTime": "Keep engine-confirmed recovery time, not HTTP send time.",
             "triggerName": "Original event rule name; recovery retains the problem content.",
-            "level": "Keep confirmed 1/2/3 severity mappings; only the four confirmed receiver levels are allowed.",
+            "level": "Use explicit severity mappings; only the four confirmed receiver levels are allowed.",
             "deviceTags": "Join complete values in configured order with ASCII commas as one string; no brackets, splitting or implicit deduplication. Ambiguity blocks sending.",
             "sign": "Uppercase UTF-8 MD5(problemTime without ASCII spaces + file secret); original algorithm and versioned key reference."
       }
@@ -116,7 +116,7 @@ const en_US = {
       problemTime: 'FirstTriggerTime formatted in the channel timezone; recovery preserves the accepted original value.',
       recoveryTime: 'Empty string for problems; RecoverTime (history recover_time) for recovery.',
       triggerName: 'RuleName / history rule_name; recovery preserves original problem text.',
-      level: 'Event Severity from the alert rule through explicit level_map: 1→灾难, 2→严重, 3→警告. Never read a severity label.',
+      level: 'Event Severity from the alert rule through explicit level_map: 1→灾难, 2→严重, 3→警告, 4→一般. Never read a severity label.',
       deviceTags: 'New mappings join ordered event-label values with ASCII commas into a string. Missing optional values are omitted with reasons. Legacy CMDB/appended-tag/literal mappings remain supported.',
       sign: 'Worker computes uppercase MD5 from the final problemTime without ASCII spaces plus the center file key. Never an incident or dedupe key; real receiver mode requires a file key.',
     },
@@ -387,7 +387,7 @@ const en_US = {
     api_url_invalid: 'Must start with http:// or https://',
     priority_map: 'Severity to priority',
     priority_map_tip:
-      'JSM alert priority for each 致腾慧运维 severity. JSM priorities are the same across the site, so this is set once here for all rules; defaults are S1→P1, S2→P2, S3→P3',
+      'JSM alert priority for each 致腾慧运维 severity. JSM priorities are the same across the site, so this is set once here for all rules; defaults are S1→P1, S2→P2, S3→P3, S4→P4',
     proxy_tip: 'Fill in when api.atlassian.com can only be reached through a proxy, e.g. http://127.0.0.1:7890',
   },
   pagerduty_request_config: {

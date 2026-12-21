@@ -11,7 +11,7 @@ import moment from 'moment-timezone';
 
 import { CommonStateContext } from '@/App';
 import { cn } from '@/utils';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import SeverityLabel from '@/components/SeverityLabel';
 import { getTargetList } from '@/services/targets';
 import PromQLInputNG from '@/components/PromQLInputNG';
 
@@ -268,23 +268,8 @@ function SummaryMeta(props: { items: string[] }) {
   );
 }
 
-const severityTagColors: Record<number, { bg: string; text: string }> = {
-  1: { bg: 'var(--fc-red-3)', text: 'var(--fc-red-11)' },
-  2: { bg: 'var(--fc-orange-3)', text: 'var(--fc-orange-11)' },
-  3: { bg: 'var(--fc-yellow-3)', text: 'var(--fc-yellow-11)' },
-};
-
-function SeverityTag(props: { severity: number }) {
-  const colors = severityTagColors[props.severity];
-  const title = getAlertSeverityName(props.severity) || `S${props.severity}`;
-  if (!colors) return <span className='text-[11px]'>{`S${props.severity}`}</span>;
-  return (
-    <Tooltip title={title}>
-      <span className='inline-flex items-center rounded px-1 py-0 text-[11px] font-medium leading-tight' style={{ backgroundColor: colors.bg, color: colors.text }}>
-        {`S${props.severity}`}
-      </span>
-    </Tooltip>
-  );
+function SeverityTag({ severity }: { severity: number }) {
+  return <SeverityLabel severity={severity} filled>S{severity}</SeverityLabel>;
 }
 
 function SummaryList(props: { items: ConditionSummaryItem[]; datasourceValue?: number }) {

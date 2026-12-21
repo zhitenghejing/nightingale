@@ -162,10 +162,11 @@ const pt_BR = {
       "Sábado"
     ]
   },
-  "severity": {
-    "1": "Alerta nível 1 (Critical)",
-    "2": "Alerta nível 2 (Warning)",
-    "3": "Alerta nível 3 (Info)"
+  severity: {
+    1: 'Crítico',
+    2: 'Grave',
+    3: 'Aviso',
+    4: 'Informação',
   },
   "download_json": "Baixar JSON",
   "batch": {

@@ -179,14 +179,35 @@ python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provi
   --endpoint "$COLLECTOR_BRIDGE_URL" config --name "$COLLECTOR_NAME" --output "$COLLECTOR_DIR/conf/config.toml"
 python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provider.json" --writer "$COLLECTOR_DIR/writer.json" \
   --endpoint "$COLLECTOR_BRIDGE_URL" serve --instance "$PREVIEW_INSTANCE_DIR"
-"$COLLECTOR_DIR/categraf" -configs "$COLLECTOR_DIR/conf"
 ```
+
+在另一个终端用拥有采集器目录的非 root 账号启动 Docker 采集器。
+`COLLECTOR_IMAGE` 指向本机可信、含 `/usr/bin/setpriv` 且可运行所构建二进制的 Linux 镜像，
+`COLLECTOR_CONTAINER` 为该实例独占的容器名。重建沿用原登记、账号和配置目录。
+
+```bash
+image_id=$(docker image inspect --format '{{.Id}}' "$COLLECTOR_IMAGE")
+python3 scripts/preview-collection-collector.py --provider "$COLLECTOR_DIR/provider.json" --writer "$COLLECTOR_DIR/writer.json" \
+  --endpoint "$COLLECTOR_BRIDGE_URL" start --instance "$PREVIEW_INSTANCE_DIR" --directory "$COLLECTOR_DIR" \
+  --container "$COLLECTOR_CONTAINER" --image "$image_id"
+pid=$(docker inspect --format '{{.State.Pid}}' "$COLLECTOR_CONTAINER")
+grep -E '^(Name|Uid|Gid|CapEff|CapBnd|CapAmb|NoNewPrivs):' "/proc/$pid/status"
+```
+
+`start` 只用本地镜像，只读挂载程序和配置，拒绝覆盖同名容器。仅启动阶段的
+`setpriv` 使用 SETUID 和 SETPCAP，随后切换到调用者的 UID/GID。
+核对 Categraf 的 `CapEff`、`CapBnd`、`CapAmb` 均为 `0000000000002000`
+（仅 CAP_NET_RAW），`NoNewPrivs` 为 1。该权限供 ICMP 探测使用。容器采用
+`unless-stopped` 重启策略。直接在宿主机运行时仍可执行
+`"$COLLECTOR_DIR/categraf" -configs "$COLLECTOR_DIR/conf"`，需由服务管理器授予同等 ICMP 权限。
+同一采集器只启动一份。新增设备的下拉选项来自数据库中的已启用登记，
+全新数据库需先登记，迁移时保留登记及对应私有凭据。
 
 在不同进程或服务单元里运行私有桥和 Categraf。`COLLECTOR_BRIDGE_URL` 使用采集器可达到的
 Docker 网桥私有 IP 和独占端口。配置下发核对 Provider 身份，写入指标和上报心跳核对写入身份。
 默认每 10 秒上报一次主机心跳，每 15 秒采集本机 CPU、磁盘、内存、网络、网络连接、进程及系统指标。
 生成器保留已有本机输入配置。使用专属配置目录，不要混入其他采集任务。
-仅需远程采集时，在 `config` 和 `serve` 子命令前都加 `--remote-only`，关闭本机指标和心跳，
+仅需远程采集时，在 `config`、`serve` 和 `start` 子命令前都加 `--remote-only`，关闭本机指标和心跳，
 两种远程协议仍可共用一个采集器。
 
 验收时在「新增采集设备」先选该采集器，分别搜索 SNMP 和 SSH 模板，核对参数及默认端口。

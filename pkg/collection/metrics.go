@@ -93,6 +93,9 @@ func (s *Store) ProfileMetricQueries(d models.MonitorDevice, names []string) (ma
 	if profile != nil {
 		for _, metric := range profile.Metrics {
 			available[metric.Name] = metric.Expression
+			if metric.StandardCode != "" {
+				available[metric.StandardCode] = metric.Expression
+			}
 		}
 	}
 	queries := map[string]string{}

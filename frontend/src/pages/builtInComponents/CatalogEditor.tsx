@@ -2,6 +2,9 @@ import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Menu, message, Modal, Select, Space, Switch, Table, Tag } from 'antd';
 import ImportDashboard from './Dashboards/Import';
+import SeverityLabel from '@/components/SeverityLabel';
+import MetricRuleEditor from './MetricRuleEditor';
+import { readRule } from './metricRule';
 import ImportAlerts from './AlertRules/Import';
 import { CommonStateContext } from '@/App';
 import AuthorizationWrapper from '@/components/AuthorizationWrapper';
@@ -26,6 +29,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
   const [fieldIndex, setFieldIndex] = useState<number>();
   const [fieldForm] = Form.useForm();
   const [resource, setResource] = useState<{ kind: 'dashboards' | 'alerts'; index: number }>();
+  const [metricRule, setMetricRule] = useState<{ index: number; code?: string }>();
   const [resourceForm] = Form.useForm();
   const [notificationRules, setNotificationRules] = useState<{ id: number; name: string }[]>([]);
   const load = async () => {
@@ -43,6 +47,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
   const patch = (values: Partial<Definition>) => setDraft((value) => value && { ...value, ...values });
   const pack = draft?.pack || emptyPack(componentId);
   const patchPack = (values: Partial<TemplatePack>) => patch({ pack: { ...pack, ...values } });
+  const standardized = pack.metrics.some((m) => m.standard_code);
   const editField = (index: number) => {
     const field = draft?.fields[index] || { key: '', label: '', type: 'text', required: true };
     fieldForm.resetFields();
@@ -249,6 +254,27 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                 pagination={false}
                 dataSource={pack.metrics}
                 columns={[
+                  ...(standardized
+                    ? [
+                        {
+                          title: '标准指标编码',
+                          width: '25%',
+                          render: (_, row: TemplatePack['metrics'][number]) =>
+                            row.standard_code && (
+                              <div style={{ overflowWrap: 'anywhere' }}>
+                                <code>{row.standard_code}</code>
+                                {can('/components/put') && (
+                                  <div>
+                                    <Button type='link' size='small' onClick={() => setMetricRule({ index: pack.alerts.length, code: row.standard_code })}>
+                                      添加告警
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            ),
+                        },
+                      ]
+                    : []),
                   ...(['name', 'expression', 'unit', 'note'] as const).map((key, i) => ({
                     title: ['指标名称', '查询表达式', '单位', '说明'][i],
                     render: (_, row, index) => (
@@ -280,9 +306,18 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                 message={section === 3 ? '发布后，每台设备创建独立仪表盘。编辑此草稿不会修改已有设备。' : '告警使用致腾慧运维现有规则与通知引擎。未映射有效通知规则时只保留事件。'}
               />
               {can('/components/put') && (
-                <Button className='mb-3' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', pack[section === 3 ? 'dashboards' : 'alerts'].length)}>
-                  添加{section === 3 ? '仪表盘' : '告警规则'}
-                </Button>
+                <Space className='mb-3'>
+                  <Button
+                    onClick={() =>
+                      section === 4 && standardized
+                        ? setMetricRule({ index: pack.alerts.length })
+                        : editResource(section === 3 ? 'dashboards' : 'alerts', pack[section === 3 ? 'dashboards' : 'alerts'].length)
+                    }
+                  >
+                    添加{section === 3 ? '仪表盘' : '告警规则'}
+                  </Button>
+                  {section === 4 && standardized && <Button onClick={() => editResource('alerts', pack.alerts.length)}>添加原生 JSON</Button>}
+                </Space>
               )}
               <Table
                 rowKey='id'
@@ -290,6 +325,16 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                 dataSource={pack[section === 3 ? 'dashboards' : 'alerts']}
                 columns={[
                   { title: '名称', dataIndex: 'name' },
+                  ...(section === 4 && standardized
+                    ? [{
+                        title: '告警级别',
+                        width: 165,
+                        render: (_: unknown, row: PackResource) => {
+                          const severity = readRule(row, pack.metrics)?.query.severity;
+                          return severity ? <SeverityLabel severity={severity} filled /> : '规则内定义';
+                        },
+                      }]
+                    : []),
                   {
                     title: '操作',
                     render: (_, row, index) => (
@@ -299,11 +344,21 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                             导入到业务组
                           </Button>
                         )}
-                        {can('/components/put') && (
-                          <Button size='small' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', index)}>
-                            编辑模板内容
-                          </Button>
-                        )}
+                        {can('/components/put') &&
+                          (section === 4 && standardized && readRule(row, pack.metrics) ? (
+                            <>
+                              <Button size='small' onClick={() => setMetricRule({ index })}>
+                                编辑模板内容
+                              </Button>
+                              <Button size='small' onClick={() => editResource('alerts', index)}>
+                                原生 JSON
+                              </Button>
+                            </>
+                          ) : (
+                            <Button size='small' onClick={() => editResource(section === 3 ? 'dashboards' : 'alerts', index)}>
+                              编辑模板内容
+                            </Button>
+                          ))}
                         {can('/components/put') && (
                           <Button
                             danger
@@ -445,6 +500,21 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
           </Form.List>
         </Form>
       </Modal>
+      {metricRule && (
+        <MetricRuleEditor
+          metrics={pack.metrics}
+          initialCode={metricRule.code}
+          row={pack.alerts[metricRule.index]}
+          onCancel={() => setMetricRule(undefined)}
+          onApply={(value) => {
+            const alerts = [...pack.alerts];
+            alerts[metricRule.index] = value;
+            patchPack({ alerts });
+            setMetricRule(undefined);
+            setSection(4);
+          }}
+        />
+      )}
       <Modal
         visible={!!resource}
         title={resource?.kind === 'dashboards' ? '编辑仪表盘模板' : '编辑告警规则模板'}
@@ -456,6 +526,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
             JSON.parse(values.content);
             const items = [...pack[resource!.kind]];
             items[resource!.index] = { ...items[resource!.index], ...values, id: items[resource!.index]?.id || -Date.now() } as PackResource;
+            if (resource!.kind === 'alerts') delete items[resource!.index].metric_condition;
             patchPack({ [resource!.kind]: items });
             setResource(undefined);
           } catch (e) {
@@ -463,6 +534,9 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
           }
         }}
       >
+        {resource?.kind === 'alerts' && pack.alerts[resource.index]?.metric_condition && (
+          <Alert message='确认原生 JSON 后，规则将解除标准指标绑定，保留手动编辑的查询。' type='warning' />
+        )}
         <Form form={resourceForm} layout='vertical'>
           <Form.Item name='name' label='模板名称' rules={[{ required: true }]}>
             <Input />
