@@ -931,7 +931,7 @@ func (rt *Router) Config(r *gin.Engine) {
 			service.POST("/alert-rule-add", rt.alertRuleAddOneByService)
 			service.DELETE("/alert-rules", rt.alertRuleDelByService)
 			service.PUT("/alert-rule/:arid", rt.alertRulePutByService)
-			service.GET("/alert-rule/:arid", rt.alertRuleGet)
+			service.GET("/alert-rule/:arid", rt.alertRuleGetByService)
 			service.GET("/alert-rules", rt.alertRulesGetByService)
 
 			service.GET("/alert-subscribes", rt.alertSubscribeGetsByService)
