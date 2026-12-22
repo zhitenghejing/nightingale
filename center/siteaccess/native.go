@@ -118,6 +118,8 @@ func nativeAPIRoute(method, route string) bool {
 		case "/api/n9e/site-info", "/api/n9e/install-date", "/api/n9e/self/profile",
 			"/api/n9e/self/perms", "/api/n9e/versions", "/api/n9e/datasource/brief",
 			"/api/n9e/busi-groups", "/api/n9e/targets", "/api/n9e/targets/stats",
+			"/api/n9e/landing/alerts", "/api/n9e/landing/alert-transitions", "/api/n9e/targets/device-metrics",
+			"/api/n9e/agents/categraf/meta", "/api/n9e/collection/features",
 			"/api/n9e/alert-cur-events/list", "/api/n9e/busi-groups/alert-rules",
 			"/api/n9e/alert-rules/callbacks", "/api/n9e/timezones", "/api/n9e/notify-channels", "/api/n9e/user-groups", "/api/n9e/notify-rules":
 			return true
@@ -185,6 +187,25 @@ func (s *Service) nativeApp(assets http.FileSystem) gin.HandlerFunc {
 			serveUIFile(c, assets, strings.TrimPrefix(route, "/"), http.StatusNotFound)
 			return
 		}
+		// The device list probes these on mount. Group-scoped Web never
+		// exposes the collector installer, writer URLs or collection catalog.
+		if !local && (route == "/api/n9e/agents/categraf/meta" || route == "/api/n9e/collection/features") {
+			groups, err := auth.groups(req.Context(), s.db, opTargets, false)
+			if err != nil {
+				report(c, err)
+				return
+			}
+			if len(groups) == 0 {
+				c.Status(http.StatusForbidden)
+				return
+			}
+			flags := gin.H{"enabled": false, "catalog_enabled": false}
+			if route == "/api/n9e/agents/categraf/meta" {
+				flags = gin.H{"bundled": false, "collect": false}
+			}
+			c.JSON(http.StatusOK, gin.H{"dat": flags, "err": ""})
+			return
+		}
 		handler := s.native.Load()
 		if handler == nil {
 			c.Status(http.StatusServiceUnavailable)
@@ -238,7 +259,7 @@ func managedStream(route string) bool {
 }
 
 func (s *Service) nativeIdentity(ctx context.Context, auth access) (NativeIdentity, error) {
-	identity := NativeIdentity{actor: auth.actor, UserID: auth.user.Id, Username: auth.user.Username, Groups: auth.grant.GroupIDs, LocalWeb: auth.grant.localWeb()}
+	identity := NativeIdentity{actor: auth.actor, UserID: auth.user.Id, Username: auth.user.Username, Groups: auth.grant.GroupIDs, LocalWeb: auth.grant.localWeb(), Employee: !auth.link.IsEngineer()}
 	if !identity.LocalWeb {
 		return identity, nil
 	}

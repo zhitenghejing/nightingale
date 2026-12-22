@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ccfos/nightingale/v6/center/siteaccess"
 	"github.com/ccfos/nightingale/v6/models"
 	"github.com/ccfos/nightingale/v6/pkg/collection"
 	"github.com/ccfos/nightingale/v6/pkg/ginx"
@@ -44,9 +45,13 @@ type deviceDetailView struct {
 // A Center UI read only. Native target visibility and collection read scope are
 // both checked before reading metrics, rules or events; no adoption is performed.
 func (rt *Router) deviceDetailSubject(c *gin.Context) (*models.Target, *models.MonitorDevice, error) {
+	identity, managed := siteaccess.ManagedIdentity(c.Request.Context())
 	ident := c.Query("ident")
 	var device *models.MonitorDevice
 	if id := c.Query("device_id"); id != "" {
+		if managed && !identity.LocalWeb {
+			return nil, nil, &collection.Error{Code: http.StatusForbidden, Message: "forbidden"}
+		}
 		if rt.Collection == nil {
 			return nil, nil, &collection.Error{Code: http.StatusNotFound, Message: "collection unavailable"}
 		}
@@ -66,7 +71,15 @@ func (rt *Router) deviceDetailSubject(c *gin.Context) (*models.Target, *models.M
 	}
 	user := c.MustGet("user").(*models.User)
 	query := rt.Ctx.DB.Model(&models.Target{}).Where("target.ident = ?", ident)
-	if !user.IsAdmin() {
+	if managed {
+		// An empty list omits the SQL filter, and group zero admits unassigned
+		// devices. Neither is an authorized target for a managed session.
+		groups := rt.managedWebGroups(c, "/targets", nil)
+		if len(groups) == 0 {
+			return nil, nil, &collection.Error{Code: http.StatusForbidden, Message: "forbidden"}
+		}
+		query = models.BuildTargetWhereWithBgids(groups)(query)
+	} else if !user.IsAdmin() {
 		groups, err := models.MyBusiGroupIds(rt.Ctx, user.Id)
 		if err != nil {
 			return nil, nil, err
