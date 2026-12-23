@@ -52,24 +52,24 @@ export default function Landing() {
   const [selectedGroup, setSelectedGroup] = useState<number>();
   const [range, setRange] = useState<TrendRange>(1);
   const [selection, setSelection] = useState<Selection>();
-  const legacyGateway = managedSiteSession && profile?.person_type !== 'engineer';
   const admin = !!profile?.roles?.includes('Admin');
   const canReadAlerts = admin || !!perms?.includes('/alert-cur-events');
   const canReadTargets = admin || !!perms?.includes('/targets');
-  const canReadHistory = (admin || !!perms?.includes('/alert-his-events')) && canReadAlerts && !legacyGateway;
   const group = busiGroups?.some(({ id }) => id === selectedGroup) ? selectedGroup : undefined;
   const groupKey = group ?? 'all';
   const severity = getAlertSeverityName(1, i18n.language, alertSeverityNames) || t('cockpit.critical');
 
   const target = useSnapshot(canReadTargets ? String(groupKey) : null, (signal) => getTargetOverview(group, signal));
-  const alerts = useSnapshot(canReadAlerts ? groupKey + '/' + range : null, (signal) => getAlertOverview(group, range, legacyGateway, !admin, signal));
+  const alerts = useSnapshot(canReadAlerts ? groupKey + '/' + range : null, (signal) => getAlertOverview(group, range, managedSiteSession, !admin, signal));
   const targetOverview = target.data;
-  const alertOverview = alerts.data;
+  const alertOverview = managedSiteSession && alerts.error ? undefined : alerts.data;
   const trend = alertOverview?.trend;
+  // A scoped remote grant can read the landing series without permission to open the history page.
+  const canReadHistory = canReadAlerts && (admin || !!perms?.includes('/alert-his-events') || (managedSiteSession && !!trend));
   const counts = targetOverview?.counts;
   const updatedAt = Math.max(target.time || 0, alerts.time || 0);
   const groupParams = { ids: group === undefined ? '-2' : String(group), isLeaf: group !== undefined ? 'true' : 'false' };
-  const alertParams = { bgid: group, view: 'list', range: 'all', my_groups: !admin && !legacyGateway ? 'true' : undefined };
+  const alertParams = { bgid: group, view: 'list', range: 'all', my_groups: !admin ? 'true' : undefined };
   const currentLink = makeLink('/alert-cur-events', alertParams);
   const criticalLink = makeLink('/alert-cur-events', { ...alertParams, severity: 1 });
   const targetsLink = makeLink('/targets', groupParams);
@@ -156,7 +156,7 @@ export default function Landing() {
               {counts && !!target.error && <div className='ops-note' role='status'>{t('cockpit.refresh_failed')}</div>}
             </section>
           )}
-          {canReadTargets && !legacyGateway && <HostResources key={groupKey} group={group} />}
+          {canReadTargets && <HostResources key={groupKey} group={group} />}
           {canReadAlerts && (
             <section className='ops-panel'>
               <div className='ops-panel-heading'>
@@ -193,7 +193,7 @@ export default function Landing() {
           )}
         </div>
 
-        {admin && !legacyGateway && group === undefined && targetOverview?.total === 0 && <OnboardingChecklist />}
+        {admin && !managedSiteSession && group === undefined && targetOverview?.total === 0 && <OnboardingChecklist />}
       </div>
       {selection && <AlertTransitions key={selection.bucket.start + '/' + selection.kind} selection={selection} onClose={() => setSelection(undefined)} />}
     </PageLayout>

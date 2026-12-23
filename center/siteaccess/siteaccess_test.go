@@ -1064,3 +1064,28 @@ func TestFirstLocalWebAfterMachineChannel(t *testing.T) {
 		})
 	}
 }
+
+// EmployeeIngress binds a signed, session-backed test request to the real native router.
+func EmployeeIngress(t *testing.T) (*Service, *gorm.DB, func(string, string) *http.Request) {
+	t.Helper()
+	s, snap, actor := unsyncedFixture(t)
+	p := &snap.People[0]
+	p.Kind, p.LocalUsername = "employee", "qa-reader"
+	snap.Grants = snap.Grants[:1]
+	user := models.User{Id: 70, Username: p.LocalUsername, Roles: cconf.EmployeeRole}
+	require.NoError(t, s.db.Create(&user).Error)
+	require.NoError(t, s.db.Create(&models.UserGroupMember{GroupId: 7, UserId: user.Id}).Error)
+	// Both groups are readable locally. Only 1 is in the remote grant.
+	require.NoError(t, s.db.Create(&models.BusiGroupMember{BusiGroupId: 2, UserGroupId: 7, PermFlag: "ro"}).Error)
+	for _, op := range cconf.EmployeeOperations() {
+		require.NoError(t, s.db.Create(&models.RoleOperation{RoleName: cconf.EmployeeRole, Operation: op}).Error)
+	}
+	ack, err := s.apply(t.Context(), snap, time.Now())
+	require.NoError(t, err)
+	require.Contains(t, ack.ReadyGrantIDs, actor.GrantID)
+	token := randomToken()
+	require.NoError(t, s.cache.Set(t.Context(), sessionKey(s.cfg.SiteID, token), actorBinding(actor), time.Hour).Err())
+	return s, s.db, func(method, path string) *http.Request {
+		return newRequest(t, s, actor, method, "/api/n9e"+path, "", token)
+	}
+}

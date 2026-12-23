@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import moment from 'moment';
 import { Drawer, Pagination } from 'antd';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
+import { CommonStateContext } from '@/App';
 import { getAlertSeverityName } from '@/utils/alertSeverity';
 import { getTransitions, useSnapshot, type TransitionKind, type TrendBucket, type TrendRange } from './data';
 
@@ -17,6 +18,8 @@ export interface Selection {
 
 export default function AlertTransitions({ selection, onClose }: { selection: Selection; onClose: () => void }) {
   const { t } = useTranslation('n9e-landing');
+  const { perms, profile } = useContext(CommonStateContext);
+  const history = profile?.roles?.includes('Admin') || perms?.includes('/alert-his-events');
   const [page, setPage] = useState(1);
   const { group, range, until, bucket, kind } = selection;
   const details = useSnapshot(String(page), (signal) => getTransitions(group, range, until, bucket, kind, page, signal), 0);
@@ -33,10 +36,14 @@ export default function AlertTransitions({ selection, onClose }: { selection: Se
           {details.data.events.map((event) => (
             <li key={event.source + '/' + event.id}>
               <span className={'ops-event-dot severity-' + event.severity} aria-hidden='true' />
-              <Link to={`/alert-${event.source === 'current' ? 'cur' : 'his'}-events/${event.id}`}>
-                <strong>{event.rule_name}</strong>
-                <small>{[event.target_ident, getAlertSeverityName(event.severity)].filter(Boolean).join(' · ')}</small>
-              </Link>
+              {event.source === 'history' && !history ? (
+                <span>{event.rule_name}</span>
+              ) : (
+                <Link to={`/alert-${event.source === 'current' ? 'cur' : 'his'}-events/${event.id}`}>
+                  <strong>{event.rule_name}</strong>
+                  <small>{[event.target_ident, getAlertSeverityName(event.severity)].filter(Boolean).join(' · ')}</small>
+                </Link>
+              )}
               <time dateTime={new Date(event.time * 1000).toISOString()}>{moment.unix(event.time).format('HH:mm:ss')}</time>
             </li>
           ))}

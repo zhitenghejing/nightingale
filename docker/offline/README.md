@@ -39,6 +39,14 @@ ss -lnt | grep ':17000 ' || true
 
 前六项内存上限合计 12.25 GiB，另为 VPN 连接器预留资源。Prometheus 按 30 天和 30 GB 两个条件先到者淘汰旧数据。WAL、压缩和数据库另占空间。应用镜像含 Node 24、LibreOffice、中文字体及 Python 依赖。镜像标签、架构和摘要见 images.txt，源码版本见 VERSION。
 
+### Visio 自动预览准入
+
+应用镜像含 Bubblewrap、LibreOffice Draw、libvisio 和独立的 Linux 转换环境。每次自动转换使用一次性 QEMU TCG 客体，禁用网卡、宿主目录共享和 KVM，原图及系统盘只读，结果盘只返回限长 PDF。客体降权到 1000:1000，在 Bubblewrap 内验证只读、零有效能力、禁止提权、网络隔离及禁止再创建用户命名空间。容器不需要特权、额外能力或放宽安全策略。单任务预留 1 GiB 客体内存和约 110 MiB 临时空间，保持 70 秒超时、50 MiB 上限及 3 分钟领取租约。请给应用预留额外内存余量。旧版 CPU 或重负载可能超时。
+
+安装加载镜像后、初始化业务库前，以及兼容升级停止旧服务前，必须通过真实用户的断网样图转换。已加载镜像可从交付目录用 `bash check-draw.sh` 无挂载复核。未加载时只在获准的独立主机使用 `bash check-draw.sh --load`，这会校验并导入镜像。失败时停止，核对 CPU、内存、磁盘和镜像摘要。不要关闭安全选项或上传手工预览充当转换。不要覆盖原配置或向正在使用的卷重复初始化。已失败的图纸在原因解除后由有权限的管理人员选择重试。
+
+构建机另需 GNU cpio、tar、squashfs-tools（支持 zstd）、Linux amd64 Docker、Go、Node 和 pnpm。构建阶段使用签名校验的 Debian 软件源，目标机不需要联网下载或安装虚拟化组件。
+
 ## 03　离线安装
 
 将 n9e-offline.tar.gz、n9e-offline.tar.gz.sha256 复制到目标机 /root。先对照交付记录核验摘要，再解压到新目录。全程保持断网。

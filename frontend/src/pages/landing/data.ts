@@ -101,12 +101,15 @@ async function getCurrentAlerts(group: number | undefined, scoped: boolean, sign
 }
 
 export async function getAlertOverview(group: number | undefined, hours: TrendRange, remote: boolean, scoped: boolean, signal: AbortSignal): Promise<AlertOverview> {
-  if (remote) return getCurrentAlerts(group, scoped, signal);
   try {
-    return await get<AlertOverview>('/landing/alerts', { bgid: group, hours }, signal);
+    const result = await get<AlertOverview>('/landing/alerts', { bgid: group, hours }, signal);
+    if (!Number.isInteger(result?.total) || !Number.isInteger(result?.critical) || !Array.isArray(result?.events)) {
+      throw new Error('Invalid alert summary');
+    }
+    return result;
   } catch (error) {
     // A site session in read-only grace may only use the existing scoped current-alert list.
-    if (!isForbidden(error)) throw error;
+    if (remote || !isForbidden(error)) throw error;
     return getCurrentAlerts(group, scoped, signal);
   }
 }

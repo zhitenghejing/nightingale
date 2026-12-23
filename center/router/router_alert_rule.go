@@ -32,9 +32,7 @@ type AlertRuleModifyHookFunc func(ar *models.AlertRule)
 // Return all, front-end search and paging
 func (rt *Router) alertRuleGets(c *gin.Context) {
 	busiGroupId := ginx.UrlParamInt64(c, "id")
-	if managedWeb(c) {
-		rt.bgroCheck(c, busiGroupId)
-	}
+	rt.bgroCheck(c, busiGroupId)
 	ars, err := models.AlertRuleGets(rt.Ctx, busiGroupId)
 	if err == nil {
 		cache := make(map[int64]*models.UserGroup)
@@ -723,6 +721,15 @@ func (rt *Router) alertRulePutFields(c *gin.Context) {
 }
 
 func (rt *Router) alertRuleGet(c *gin.Context) {
+	rt.alertRuleDetail(c, false)
+}
+
+// The service API authenticates the caller separately and has no web user.
+func (rt *Router) alertRuleGetByService(c *gin.Context) {
+	rt.alertRuleDetail(c, true)
+}
+
+func (rt *Router) alertRuleDetail(c *gin.Context, service bool) {
 	arid := ginx.UrlParamInt64(c, "arid")
 
 	ar, err := models.AlertRuleGetById(rt.Ctx, arid)
@@ -732,7 +739,7 @@ func (rt *Router) alertRuleGet(c *gin.Context) {
 		ginx.NewRender(c, http.StatusNotFound).Message("No such AlertRule")
 		return
 	}
-	if managedWeb(c) {
+	if !service {
 		rt.bgroCheck(c, ar.GroupId)
 	}
 
@@ -760,9 +767,7 @@ func (rt *Router) alertRulePureGet(c *gin.Context) {
 		ginx.NewRender(c, http.StatusNotFound).Message("No such AlertRule")
 		return
 	}
-	if managedWeb(c) {
-		rt.bgroCheck(c, ar.GroupId)
-	}
+	rt.bgroCheck(c, ar.GroupId)
 
 	if !rt.canOperate(c, "/alert-rules/put") {
 		ar.CallbacksJSON = nil

@@ -43,15 +43,16 @@ func (rt *Router) landingAlertsScope(c *gin.Context) []int64 {
 	}
 	group := landingPositiveQuery(c, "bgid", 0)
 	if identity, ok := siteaccess.ManagedIdentity(c.Request.Context()); ok {
-		if !identity.LocalWeb {
-			ginx.Bomb(http.StatusForbidden, "forbidden")
-		}
 		var requested []int64
 		if group > 0 {
 			requested = []int64{group}
 		}
 		// A nil scope means all groups, an explicitly empty one means none.
-		return append([]int64{}, rt.managedWebGroups(c, "/alert-cur-events", requested)...)
+		groups := rt.managedWebGroups(c, "/alert-cur-events", requested)
+		if !identity.LocalWeb && len(groups) == 0 {
+			ginx.Bomb(http.StatusForbidden, "forbidden")
+		}
+		return append([]int64{}, groups...)
 	}
 	user := c.MustGet("user").(*models.User)
 	if user.IsAdmin() {
