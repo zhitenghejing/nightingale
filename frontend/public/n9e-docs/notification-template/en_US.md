@@ -1,3 +1,9 @@
+## Saving and ownership
+
+Message templates are saved shared configuration, rather than personal drafts. Public visibility permits reading; it does not grant write access. Private templates are visible to their owner teams and administrators. Details show owner team IDs and the creator.
+
+Adding and cloning require add permission; non-administrators also need team membership and must select an owner team they belong to. Saving content and editing metadata require edit permission; deletion requires delete permission. Non-administrators must also belong to at least one owner team of the template. Read-only users keep preview access, with the editor locked and saving disabled. Preview does not save changes; real historical events retain their business-group read checks.
+
 Templates use [Go template syntax](https://pkg.go.dev/text/template), allowing you to reference various fields of alert events (AlertCurEvent) for personalized message configuration. Templates support rich features such as conditional statements, loops, variable assignments, and more.
 
 ## Template Field Identifiers
