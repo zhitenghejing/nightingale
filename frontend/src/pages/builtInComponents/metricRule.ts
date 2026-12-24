@@ -13,16 +13,7 @@ export function readRule(row: PackResource, metrics: ProfileMetric[]) {
     if (rule.cate !== 'prometheus' || cfg?.version !== 'v1' || cfg.queries?.length !== 1 || cfg.triggers?.length) return;
     const query = cfg.queries[0];
     if (typeof query.prom_ql !== 'string' || !severities.includes(query.severity)) return;
-    let condition = row.metric_condition;
-    // Only upgrade exact, single-metric comparisons. Do not strip nested
-    // comparisons, label matchers, absence checks or logical conditions.
-    if (!condition) {
-      const match = query.prom_ql.trim().match(/^([\s\S]+?)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$/);
-      if (match) {
-        const m = metrics.find((m) => m.standard_code && (match[1] === m.expression || match[1] === '(' + m.expression + ')'));
-        if (m?.standard_code) condition = { code: m.standard_code, operator: match[2] as MetricCondition['operator'], threshold: Number(match[3]) };
-      }
-    }
+    const condition = row.metric_condition || readComparison(query.prom_ql, metrics)?.condition;
     return { rule, query, condition };
   } catch {
     return undefined;
@@ -71,4 +62,21 @@ export function simulate(values: number[], op: MetricCondition['operator'], thre
   }
   const elapsed = (values.length - 1 - start) * 60;
   return { start, elapsed, firing: elapsed >= seconds };
+}
+
+export function metricExample(m?: ProfileMetric) {
+  if (m?.standard_code?.endsWith('_health')) return { values: sample.map((_, i) => (i < 24 ? 1 : 2)), threshold: 2, op: '>=' as const };
+  if (m?.standard_code?.endsWith('_up')) return { values: sample.map((_, i) => (i < 24 ? 1 : 0)), threshold: 0, op: '==' as const };
+  if (m?.standard_code?.endsWith('_cpu_count')) return { values: sample.map((_, i) => (i < 24 ? 2 : 1)), threshold: 2, op: '<' as const };
+  return { values: sample, threshold: 90, op: '>' as const };
+}
+
+// Recognise only an entire metric expression followed by a numeric comparison.
+export function readComparison(expression: string, metrics: ProfileMetric[]) {
+  const match = expression.trim().match(/^([\s\S]+?)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/);
+  if (!match || !Number.isFinite(Number(match[3]))) return;
+  const metric = metrics.find((m) => m.standard_code && (match[1] === m.expression || match[1] === '(' + m.expression + ')'));
+  if (!metric?.standard_code) return;
+  const condition: MetricCondition = { code: metric.standard_code, operator: match[2] as MetricCondition['operator'], threshold: Number(match[3]) };
+  return { metric, condition, left: match[1] };
 }

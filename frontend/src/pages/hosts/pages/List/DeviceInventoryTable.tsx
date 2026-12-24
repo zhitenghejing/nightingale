@@ -3,8 +3,7 @@ import React, { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { Alert, Button, message, Modal, Space, Spin, Table, Tag, Tooltip } from 'antd';
 import type { ColumnType, TableProps } from 'antd/es/table';
 import { useTranslation } from 'react-i18next';
-import SeverityLabel from '@/components/SeverityLabel';
-import { getAlertSeverityName, severities } from '@/utils/alertSeverity';
+import { getAlertSeverityName, getDefaultAlertSeverityName, severities, severityClasses } from '@/utils/alertSeverity';
 import { CommonStateContext } from '@/App';
 import { Device, getDevice, setDeviceState } from '@/services/collection';
 import { deleteTargets } from '@/services/targets';
@@ -153,11 +152,17 @@ export default function DeviceInventoryTable({ tableProps, selectedRows, setSele
       const totals = { 1: counts.critical, 2: counts.warning, 3: counts.info, 4: counts.level4 ?? 0 };
       return (
         <div className='device-inventory-alerts'>
-          {severities.map((level) => totals[level] > 0 && (
-            <SeverityLabel key={level} severity={level} filled>
-              {getAlertSeverityName(level)} {totals[level]}
-            </SeverityLabel>
-          ))}
+          {severities.map((level) => {
+            if (!totals[level]) return null;
+            const name = getAlertSeverityName(level);
+            // Shorten built-in labels like 二级告警（严重） and S2 (Severe), preserving site overrides.
+            const label = name === getDefaultAlertSeverityName(level) ? name.replace(/^.+?[（(](.+)[）)]$/, '$1') : name;
+            return (
+              <Tag key={level} data-alert-severity={level} title={name} color={level === 4 ? 'default' : severityClasses[level - 1]}>
+                {label} {totals[level]}
+              </Tag>
+            );
+          })}
         </div>
       );
     }),

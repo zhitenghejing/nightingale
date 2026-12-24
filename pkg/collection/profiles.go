@@ -41,7 +41,26 @@ type ProfileResource struct {
 	Name     string `json:"name"`
 	SourceID int64  `json:"source_id,omitempty"`
 }
+
+// TaskLabels holds the labels already embedded in both running tasks, only
+// while they differ from the device metadata. An empty map means that the
+// running tasks were published without any custom labels.
+type taskLabelState struct {
+	TaskLabels *map[string]string `json:"task_labels,omitempty"`
+}
+
+func taskLabels(d models.MonitorDevice) (*map[string]string, error) {
+	var state taskLabelState
+	if d.ProfileState != "" {
+		if err := json.Unmarshal([]byte(d.ProfileState), &state); err != nil {
+			return nil, err
+		}
+	}
+	return state.TaskLabels, nil
+}
+
 type profileState struct {
+	taskLabelState
 	Boards []ProfileResource `json:"boards"`
 	Rules  []ProfileResource `json:"rules"`
 	// Disabled states survive a device pause independently of template defaults.
@@ -500,6 +519,27 @@ func syncDeviceProfile(tx *gorm.DB, d *models.MonitorDevice, old models.MonitorD
 	if err != nil {
 		return err
 	}
+	if old.DesiredRevision != d.DesiredRevision {
+		state.TaskLabels = nil
+	} else if old.Labels != d.Labels {
+		if state.TaskLabels == nil {
+			labels := map[string]string{}
+			if old.Labels != "" && old.Labels != "null" {
+				if err := json.Unmarshal([]byte(old.Labels), &labels); err != nil {
+					return err
+				}
+			}
+			state.TaskLabels = &labels
+		}
+		if string(canonical(state.TaskLabels)) == string(d.Labels) {
+			state.TaskLabels = nil
+		}
+		if !apply && d.Name == old.Name && d.Notify == old.Notify && d.Enabled == old.Enabled && d.Deleted == old.Deleted {
+			// A tag edit need not rewrite native rules or dashboards.
+			d.ProfileState = models.MonitorText(canonical(state))
+			return tx.Model(d).Update("profile_state", d.ProfileState).Error
+		}
+	}
 	ctx := &nctx.Context{DB: tx, IsCenter: true}
 	stamp := time.Now().Unix()
 	category := ""
@@ -580,6 +620,7 @@ func syncDeviceProfile(tx *gorm.DB, d *models.MonitorDevice, old models.MonitorD
 			if json.Unmarshal([]byte(content), &rule) != nil {
 				return bad("invalid alert template")
 			}
+			setAlertSource(rule.RuleConfigJson, document, source)
 			rule.Id = 0
 			rule.GroupId = d.GroupID
 			rule.Name = profileResourceName(*d, source.Name) + " v" + strconv.FormatInt(d.RecordVersion, 10)

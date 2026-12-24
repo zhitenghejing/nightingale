@@ -47,11 +47,17 @@ Unmanaged Linux samples keep their existing ingestion behavior.
 
 After validating collector, device, mode, address (for ping) and current revision,
 the Center adds the reserved `device_name` label from `MonitorDevice.Name` to all
-accepted managed SNMP, MySQL, Linux SSH and ICMP samples. It replaces any incoming value;
+accepted managed SNMP, MySQL, Linux SSH, iLO and ICMP samples. It replaces any incoming value;
 custom device labels and SNMP tag fields cannot set this name. This common ingest
 step also applies to old template bindings without republishing collector tasks.
-A metadata-only rename affects subsequent samples without a collector reload;
-historical samples retain their original label set. Query history using stable
+Editing only a device name or custom labels (including `owner`) preserves the
+collection revision, protocol and ICMP tasks, and freshness of existing samples.
+The Center reconciles tags from the running tasks with current device labels on
+subsequent writes. The current labels live in `monitor_device.labels` and
+`target.tags`. When the running tasks still carry older tags,
+`monitor_device.profile_state.task_labels` keeps those tags across restarts.
+An empty object means the running tasks had no custom labels. A new collection
+revision clears this snapshot. Historical samples retain their original label set. Query history using stable
 `ident` or `collection_device_id`. Authorized native Agent ICMP uses its list name
 (`ident`); native Agent CPU/memory ingestion remains unchanged.
 
@@ -537,7 +543,17 @@ Linux SNMP 适用于开放相应 MIB 的 x86 和 ARM 主机。设备绑定仍需
 
 编码用于在设备或模板内定位查询，目录改名和移动不改变它。采集器上报的时序名保持原样。设备指标接口的 `profile_metric` 可使用标准编码或原指标显示名，仍按当前设备、采集器、修订和托管模式限制查询。旧快照在读取时补充映射，数据库中的原发布记录不变。Linux SSH 整机 CPU 使用率使用 `100 * linux_ssh_cpu_usage_ratio{cpu="all"}`，标准编码为 `os_linux_x86arm_ssh_cpu_usage_percent`，阈值使用 0 到 100 的百分数。不会对已经是百分数的 SNMP 使用率再乘 100。
 
-在模板中心打开「采集与指标说明 → 添加告警」或「告警规则与通知 → 添加告警规则」。左侧选择比较符号、阈值、持续时间和站点告警级别。右侧使用模拟样本预览连续满足时长，不读取设备实时值，也不发送通知。「应用到草稿」只更新当前表单，需再保存草稿或发布新版本。已有设备仍绑定旧版本，按原流程查看差异后升级。
+在模板中心打开「采集与指标说明 → 添加告警规则」或「告警规则与通知 → 添加告警规则」。左侧选择比较符号、阈值、持续时间和站点告警级别。右侧使用模拟样本预览连续满足时长，不读取设备实时值，也不发送通知。「应用到草稿」只更新当前表单，需再保存草稿或发布新版本。已有设备仍绑定旧版本，按原流程查看差异后升级。
+
+「告警规则」新增和编辑页的 Prometheus 普通模式支持直接选择采集模板和标准指标。左侧设置判断条件、阈值、持续时长、执行频率和告警级别，右侧按近 30 分钟模拟样本展示首次满足和触发时间。自定义日历计划不推算触发时间。多个查询共用规则的执行频率和持续时长。高级设置保留指标编码、原生 PromQL、变量和数据预览。带设备筛选的已识别指标只改比较符号和阈值时保留原表达式左侧。复合查询保留原文，不模拟单指标阈值。
+
+「选用模板规则」支持已发布的、不带变量的 Prometheus v1 单查询规则。确认后复制查询、单位、级别和持续时长，填充空白规则名。其他查询、执行频率、数据源和通知配置不变。更换指标或替换查询前需核对设备范围，模板不自动绑定某台设备。后续模板发布不覆盖独立规则，编辑独立规则也不修改模板。
+
+简化版将所选模板和指标来源保存在 `alert_rule.rule_config.queries[].collection_source`。其中 `component_id` 和 `version` 对应选择时的模板及版本，`standard_code` 和 `rule_id` 分别记录可用的指标编码和模板规则编号。编辑时仅在表达式匹配的情况下使用来源提示，告警执行仍读取已保存的 PromQL。没有来源的旧规则继续按表达式识别。
+
+首次启动时根据设备绑定的模板快照和规则编号补充来源，仅处理采集系统创建且未被人工编辑、查询与原设备范围完全一致的 Prometheus v1 单查询规则。迁移结果记录在 `monitor_audit` 的 `collection_alert_sources_v1` 中。迁移不修改阈值、调度、通知设置或采集修订。
+
+`GET /api/n9e/collection/catalog?view=alert-rules` 沿用目录读取权限，返回启用且已发布的模板数组，每项包含 `component_id`、`name`、`category_path`、`version`、带标准编码和表达式的 `metrics` 及 `alerts`。不返回草稿、采集配置和仪表盘。未传此参数时目录摘要保持不变。
 
 单指标规则可在 `pack.alerts[]` 中附带 `metric_condition`，例如 `{"code":"os_linux_x86arm_ssh_cpu_usage_percent","operator":">","threshold":90}`。保存时服务端按同一包中的指标重新生成原生 Prometheus v1 单查询，持续时间写入 `prom_for_duration`（秒），级别位于 `rule_config.queries[0].severity`。重复编码、缺失引用或无效比较符会拒绝保存。高级 JSON 编辑会解除绑定。缺样或复合查询保留原始表达式，支持修改名称、时长和级别，调整表达式请使用原生 JSON。
 

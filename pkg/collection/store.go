@@ -530,6 +530,15 @@ func (s *Store) publish(tx *gorm.DB, c *models.MonitorCollector, scope Scope, re
 			return err
 		}
 		f := inputFromDevice(d)
+		// Rebuilding the collector for another device must reproduce these
+		// tasks byte for byte, even after several device tag edits.
+		labels, err := taskLabels(d)
+		if err != nil {
+			return err
+		}
+		if labels != nil {
+			f.Labels = *labels
+		}
 		params, err := executionParameters(f, cred, secret)
 		if err != nil {
 			return err

@@ -1034,27 +1034,31 @@ func (ar *AlertRule) UpdateColumn(ctx *ctx.Context, column string, value interfa
 			return err
 		}
 		if ar.Cate == PROMETHEUS {
-			var ruleConfig PromRuleConfig
-			err := json.Unmarshal([]byte(ar.RuleConfig), &ruleConfig)
-			if err != nil {
-				return err
+			// Patch only severity. Re-encoding the evaluation struct discards
+			// editor metadata such as collection_source, version and ref.
+			var config map[string]any
+			decoder := json.NewDecoder(strings.NewReader(ar.RuleConfig))
+			decoder.UseNumber()
+			if !json.Valid([]byte(ar.RuleConfig)) || decoder.Decode(&config) != nil || config == nil {
+				return errors.New("invalid Prometheus rule config")
 			}
-
-			if len(ruleConfig.Queries) < 1 {
-				ruleConfig.Severity = severity
-				b, err := json.Marshal(ruleConfig)
-				if err != nil {
-					return err
+			queries, ok := config["queries"].([]any)
+			if !ok && config["queries"] != nil {
+				return errors.New("invalid Prometheus queries")
+			}
+			switch len(queries) {
+			case 0:
+				config["severity"] = severity
+			case 1:
+				query, ok := queries[0].(map[string]any)
+				if !ok {
+					return errors.New("invalid Prometheus query")
 				}
-				return DB(ctx).Model(ar).UpdateColumn("rule_config", string(b)).Error
-			}
-
-			if len(ruleConfig.Queries) != 1 {
+				query["severity"] = severity
+			default:
 				return nil
 			}
-
-			ruleConfig.Queries[0].Severity = severity
-			b, err := json.Marshal(ruleConfig)
+			b, err := json.Marshal(config)
 			if err != nil {
 				return err
 			}

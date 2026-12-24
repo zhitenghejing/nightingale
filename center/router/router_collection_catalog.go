@@ -10,6 +10,11 @@ import (
 
 func (rt *Router) configCollectionCatalog(group *gin.RouterGroup, catalog *collection.Store) {
 	group.GET("/catalog", func(c *gin.Context) {
+		if c.Query("view") == "alert-rules" {
+			out, err := catalog.AlertTemplates()
+			collectionReply(c, out, err)
+			return
+		}
 		out, err := catalog.CatalogSummary()
 		collectionReply(c, out, err)
 	})
