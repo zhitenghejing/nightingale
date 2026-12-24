@@ -72,7 +72,10 @@ func (s *Store) EnsureBuiltinCatalog() error {
 		if err := migrateLinuxSSHLogo(tx); err != nil {
 			return err
 		}
-		return s.migrateHostCatalog(tx, linuxSNMP)
+		if err := s.migrateHostCatalog(tx, linuxSNMP); err != nil {
+			return err
+		}
+		return s.migrateAlertSources(tx)
 	})
 }
 

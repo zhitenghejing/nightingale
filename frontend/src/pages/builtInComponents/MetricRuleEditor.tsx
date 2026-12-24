@@ -4,7 +4,7 @@ import type { ProfileMetric } from '@/services/collection';
 import SeverityLabel, { severityChoices } from '@/components/SeverityLabel';
 import { getAlertSeverityName, severityStyle } from '@/utils/alertSeverity';
 import type { MetricCondition, PackResource } from './catalog';
-import { buildRule, metricLabel, metricUnit, operators, readRule, sample, simulate } from './metricRule';
+import { buildRule, metricLabel, metricUnit, operators, readRule, metricExample, sample, simulate } from './metricRule';
 import './MetricRuleEditor.less';
 
 interface Props {
@@ -29,14 +29,8 @@ const segmentLabels: Record<string, string> = {
 };
 const time = (minute: number) => '14:' + String(minute).padStart(2, '0');
 const x = (i: number) => 42 + i * 16;
-function example(m: ProfileMetric) {
-  if (m.standard_code?.endsWith('_health')) return { values: sample.map((_, i) => (i < 24 ? 1 : 2)), threshold: 2, op: '>=' as const };
-  if (m.standard_code?.endsWith('_up')) return { values: sample.map((_, i) => (i < 24 ? 1 : 0)), threshold: 0, op: '==' as const };
-  if (m.standard_code?.endsWith('_cpu_count')) return { values: sample.map((_, i) => (i < 24 ? 2 : 1)), threshold: 2, op: '<' as const };
-  return { values: sample, threshold: 90, op: '>' as const };
-}
 function Preview({ metric, condition, seconds, severity }: { metric: ProfileMetric; condition: MetricCondition; seconds: number; severity: number }) {
-  const values = example(metric).values;
+  const values = metricExample(metric).values;
   const unit = metricUnit(metric);
   const { operator, threshold } = condition;
   const { start, elapsed, firing } = simulate(values, operator, threshold, seconds);
@@ -111,8 +105,8 @@ export default function MetricRuleEditor({ metrics, row, initialCode, onCancel, 
     choices[0];
   const [code, setCode] = useState(old?.condition?.code || first?.standard_code);
   const metric = choices.find((m) => m.standard_code === code);
-  const [op, setOp] = useState<MetricCondition['operator']>(old?.condition?.operator || example(first).op);
-  const [threshold, setThreshold] = useState<number | null>(old?.condition?.threshold ?? example(first).threshold);
+  const [op, setOp] = useState<MetricCondition['operator']>(old?.condition?.operator || metricExample(first).op);
+  const [threshold, setThreshold] = useState<number | null>(old?.condition?.threshold ?? metricExample(first).threshold);
   const initialSeconds = old?.rule.prom_for_duration ?? 300;
   const [duration, setDuration] = useState<number | null>(initialSeconds % 60 ? initialSeconds : initialSeconds / 60);
   const [factor, setFactor] = useState(initialSeconds % 60 ? 1 : 60);
@@ -185,8 +179,8 @@ export default function MetricRuleEditor({ metrics, row, initialCode, onCancel, 
                 onChange={(value) => {
                   const next = choices.find((m) => m.standard_code === value)!;
                   setCode(value);
-                  setOp(example(next).op);
-                  setThreshold(example(next).threshold);
+                  setOp(metricExample(next).op);
+                  setThreshold(metricExample(next).threshold);
                   if (name === row?.name) setName(undefined);
                 }}
               />

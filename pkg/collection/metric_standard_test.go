@@ -83,3 +83,30 @@ func TestLinkedMetricRule(t *testing.T) {
 	input.RecordVersion = updated.RecordVersion
 	require.Error(t, s.SaveCatalogDraft(scope, component.ID, input, false))
 }
+
+func TestAlertTemplatesOnlyPublished(t *testing.T) {
+	s, scope, _, _, _ := testStore(t)
+	require.NoError(t, s.DB.AutoMigrate(&models.BuiltinComponent{}))
+	require.NoError(t, s.EnsureBuiltinCatalog())
+	rows, err := s.AlertTemplates()
+	require.NoError(t, err)
+	require.Len(t, rows, 4)
+	n := 0
+	for _, row := range rows {
+		n += len(row.Metrics)
+		require.NotEmpty(t, row.Alerts)
+		require.NotEmpty(t, row.CategoryPath)
+	}
+	require.Equal(t, 120, n)
+	e, err := s.CatalogEntry(rows[0].ComponentID)
+	require.NoError(t, err)
+	e.Draft.Pack.Metrics[0].Name = "仅在草稿"
+	require.NoError(t, s.SaveCatalogDraft(scope, e.ComponentID, CatalogDraftInput{Definition: e.Draft, RecordVersion: e.RecordVersion}, false))
+	after, err := s.AlertTemplates()
+	require.NoError(t, err)
+	require.Equal(t, rows, after)
+	require.NoError(t, s.DB.Model(&models.MonitorCatalog{}).Where("component_id = ?", e.ComponentID).Update("disabled", true).Error)
+	after, err = s.AlertTemplates()
+	require.NoError(t, err)
+	require.Len(t, after, 3)
+}

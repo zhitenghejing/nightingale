@@ -266,7 +266,7 @@ export default function CatalogEditor({ componentId }: { componentId: number }) 
                                 {can('/components/put') && (
                                   <div>
                                     <Button type='link' size='small' onClick={() => setMetricRule({ index: pack.alerts.length, code: row.standard_code })}>
-                                      添加告警
+                                      添加告警规则
                                     </Button>
                                   </div>
                                 )}

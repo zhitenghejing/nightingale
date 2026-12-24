@@ -38,9 +38,9 @@ test('inventory has the requested fields, real alert counts, and a fixed pair of
   expect(headers.indexOf('inventory.owner')).toBe(headers.indexOf('inventory.ip') + 1);
   expect(container.querySelector('.device-inventory-method.is-success')?.textContent).toBe('SNMP');
   expect(container.querySelector('.device-inventory-method.ant-tag-green')).toBeTruthy();
-  expect(screen.queryByText(/Agent \/|操作系统 \/|一级告警（灾难） 0|二级告警（严重） 0/)).toBeNull();
-  expect(screen.getByText('一级告警（灾难） 2')).toBeTruthy();
-  expect(screen.getByText('二级告警（严重） 1')).toBeTruthy();
+  expect(screen.queryByText(/Agent \/|操作系统 \/|灾难 0|严重 0/)).toBeNull();
+  expect(screen.getByText('灾难 2')).toBeTruthy();
+  expect(screen.getByText('严重 1')).toBeTruthy();
   expect(screen.getByText('inventory.reachability_unknown')).toBeTruthy();
   expect(screen.queryByText('inventory.reachability_up')).toBeNull();
   expect(container.querySelector('td.device-inventory-actions.ant-table-cell-fix-right')).toBeTruthy();
@@ -94,7 +94,7 @@ test('zero alert severities stay blank and unsuccessful collection is black', ()
   const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [inactive], pagination: false }} />);
   expect(container.querySelector('.device-inventory-owner')?.textContent).toBe('—');
   expect(container.querySelectorAll('.device-inventory-alerts [data-alert-severity]')).toHaveLength(1);
-  expect(screen.getByText('二级告警（严重） 2')).toBeTruthy();
+  expect(screen.getByText('严重 2')).toBeTruthy();
   expect(container.querySelector('.device-inventory-method')?.textContent).toBe('mysql');
   expect(container.querySelector('.device-inventory-method.is-success')).toBeNull();
   expect(container.querySelector('.device-inventory-method.ant-tag')).toBeTruthy();
@@ -141,7 +141,12 @@ test('current alerts use the four site severity colors independently of an ICMP 
   const inventory: Item['inventory'] = { ...row.inventory!, reachability: 'error', current_alerts: { critical: 1, warning: 2, info: 3, level4: 4 } };
   const { container } = render(<DeviceInventoryTable {...props} tableProps={{ dataSource: [{ ...row, inventory }], pagination: false }} />);
   const badges = [...container.querySelectorAll<HTMLElement>('.device-inventory-alerts [data-alert-severity]')];
-  expect(badges.map((node) => node.textContent)).toEqual(['一级告警（灾难） 1', '二级告警（严重） 2', '三级告警（警告） 3', '四级告警（信息） 4']);
-  expect(badges.map((node) => node.style.backgroundColor)).toEqual(['rgb(204, 2, 4)', 'rgb(253, 110, 0)', 'rgb(242, 210, 4)', 'rgb(0, 0, 0)']);
+  expect(badges.map((node) => node.textContent)).toEqual(['灾难 1', '严重 2', '警告 3', '信息 4']);
+  expect(badges.map((node) => node.title)).toEqual(['一级告警（灾难）', '二级告警（严重）', '三级告警（警告）', '四级告警（信息）']);
+  expect(badges.every((node) => node.classList.contains('ant-tag'))).toBe(true);
+  expect(badges[0].classList.contains('ant-tag-red')).toBe(true);
+  expect(badges[1].className).toBe(screen.getByText('inventory.reachability_error').className);
+  expect(badges[2].classList.contains('ant-tag-yellow')).toBe(true);
+  expect(badges[3].getAttribute('data-alert-severity')).toBe('4');
   expect(screen.getByText('inventory.reachability_error')).toBeTruthy();
 });
