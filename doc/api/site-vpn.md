@@ -38,6 +38,10 @@
 
 具备独立 VPN 网桥时，中控可在配对及续期的 `siteAccess` 同时返回 `vpnSubnet`、`controlTarget` 和 `issuerTarget`。子网必须是包含本站隧道地址的私有 IPv4 网段（/16 至 /29），两目标必须指向网段首个可用地址的不同端口。连接器使用 OpenVPN 子网拓扑自动建立的直连路由，校验会话、绑定隧道源地址和网卡，断线时拒绝自动目标。TLS 校验仍使用原控制域名和发行者。已有部署固定目标优先。未下发网桥的旧站点保留原有直连方式。
 
+生产环境仅信任完整签发方 `https://auth.zhiteng.net/realms/gva`，显式添加端口（包括 443）、尾斜线或其他路径均会被拒绝。原有以 `/realms/gva-local` 结尾的 HTTPS 测试规则仅供隔离试验。常规安装的 `N9E_SITE_VPN_SSO_ISSUER` 默认留空，不会跳过对下发签发方的校验。启用固定身份转发或院内代理时必须显式固定签发方，转发目标不能替代签发方。
+
+升级前由获准运维分别核对配置、已安装的站点授权和中控当前下发值。任一仍使用旧生产地址、来源不明或绑定不一致时，停止升级并保留原版本与受保护的站点状态。新连接器拒绝载入不受信任的站点授权，不会自动改写、重配或接受跨签发方续签。不得手改授权文件或清除状态。另行批准迁移前先评估撤权、业务组重审和恢复条件。
+
 1. 连接器本地生成 OpenVPN、同步客户端、夜莺 HTTPS 服务端三套独立的 P-256 密钥。请求 `/api/site-vpn/enroll` 时提交 `code`、`csrPem`、`agentCsrPem`、`ingressCsrPem`。已有配对使用新版接入码升级或重配时，另传本地保存的 VPN 标识 `expectedSiteId`，核对返回的 VPN 标识，复用已有的两份业务私钥。响应中的 `siteId` 是 VPN 标识，`siteAccess.siteId` 是独立的业务站点标识。连接器核验站点、租户、用途、CA、域名、隧道 IP 和密钥匹配后原子保存。站点私钥不会发给 GVA。
 2. 夜莺每 3 秒通过私有 Unix 套接字检查业务证书和站点通道密钥。授权同步使用双向 TLS，独立于 OIDC。配对、续期和恢复旧配对均忽略旧版登录字段，不改动本地登录入口。站点的 `issuer` 标识身份来源，`issuerTarget` 仅用于网络转发。
 3. 在「致慧云端接入」核对业务站点 ID、证书和授权同步状态。需要网页登录时，在「单点登录管理」的 OIDC 配置中填写与本站匹配的 HTTPS 签发者 `SsoAddr`。院内客户端使用 `ClientId`、`ClientSecret` 和以 `/callback` 结尾的 `RedirectURL`。建议使用 HTTPS。可信内网允许使用私有 IPv4 地址的 HTTP 回调，例如 `http://192.168.0.30:17000/callback`。请从同一协议、地址和端口登录，并在 Keycloak 登记完全一致的回调地址。远程客户端使用独立的 `RemoteClientId`、`RemoteClientSecret`，在同一签发方登记 `{remoteOrigin}/site/v17/callback`。两组参数都写在 TOML 的 `[Attributes]` 之前。只提供院内凭据时远程登录保持关闭。保存或关闭后即时生效。远程网页仍须通过网关、本站授权和独立 OIDC 验证。未启用或签发者不匹配时拒绝登录。本地管理员可继续使用原登录入口。请勿把含密钥的 TOML 写入日志或工单。
@@ -56,7 +60,7 @@
 | --- | --- | --- |
 | `N9E_SITE_VPN_GVA_ORIGIN` | `https://gva.example.test` | 签发方 HTTPS 地址 |
 | `N9E_SITE_VPN_CONTROL_TARGET` | `10.10.12.1:30445` | 同步服务固定上游，仅供夜莺私有控制通道使用 |
-| `N9E_SITE_VPN_SSO_ISSUER` | `https://auth.example.test/realms/gva-local` | 必须与配对返回的发行者完全一致 |
+| `N9E_SITE_VPN_SSO_ISSUER` | `https://auth.zhiteng.net/realms/gva` | 必须与配对返回的发行者完全一致 |
 | `N9E_SITE_VPN_SSO_TARGET` | `10.10.12.1:30446` | 仅服务该 Keycloak 域名的 TLS 入口，不得配置开放代理或其他虚拟站点 |
 | `N9E_SITE_VPN_LAN_IP` | `192.168.0.30` | 主机已配置的专用内网 IPv4 地址，允许院内终端访问 TCP 443 |
 

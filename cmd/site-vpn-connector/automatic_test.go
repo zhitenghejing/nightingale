@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/pem"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,25 +43,58 @@ func TestVPNRouteConstraints(t *testing.T) {
 	}
 }
 
+const (
+	currentIssuer = "https://auth.zhiteng.net/realms/gva"
+	retiredIssuer = "https://auth.ztservice.cn:2443/realms/gva"
+)
+
 func TestProductionIssuerConstraints(t *testing.T) {
+	for _, issuer := range []string{currentIssuer, "https://auth.example.test/realms/gva-local", "https://test.invalid:8443/nested/realms/gva-local"} {
+		if !issuerURL(issuer) || (routes{trustedIssuer: issuer}).validate("") != nil {
+			t.Errorf("rejected permitted issuer %q", issuer)
+		}
+	}
 	for _, issuer := range []string{
-		"https://other.example.org/realms/gva",
-		"https://auth.ztservice.cn/realms/gva",
-		"http://auth.ztservice.cn:2443/realms/gva",
-		"https://auth.ztservice.cn:2443/realms/gva?extra=1",
-		"https://auth.ztservice.cn:2443/realms/gva#fragment",
-		"https://auth.ztservice.cn:2443/realms/other",
+		retiredIssuer, "https://auth.ztservice.cn/realms/gva",
+		"https://auth.zhiteng.net:443/realms/gva", "https://auth.zhiteng.net:2443/realms/gva",
+		"https://auth.zhiteng.net.evil.invalid/realms/gva", "https://AUTH.zhiteng.net/realms/gva",
+		"https://user@auth.zhiteng.net/realms/gva", "https://auth.zhiteng.net./realms/gva",
+		"https://auth.zhiteng.net/nested/realms/gva", "https://auth.zhiteng.net/realms/other",
+		"http://auth.zhiteng.net/realms/gva", "https://auth.zhiteng.net/realms/%67va",
+		"https://127.0.0.1/realms/gva-local", "https://auth.zhiteng.net//realms/gva-local",
+		currentIssuer + "/", currentIssuer + "?extra=1", currentIssuer + "#fragment", currentIssuer + "2",
 	} {
-		if issuerURL(issuer) {
+		if issuerURL(issuer) || (routes{trustedIssuer: issuer}).validate("") == nil {
 			t.Errorf("accepted unexpected issuer %q", issuer)
 		}
+	}
+}
+
+func TestRetiredIssuerBeforeKeyCreation(t *testing.T) {
+	dir := t.TempDir()
+	raw, err := json.Marshal(credential{GVAOrigin: "https://example.test", SiteAccess: &sitevpn.Access{Issuer: retiredIssuer}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, credentialName)
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = newConnector(connectorSettings{directory: dir, port: "8443"}); err == nil {
+		t.Fatal("retired issuer accepted")
+	}
+	if _, err = os.Stat(filepath.Join(dir, privateKeyName)); !os.IsNotExist(err) {
+		t.Fatal("created a key before rejecting stored issuer")
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, raw) {
+		t.Fatal("rewrote old pairing")
 	}
 }
 
 func TestAutomaticPairUpgrade(t *testing.T) {
 	for _, issuer := range []string{
 		"https://auth.example.org/realms/gva-local",
-		"https://auth.ztservice.cn:2443/realms/gva",
+		currentIssuer,
 	} {
 		t.Run(issuer, func(t *testing.T) { testAutomaticPairUpgrade(t, issuer) })
 	}
@@ -69,6 +104,7 @@ func testAutomaticPairUpgrade(t *testing.T, issuer string) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	root := fiveYearRoot(t, time.Now().AddDate(1, 0, 0))
+	var retired atomic.Bool
 	service := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var f map[string]string
 		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&f) != nil {
@@ -110,6 +146,9 @@ func testAutomaticPairUpgrade(t *testing.T, issuer string) {
 			}
 			a = siteProfile(t, f, expiry, root)
 			a["issuer"] = issuer
+			if retired.Load() {
+				a["issuer"] = retiredIssuer
+			}
 			a["vpnSubnet"] = "10.253.17.0/24"
 			a["controlTarget"] = "10.253.17.1:443"
 			a["issuerTarget"] = "10.253.17.1:444"
@@ -145,6 +184,16 @@ func testAutomaticPairUpgrade(t *testing.T, issuer string) {
 	initial, err := newConnector(fresh)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if issuer == currentIssuer {
+		retired.Store(true)
+		if initial.pair(ctx, sitevpn.PairRequest{Code: "C" + req.Code[1:]}) != "enrollment_rejected" || initial.installed() != nil {
+			t.Fatal("accepted retired enrollment")
+		}
+		if _, err := os.Stat(filepath.Join(fresh.directory, credentialName)); !os.IsNotExist(err) {
+			t.Fatal("published retired enrollment")
+		}
+		retired.Store(false)
 	}
 	if problem := initial.pair(ctx, sitevpn.PairRequest{Code: "C" + req.Code[1:]}); problem != "" {
 		t.Fatalf("fresh enrollment failed: %s", problem)
@@ -201,6 +250,51 @@ func testAutomaticPairUpgrade(t *testing.T, issuer string) {
 		if _, err := c.dialSite(ctx, route, c.installed().Access); err == nil || err.Error() != "VPN route unavailable" {
 			t.Fatal("disconnected route did not fail closed")
 		}
+	}
+	if issuer == currentIssuer {
+		path := filepath.Join(dir, credentialName)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		retired.Store(true)
+		c.renew(ctx)
+		if c.appliedStatus().Problem != "renewal_failed" {
+			t.Fatal("retired renewal not rejected")
+		}
+		if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, raw) {
+			t.Fatal("rejected renewal changed persisted pairing")
+		}
+		retired.Store(false)
+		legacy := settings
+		legacy.directory = t.TempDir()
+		keyBytes, err := os.ReadFile(filepath.Join(dir, privateKeyName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(legacy.directory, privateKeyName), keyBytes, 0600); err != nil {
+			t.Fatal(err)
+		}
+		old := bytes.ReplaceAll(raw, []byte(currentIssuer), []byte(retiredIssuer))
+		if bytes.Equal(raw, old) {
+			t.Fatal("fixture lacks issuer")
+		}
+		if err = os.WriteFile(filepath.Join(legacy.directory, credentialName), old, 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, pin := range []string{"", currentIssuer, retiredIssuer} {
+			legacy.routes.trustedIssuer = pin
+			if _, err = newConnector(legacy); err == nil {
+				t.Fatal("reopened retired pairing")
+			}
+		}
+		for file, want := range map[string][]byte{privateKeyName: keyBytes, credentialName: old} {
+			b, err := os.ReadFile(filepath.Join(legacy.directory, file))
+			if err != nil || !bytes.Equal(b, want) {
+				t.Fatal("retired pairing changed")
+			}
+		}
+		c = open()
 	}
 	c.renew(ctx)
 	if open().installed().Access.IssuerTarget != "10.253.17.1:445" {
