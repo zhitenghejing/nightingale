@@ -1,0 +1,42 @@
+{
+  "app": {
+    "config": "sha256:0416f48756074f75a90d5cbbfd73c688edebfce389c5e01387d959931551579f",
+    "id": "sha256:e352f47778aafb6c1bbc1172ec8419dc22327c51d8104119bfef86b61c0c2bb6",
+    "tag": "local/n9e-app:80972cfe"
+  },
+  "collector": {
+    "config": "sha256:e269ab909ef484ceefdb947ee40e8a5408c4aa26fef8b244d8ff45fd52bad9ae",
+    "id": "sha256:1edcab859c28bdfe304d4a5fbc7238442dda9e63986b2ac1ba3aa64d03ac6467",
+    "tag": "local/n9e-collector:80972cfe"
+  },
+  "db": {
+    "config": "sha256:79bd7c99e923138f136f8009d6bffa66e21e9d4fda5c0c561b00fc9c90cfe537",
+    "id": "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24",
+    "tag": "local/n9e-pg:80972cfe"
+  },
+  "original-vpn": {
+    "config": "sha256:2e8176e2c71dc87ce7eaf539f87429e5514246aefcdf98b4782791156d104536",
+    "id": "sha256:f1e9a306ab01ca3bc6456bc79607c362060c087e8a1d1bade822f9d652df09ff",
+    "tag": "local/n9e-site-vpn:80972cfe"
+  },
+  "prometheus": {
+    "config": "sha256:876ae6bcb0d6c9190d799e82c996fbe5faecdaaa0ec84f5e7dd272c0542ea63c",
+    "id": "sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2",
+    "tag": "local/n9e-prom:80972cfe"
+  },
+  "redis": {
+    "config": "sha256:f84b0c4678011602b9b98c227a4dcd5468bf8b088b02fdd4165cb7758bad8058",
+    "id": "sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499",
+    "tag": "local/n9e-redis:80972cfe"
+  },
+  "site-vpn": {
+    "config": "sha256:8bea8b17d97b1834fb3ad4c72c90c9ae98a2603f7b83197ce323c2abefb6d1ec",
+    "id": "sha256:03e226684f024118c2c87d189625bfde79c251ef039c201f66afd859c68c704b",
+    "tag": "local/n9e-site-vpn:978f2763"
+  },
+  "web": {
+    "config": "sha256:1ae82dcc4a34bcd976195b3c4c5a6b7e569505527a1e2a28c2101e032159a5c7",
+    "id": "sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c",
+    "tag": "local/n9e-web:80972cfe"
+  }
+}
