@@ -174,8 +174,12 @@ func newConnector(settings connectorSettings) (*connector, error) {
 	if saved := c.credential.GVAOrigin; saved == "" || sitevpn.NormalizeOrigin(saved) != saved || (origin != "" && saved != origin) {
 		return nil, errors.New("restore the GVA origin for this VPN pairing")
 	}
+	// Reject incompatible persisted identities before any key initialization.
+	if a := c.credential.SiteAccess; a != nil && (!issuerURL(a.Issuer) || !c.routes.accepts(a)) {
+		return nil, errors.New("stored VPN issuer is not trusted; preserve the pairing and review migration")
+	}
 	c.key, err = readOrCreateKey(c.directory)
-	if err != nil || !c.routes.accepts(c.credential.SiteAccess) || c.credential.validate(c.key, time.Now(), false) != nil {
+	if err != nil || c.credential.validate(c.key, time.Now(), false) != nil {
 		return nil, errors.New("stored VPN credentials do not match a valid site key")
 	}
 	c.generation = 1

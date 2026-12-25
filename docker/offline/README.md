@@ -96,6 +96,10 @@ cat /data/nightingale/initial-root
 
 全新安装默认启用托管接入。自动配对需保留空的 `SiteID`。旧版升级保留原配置，如原来设置了 `[Center.SiteAccess]` 的 `Enable = false`，需改为 `true` 才能启用托管接入。已指定站点 ID 的静态配置优先，配置异常时不会切换到其他站点。请将数据目录中的 `data/collection-keys.json` 与数据库一起备份，已有加密采集数据时必须沿用原密钥。
 
+生产环境仅信任完整签发方 `https://auth.zhiteng.net/realms/gva`，显式添加端口（包括 443）、尾斜线或其他路径均会被拒绝。原有以 `/realms/gva-local` 结尾的 HTTPS 测试规则仅供隔离试验。常规安装的 `N9E_SITE_VPN_SSO_ISSUER` 默认留空，不会跳过对下发签发方的校验。启用固定身份转发或院内代理时必须显式固定签发方，转发目标不能替代签发方。
+
+升级前由获准运维分别核对配置、已安装的站点授权和中控当前下发值。任一仍使用旧生产地址、来源不明或绑定不一致时，停止升级并保留原版本与受保护的站点状态。新连接器拒绝载入不受信任的站点授权，不会自动改写、重配或接受跨签发方续签。不得手改授权文件或清除状态。另行批准迁移前先评估撤权、业务组重审和恢复条件。
+
 ### 可选的院内统一登录代理
 
 若院内终端不能访问互联网，但站点连接器可以访问中控和 VPN，可启用专用 TLS 代理。安装后将下列示例值替换为获准使用的中控地址、Keycloak 发行者、两个固定上游和本机专用内网 IPv4 地址，逐项加入安装目录中的 `.env`，保留已有配置。无需填写 OIDC 密钥、用户密码、接入码或证书私钥。
@@ -103,7 +107,7 @@ cat /data/nightingale/initial-root
 ```bash
 N9E_SITE_VPN_GVA_ORIGIN=https://gva.example.test
 N9E_SITE_VPN_CONTROL_TARGET=10.10.12.1:30445
-N9E_SITE_VPN_SSO_ISSUER=https://auth.example.test/realms/gva-local
+N9E_SITE_VPN_SSO_ISSUER=https://auth.zhiteng.net/realms/gva
 N9E_SITE_VPN_SSO_TARGET=10.10.12.1:30446
 N9E_SITE_VPN_LAN_IP=192.168.0.30
 ```
