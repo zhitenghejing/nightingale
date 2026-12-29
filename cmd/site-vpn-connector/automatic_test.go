@@ -44,6 +44,11 @@ func TestVPNRouteConstraints(t *testing.T) {
 func TestProductionIssuerConstraints(t *testing.T) {
 	for _, issuer := range []string{
 		"https://other.example.org/realms/gva",
+		"https://auth.zhiteng.net:2443/realms/gva",
+		"https://auth.zhiteng.net.evil.example/realms/gva",
+		"http://auth.zhiteng.net/realms/gva",
+		"https://auth.zhiteng.net/realms/gva?extra=1",
+		"https://auth.zhiteng.net/realms/other",
 		"https://auth.ztservice.cn/realms/gva",
 		"http://auth.ztservice.cn:2443/realms/gva",
 		"https://auth.ztservice.cn:2443/realms/gva?extra=1",
@@ -59,6 +64,7 @@ func TestProductionIssuerConstraints(t *testing.T) {
 func TestAutomaticPairUpgrade(t *testing.T) {
 	for _, issuer := range []string{
 		"https://auth.example.org/realms/gva-local",
+		"https://auth.zhiteng.net/realms/gva",
 		"https://auth.ztservice.cn:2443/realms/gva",
 	} {
 		t.Run(issuer, func(t *testing.T) { testAutomaticPairUpgrade(t, issuer) })

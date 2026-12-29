@@ -4,6 +4,15 @@ umask 077
 cd "$(dirname "$0")"
 data=${1:-/data/nightingale}
 listen=${2:-0.0.0.0}
+issuer=${3:-}
+if [[ -z $issuer && -f oidc-default ]]; then
+  issuer=$(cat oidc-default)
+fi
+issuer=${issuer:-off}
+case "$issuer" in
+  off|https://auth.zhiteng.net/realms/gva|https://auth.ztservice.cn:2443/realms/gva) ;;
+  *) echo 'OIDC 参数无效，请填写 off 或安装手册中的完整签发地址' >&2; exit 1 ;;
+esac
 [[ $data =~ ^/[a-zA-Z0-9_/-]+$ && $listen =~ ^[0-9.]+$ && ! -e "$data" && ! -e .env ]] || { echo '需要全新数据目录及空配置'; exit 1; }
 mkdir -m700 -p "$data/config"
 chmod 700 "$data"
@@ -15,6 +24,7 @@ cat >.env <<ENV
 DATA=$data
 BUILD=$(head -c8 VERSION)
 LISTEN=$listen
+OFFLINE_OIDC_ISSUER=$issuer
 PG_ADMIN=$(secret 24)
 PG_APP=$app
 REDIS_PASS=$redis

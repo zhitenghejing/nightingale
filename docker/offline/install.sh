@@ -27,7 +27,13 @@ while read -r image arch digest; do
   [[ $arch == amd64 && $(docker image inspect --format '{{.Architecture}} {{.Id}}' "$image") == "$arch $digest" ]] || { echo "镜像不匹配 $image"; exit 1; }
 done <images.txt
 if [[ ! -e .env ]]; then
-  bash prepare.sh "${1:-/data/nightingale}" "${2:-0.0.0.0}"
+  bash prepare.sh "${1:-/data/nightingale}" "${2:-0.0.0.0}" "${3:-}"
+elif [[ -n ${3:-} ]]; then
+  echo '已有 .env，保留现有网络选择。请按安装手册调整出口。' >&2
+  exit 1
 fi
 bash manage.sh init
-echo '安装验证完成。root 初始密码见数据目录 initial-root，请及时更换。'
+echo '基础监控安装验证完成。root 初始密码见数据目录 initial-root，请及时更换。'
+if ! bash manage.sh oidc-check; then
+  echo '警告：OIDC 未通过验证。基础监控已运行，请检查出口和认证服务后执行 bash manage.sh oidc-check，勿重复安装。' >&2
+fi

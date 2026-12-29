@@ -64,8 +64,9 @@ func issuerURL(value string) bool {
 		strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
 		return false
 	}
-	// Keep the production realm scoped to its exact issuer, including the port.
-	if value != "https://auth.ztservice.cn:2443/realms/gva" && !strings.HasSuffix(u.Path, "/realms/gva-local") {
+	// Only the two exact production issuer URLs may use the gva realm.
+	if value != "https://auth.ztservice.cn:2443/realms/gva" &&
+		value != "https://auth.zhiteng.net/realms/gva" && !strings.HasSuffix(u.Path, "/realms/gva-local") {
 		return false
 	}
 	_, err = netip.ParseAddr(u.Hostname())
