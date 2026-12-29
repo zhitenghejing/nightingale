@@ -1,0 +1,9 @@
+# Only app needs outbound HTTPS for browser login. No new published ports.
+services:
+  app:
+    networks:
+      - oidc-out
+networks:
+  oidc-out:
+    name: n9e-oidc-egress
+    driver: bridge

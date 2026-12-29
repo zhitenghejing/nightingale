@@ -61,7 +61,12 @@ func lanOrigin(value string) bool {
 func issuerURL(value string) bool {
 	u, err := url.Parse(value)
 	if err != nil || u.Scheme != "https" || sitevpn.NormalizeOrigin("https://"+u.Host) == "" || value != "https://"+u.Host+u.Path ||
-		!strings.HasSuffix(u.Path, "/realms/gva-local") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		return false
+	}
+	// Only the two exact production issuer URLs may use the gva realm.
+	if value != "https://auth.ztservice.cn:2443/realms/gva" &&
+		value != "https://auth.zhiteng.net/realms/gva" && !strings.HasSuffix(u.Path, "/realms/gva-local") {
 		return false
 	}
 	_, err = netip.ParseAddr(u.Hostname())

@@ -41,13 +41,13 @@ ss -lnt | grep ':17000 ' || true
 
 ## 03　离线安装
 
-将 n9e-offline.tar.gz、n9e-offline.tar.gz.sha256 复制到目标机 /root。先对照交付记录核验摘要，再解压到新目录。全程保持断网。
+将 n9e-offline.tar.gz、n9e-offline.tar.gz.sha256 复制到目标机 /root。先对照交付记录核验摘要，再解压到新目录。安装无需联网下载组件。需要 OIDC 登录时，须允许应用访问签发服务。
 
 ```bash
 cd /root
 sha256sum -c n9e-offline.tar.gz.sha256
 mkdir -m 700 /opt/nightingale
-tar --no-same-owner -xzf n9e-offline.tar.gz -C /opt/nightingale --strip-components=1
+tar --no-same-owner --same-permissions -xzf n9e-offline.tar.gz -C /opt/nightingale --strip-components=1
 cd /opt/nightingale
 bash install.sh
 ```
@@ -58,9 +58,23 @@ bash install.sh
 bash install.sh /data/nightingale 192.168.10.20
 ```
 
+### OIDC 出站网络
+
+新装优先使用第三个参数，其次读取随包的 `oidc-default`。通用包没有此文件时保持隔离。WH 1.3-r2 默认使用 `https://auth.zhiteng.net/realms/gva`。仅为 app 创建独立网桥 `n9e-oidc-egress`，不增加对外监听端口。网桥能访问宿主机转发策略允许的目标，若只允许访问签发服务，须在现场限制出口。启动前检查同名网络和子网冲突。
+
+| 新装需求 | 第三个参数 |
+|---|---|
+| 保持 app 隔离，跳过检查 | `off` |
+| WH 主站 | `https://auth.zhiteng.net/realms/gva` |
+| 另一生产签发地址 | `https://auth.ztservice.cn:2443/realms/gva` |
+
+例如，完全离线的新站可执行 `bash install.sh /data/nightingale 192.168.10.20 off`。打包时可用 `N9E_OFFLINE_OIDC_ISSUER` 指定上述默认值。新装将选择写入 `.env` 的 `OFFLINE_OIDC_ISSUER`，旧实例未设置时保留原有网络。后续请用 `manage.sh` 管理服务，它会按配置加载 `oidc.yaml`。单独使用基础 compose.yaml 重建 app 会丢失出口。
+
+安装后会从 app 内校验 HTTPS 发现文档、issuer 和同源 JWKS 公钥。失败会显示警告，保留基础监控。先核对 DNS、网关、端口及证书，再执行 `bash manage.sh oidc-check`。断网安装后可在网络恢复时复查。此检查不写入登录配置，仍需在单点登录管理中填写匹配的签发地址和本站客户端凭据，完成浏览器登录验收。
+
 安装程序先验证内部 SHA-256 清单。未安装 Docker 时，使用包内静态 Docker 29.10.2 和 n9e-engine.service。缺少 ip 或 iptables 时，使用系统自带腾讯公钥核验随包 RPM，仅从本地安装。Compose 2.40.3 直接从 runtime 调用，无需单独安装插件。
 
-随后载入七个镜像，生成随机凭据，初始化数据库，建立 Prometheus 数据源，启动服务并检查采集。首次启动请耐心等待。看到“安装验证完成”后继续。已经初始化的实例再次执行 install.sh 会复用配置和密码，日常启动请使用 manage.sh。
+随后载入七个镜像，生成随机凭据，初始化数据库，建立 Prometheus 数据源，启动服务并检查采集。首次启动请耐心等待。看到“基础监控安装验证完成”后核对 OIDC 检查结果。已经初始化的实例再次执行 install.sh 会复用配置和密码，日常启动请使用 manage.sh。
 
 ## 04　登录与现场验收
 

@@ -13,6 +13,49 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OfflineConfigurationTests(unittest.TestCase):
+    def test_manager_reuses_install_choice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            shutil.copy(ROOT / "docker/offline/manage.sh", bundle)
+            cli = bundle / "runtime/docker-compose"
+            cli.parent.mkdir()
+            cli.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            cli.chmod(0o700)
+            for value in ("", "off", "https://auth.zhiteng.net/realms/gva",
+                          "https://auth.ztservice.cn:2443/realms/gva"):
+                with self.subTest(value=value):
+                    (bundle / ".env").write_text("OFFLINE_OIDC_ISSUER=" + value if value else "")
+                    def run(action):
+                        return subprocess.check_output(["bash", "manage.sh", action],
+                                                       cwd=bundle, text=True).splitlines()
+                    enabled = value.startswith("https://")
+                    self.assertEqual("oidc.yaml" in run("status"), enabled)
+                    self.assertEqual("python3" in run("oidc-check"), enabled)
+
+    def test_issuer_default_override_and_isolation(self):
+        issuer = "https://auth.zhiteng.net/realms/gva"
+        for default, args, expected in [
+            (None, [], "off"), (issuer, [], issuer), (issuer, ["off"], "off"),
+            (None, [issuer], issuer), (issuer, ["http://invalid"], None),
+        ]:
+            with self.subTest(default=default, args=args), tempfile.TemporaryDirectory() as tmp:
+                bundle = Path(tmp)
+                if default:
+                    (bundle / "oidc-default").write_text(default + "\n")
+                (bundle / "VERSION").write_text("testonly")
+                for name in ("config.template", "collector.template"):
+                    (bundle / name).touch()
+                shutil.copy(ROOT / "docker/offline/prepare.sh", bundle)
+                data = bundle / "data"
+                result = subprocess.run(["bash", "prepare.sh", str(data), "127.0.0.1", *args],
+                                        cwd=bundle, capture_output=True)
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(data.exists())
+                else:
+                    self.assertEqual(result.returncode, 0)
+                    self.assertTrue("OFFLINE_OIDC_ISSUER=" + expected in (bundle / ".env").read_text().splitlines())
+
     def test_fresh_config_uses_automatic_site_and_persistent_keys(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp)
@@ -33,11 +76,13 @@ class OfflineConfigurationTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("docker"), "requires Docker Compose")
 class SiteVPNComposeTests(unittest.TestCase):
-    def render(self, offline, relay, automatic=False):
+    def render(self, offline, relay, automatic=False, egress=False):
         files = (["docker/offline/compose.yaml"] if offline else
                  ["docker/compose-postgres/docker-compose.yaml", "docker/site-vpn/compose.yaml"])
         if relay:
             files.append("docker/offline/lan.yaml" if offline else "docker/site-vpn/lan.yaml")
+        if egress:
+            files.append("docker/offline/oidc.yaml")
         args = ["docker", "compose", "--env-file", "/dev/null", "--profile", "vpn", "-p", "isolated-site"]
         for file in files:
             args.extend(["-f", file])
@@ -51,6 +96,15 @@ class SiteVPNComposeTests(unittest.TestCase):
             env = {k: v for k, v in env.items() if not k.startswith("N9E_SITE_VPN_")}
         cfg = subprocess.check_output([*args, "config", "--format", "json"], cwd=ROOT, env=env, text=True)
         return json.loads(cfg)["services"]
+
+    def test_oidc_egress_only_changes_app_networks(self):
+        for relay in (False, True):
+            before = self.render(True, relay)
+            after = self.render(True, relay, egress=True)
+            self.assertEqual(set(before["app"]["networks"]), {"backend", "site-access"})
+            self.assertIn("oidc-out", after["app"]["networks"])
+            del after["app"]["networks"]["oidc-out"]
+            self.assertEqual(before, after)
 
     def test_default_offline_pairing(self):
         services = self.render(True, False, automatic=True)

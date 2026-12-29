@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 export PATH=/opt/n9e-engine/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-unset DOCKER_HOST DOCKER_CONTEXT
+unset DOCKER_HOST DOCKER_CONTEXT OFFLINE_OIDC_ISSUER
 source .env
 # Keep monitoring available on machines without TUN. Re-run start after
 # enabling the device. The app accesses only the shared control directory.
@@ -14,7 +14,51 @@ if [[ -c /dev/net/tun ]]; then
    vpn_profile+=(-f lan.yaml)
  fi
 fi
-dc(){ ./runtime/docker-compose -p n9eoffline -f compose.yaml "${vpn_profile[@]}" "$@"; }
+compose_files=(-f compose.yaml)
+case "${OFFLINE_OIDC_ISSUER:-off}" in
+  off) ;;
+  https://auth.zhiteng.net/realms/gva|https://auth.ztservice.cn:2443/realms/gva)
+    compose_files+=(-f oidc.yaml) ;;
+  *) echo '请核对 .env 的 OFFLINE_OIDC_ISSUER' >&2; exit 1 ;;
+esac
+dc(){ ./runtime/docker-compose -p n9eoffline "${compose_files[@]}" "${vpn_profile[@]}" "$@"; }
+oidc_check(){
+  if [[ ${OFFLINE_OIDC_ISSUER:-off} == off ]]; then
+    echo 'OIDC 出口未启用，跳过连通性检查'
+    return 0
+  fi
+  dc exec -T app python3 - "$OFFLINE_OIDC_ISSUER" <<'CHECK'
+import sys
+from urllib.parse import urlsplit
+import requests
+
+issuer = sys.argv[1]
+def fetch(url, stage):
+    try:
+        response = requests.get(url, timeout=(5, 8), allow_redirects=False)
+        if response.status_code != 200:
+            sys.exit(f"OIDC {stage} HTTP {response.status_code}")
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError
+        return payload
+    except requests.RequestException as err:
+        sys.exit(f"OIDC {stage} {type(err).__name__}，请检查 app 的 DNS、出站路由和 TLS 证书")
+    except ValueError:
+        sys.exit(f"OIDC {stage} 响应格式错误")
+
+doc = fetch(issuer + "/.well-known/openid-configuration", "discovery")
+if doc.get("issuer") != issuer:
+    sys.exit("OIDC issuer 与指定地址不匹配")
+jwks = doc.get("jwks_uri")
+if not isinstance(jwks, str) or urlsplit(jwks)[:2] != urlsplit(issuer)[:2]:
+    sys.exit("OIDC jwks_uri 缺失或不同源")
+keys = fetch(jwks, "JWKS").get("keys")
+if not isinstance(keys, list) or not keys:
+    sys.exit("OIDC JWKS 无签名公钥")
+print("OIDC discovery / issuer / JWKS OK", issuer)
+CHECK
+}
 vpn_check(){
  [[ -c /dev/net/tun ]] || { echo '缺少 /dev/net/tun，启用 TUN 后执行 bash manage.sh start'; return 1; }
  dc ps -a site-vpn
@@ -93,6 +137,7 @@ case ${1:-status} in
  status) dc ps -a ;;
  check) check ;;
  vpn-check) vpn_check ;;
+ oidc-check) oidc_check ;;
  logs) shift; dc logs --tail 100 "$@" ;;
  backup)
   dest=${2:?需要备份文件绝对路径}
@@ -104,5 +149,5 @@ case ${1:-status} in
   mv "$dest.part" "$dest"
   sha256sum "$dest" > "$dest.sha256" ;;
  down) dc down -t 90 ;;
- *) echo 'start stop restart status logs check vpn-check backup down'; exit 2 ;;
+ *) echo 'start stop restart status logs check vpn-check oidc-check backup down'; exit 2 ;;
 esac
