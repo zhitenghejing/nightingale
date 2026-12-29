@@ -105,6 +105,7 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
         <Tabs.TabPane key='metrics' tab={t('profile_metrics')}>
           <Table className='device-detail-metrics' rowKey='key' dataSource={data.metrics.map((metric, index) => ({ ...metric, key: index }))} pagination={false} size='small' locale={{ emptyText: <Empty description={t('device_no_metrics')} /> }} columns={[
             { title: t('profile_metric_name'), dataIndex: 'name', render: (value) => t(value, { defaultValue: value }) },
+            ...(data.metrics.some((m) => m.standard_code) ? [{ title: '标准指标编码', dataIndex: 'standard_code', render: (code: string) => <code style={{ overflowWrap: 'anywhere' }}>{code}</code> }] : []),
             { title: t('profile_expression'), dataIndex: 'expression' }, { title: t('profile_unit'), dataIndex: 'unit' }, { title: t('profile_note'), dataIndex: 'note' },
           ]} />
         </Tabs.TabPane>
@@ -113,7 +114,9 @@ export default function DeviceDetail({ id, target, onClose, onChanged, editable 
           <Table className='device-detail-rules' rowKey='id' dataSource={data.rules} pagination={false} size='small' locale={{ emptyText: <Empty description={t('device_no_rules')} /> }} columns={[
             { title: t('device_alert_rule'), dataIndex: 'name', render: (value, rule) => <a href={`/alert-rules/edit/${rule.id}`} target='_blank' rel='noreferrer'>{value}</a> },
             { title: t('device_rule_state'), dataIndex: 'disabled', width: 120, render: (value) => <Tag color={value ? 'orange' : 'green'}>{t(value ? 'disable' : 'enable')}</Tag> },
-            { title: t('device_alert_severity'), dataIndex: 'severity', width: 120, render: (value) => <DeviceSeverity severity={value} /> },
+            { title: t('device_alert_severity'), dataIndex: 'severity', width: 165, render: (value, rule) => (
+              <Space direction='vertical' size={2}>{(rule.severities?.length ? rule.severities : [value]).map((severity) => <DeviceSeverity key={severity} severity={severity} />)}</Space>
+            ) },
             { title: t('device_rule_source'), dataIndex: 'source', width: 160, render: (value) => t(`device_rule_source_${value}`) },
           ]} />
         </Tabs.TabPane>

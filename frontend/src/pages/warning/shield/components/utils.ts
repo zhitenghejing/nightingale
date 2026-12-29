@@ -1,3 +1,4 @@
+import { severities as alertLevels } from '@/utils/alertSeverity';
 import moment from 'moment';
 import _ from 'lodash';
 
@@ -40,7 +41,7 @@ export const formatMuteTag = (tag?: MuteTagItem): string => {
  * 事件等级摘要，如 `S1/S2`；全选或为空时返回空字符串
  */
 export const formatSeverities = (severities?: number[]): string => {
-  if (!_.isArray(severities) || _.isEmpty(severities) || _.size(severities) >= 3) return '';
+  if (!_.isArray(severities) || _.isEmpty(severities) || _.size(severities) >= alertLevels.length) return '';
   return _.map(_.sortBy(severities), (item) => `S${item}`).join('/');
 };
 
@@ -52,7 +53,7 @@ export const isMuteScopeUnlimited = (values?: { tags?: MuteTagItem[]; datasource
   const hasTags = _.some(values?.tags, (tag) => !!tag?.key);
   const hasDatasource = !_.isEmpty(values?.datasource_ids) && !_.includes(values?.datasource_ids, 0);
   // 级别未全选也是一种筛选，全选（默认值）时才算没收敛
-  const hasSeverityFilter = !_.isEmpty(values?.severities) && _.size(values?.severities) < 3;
+  const hasSeverityFilter = !_.isEmpty(values?.severities) && _.size(values?.severities) < alertLevels.length;
   return !hasTags && !hasDatasource && !hasSeverityFilter;
 };
 

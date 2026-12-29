@@ -72,7 +72,10 @@ func (s *Store) EnsureBuiltinCatalog() error {
 		if err := migrateLinuxSSHLogo(tx); err != nil {
 			return err
 		}
-		return s.migrateHostCatalog(tx, linuxSNMP)
+		if err := s.migrateHostCatalog(tx, linuxSNMP); err != nil {
+			return err
+		}
+		return s.migrateAlertSources(tx)
 	})
 }
 
@@ -151,6 +154,7 @@ func (s *Store) installBuiltinCatalog(tx *gorm.DB, template builtinCatalogTempla
 }
 
 func prepareBuiltinRelease(tx *gorm.DB, row *models.MonitorCatalog, template builtinCatalogTemplate, definition CatalogDefinition) error {
+	standardizeMetrics(template.ident, definition.Pack.Metrics)
 	definition.Pack.ComponentID = row.ComponentID
 	if template.version > 0 {
 		doc, err := documentFromDraft(definition, row.ComponentID)

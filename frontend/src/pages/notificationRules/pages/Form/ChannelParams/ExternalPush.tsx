@@ -1,3 +1,5 @@
+import SeverityLabel from '@/components/SeverityLabel';
+import { severities } from '@/utils/alertSeverity';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Radio, Select, Space, Table, Tag } from 'antd';
 import { FormListFieldData } from 'antd/lib/form/FormList';
@@ -9,7 +11,7 @@ import ExternalPushFields from '@/pages/notificationChannels/ExternalPushFields'
 import LegacyEditor from './ExternalPushLegacy';
 
 const VERSION = 'event_labels_v1';
-const defaultLevels = { '1': '灾难', '2': '严重', '3': '警告' };
+const defaultLevels = { '1': '灾难', '2': '严重', '3': '警告', '4': '一般' };
 const levels = ['灾难', '严重', '警告', '一般'];
 interface LabelSource { label: string; required: boolean }
 interface Preview { payload: Record<string, string>; omitted_tags: { label: string; reason: string }[]; recovery_pending: boolean }
@@ -43,8 +45,8 @@ function LevelMap({ value = '{}', onChange }: { value?: string; onChange?: (valu
   let map: Record<string, string>;
   try { map = JSON.parse(value); if (!map || Array.isArray(map) || typeof map !== 'object') throw new Error(); }
   catch { return <Alert type='error' message={t('external.labels.invalid_levels')} />; }
-  return <Space wrap>{['1', '2', '3'].map((key) => <span key={key} className='inline-flex gap-1 items-center'>
-    {key} → <Select aria-label={`level ${key}`} value={map[key]} style={{ width: 80 }} options={levels.map((label) => ({ value: label, label }))} onChange={(next) => onChange?.(JSON.stringify({ ...map, [key]: next }))} />
+  return <Space wrap>{severities.map(String).map((key) => <span key={key} className='inline-flex gap-1 items-center'>
+    <SeverityLabel severity={Number(key)} /> → <Select aria-label={`level ${key}`} value={map[key]} style={{ width: 80 }} options={levels.map((label) => ({ value: label, label }))} onChange={(next) => onChange?.(JSON.stringify({ ...map, [key]: next }))} />
   </span>)}</Space>;
 }
 
@@ -97,7 +99,7 @@ export default function ExternalPush({ field }: { field: FormListFieldData }) {
     { key: 'problemTime', auto: true, mode: t('external.labels.auto'), editor: automatic('problemTime') },
     { key: 'recoveryTime', auto: true, mode: t('external.labels.auto'), editor: automatic('recoveryTime') },
     { key: 'triggerName', auto: true, mode: t('external.labels.auto'), editor: automatic('triggerName') },
-    { key: 'level', mode: t('external.labels.level_mode'), editor: <><p className='text-soft text-xs'>{t('external.labels.level_notice')}</p><Form.Item className='mb-0' name={[field.name, 'params', 'level_map']} rules={[{ required: true }, { validator: async (_, value) => { if (!isNew) return; let map; try { map = JSON.parse(value); } catch { throw Error(t('external.labels.invalid_levels')); } if (!map || ['1', '2', '3'].some((key) => !levels.includes(map[key]))) throw Error(t('external.labels.invalid_levels')); } }]}><LevelMap /></Form.Item></> },
+    { key: 'level', mode: t('external.labels.level_mode'), editor: <><p className='text-soft text-xs'>{t('external.labels.level_notice')}</p><Form.Item className='mb-0' name={[field.name, 'params', 'level_map']} rules={[{ required: true }, { validator: async (_, value) => { if (!isNew) return; let map; try { map = JSON.parse(value); } catch { throw Error(t('external.labels.invalid_levels')); } if (!map || (form.getFieldValue(['notify_configs', field.name, 'severities']) || [1, 2, 3]).some((key: number) => !levels.includes(map[key]))) throw Error(t('external.labels.invalid_levels')); } }]}><LevelMap /></Form.Item></> },
     { key: 'deviceTags', mode: isNew ? t('external.labels.tags_mode') : t('external.labels.legacy_source'), editor: isNew ? <Form.Item className='mb-0' name={[field.name, 'params', 'device_tags_labels']} rules={[{ validator: async (_, value) => { const list = readLabels(value); if (!list?.length || list.length > 64 || list.some((x) => !x.label.trim() || x.label !== x.label.trim()) || new Set(list.map((x) => x.label)).size !== list.length) throw Error(t('external.labels.invalid_list')); } }]}><TagLabels /></Form.Item> : <code>{oldValue('deviceTags')}</code> },
     { key: 'sign', auto: true, mode: t('external.labels.auto'), editor: automatic('sign') },
   ];

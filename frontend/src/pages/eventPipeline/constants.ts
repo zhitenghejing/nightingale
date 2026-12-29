@@ -56,7 +56,7 @@ export const DEFAULT_VALUES = {
 /**
  * 「事件丢弃」的一键示例片段。
  * 这些模板全部在真实后端（event-processor-tryrun）上跑通过：
- * $event.Severity 是数字 1/2/3，$event.IsRecovered 是布尔，$event.TagsMap.<标签名> 取标签值，
+ * $event.Severity 是数字 1/2/3/4，$event.IsRecovered 是布尔，$event.TagsMap.<标签名> 取标签值，
  * 多条件用 {{ if or (...) (...) }} / and 组合。改这里前请重新实测，别照着文档想当然。
  */
 export const EVENT_DROP_SNIPPETS = [

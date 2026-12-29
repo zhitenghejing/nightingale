@@ -138,7 +138,7 @@ func ruleFields(rule models.AlertRule, d models.MonitorDevice, ds int64) (map[st
 	return normalized, err
 }
 
-func sourceRuleFields(source models.BuiltinPayload, d models.MonitorDevice, ds int64) (map[string]interface{}, error) {
+func sourceRuleFields(source models.BuiltinPayload, doc templateDocument, d models.MonitorDevice, ds int64) (map[string]interface{}, error) {
 	content, err := scopeJSON(source.Content, d, ds)
 	if err != nil {
 		return nil, err
@@ -147,6 +147,7 @@ func sourceRuleFields(source models.BuiltinPayload, d models.MonitorDevice, ds i
 	if err := json.Unmarshal([]byte(content), &rule); err != nil {
 		return nil, err
 	}
+	setAlertSource(rule.RuleConfigJson, doc, source)
 	rule.Name = profileResourceName(d, source.Name) + " v" + strconv.FormatInt(d.RecordVersion, 10)
 	if err := rule.FE2DB(); err != nil {
 		return nil, err
@@ -194,7 +195,7 @@ func mergeDeviceResources(tx *gorm.DB, d models.MonitorDevice, old models.Monito
 		if desired, waiting := state.Waiting[ref.ID]; waiting {
 			current["disabled"] = float64(desired)
 		}
-		base, err := sourceRuleFields(*baseSource, old, ds)
+		base, err := sourceRuleFields(*baseSource, previous, old, ds)
 		if err != nil {
 			return out, err
 		}
@@ -203,7 +204,7 @@ func mergeDeviceResources(tx *gorm.DB, d models.MonitorDevice, old models.Monito
 		if err != nil {
 			return out, err
 		}
-		incoming, err := sourceRuleFields(*nextSource, d, ds)
+		incoming, err := sourceRuleFields(*nextSource, next, d, ds)
 		if err != nil {
 			return out, err
 		}

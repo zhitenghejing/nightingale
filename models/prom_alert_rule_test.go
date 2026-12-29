@@ -30,8 +30,8 @@ func TestConvertAlert(t *testing.T) {
 		t.Errorf("PromForDuration is expected to be 60, but got %d",
 			convJobMissing.PromForDuration)
 	}
-	if convJobMissing.Severity != models.SeverityWarning {
-		t.Errorf("Severity is expected to be %d, but got %d", models.SeverityWarning, convJobMissing.Severity)
+	if convJobMissing.Severity != models.SeverityNotice {
+		t.Errorf("Severity is expected to be %d, but got %d", models.SeverityNotice, convJobMissing.Severity)
 	}
 
 	ruleEvaluationSlow := []models.PromRule{}
@@ -56,8 +56,8 @@ func TestConvertAlert(t *testing.T) {
 		t.Errorf("PromForDuration is expected to be 180, but got %d",
 			convRuleEvaluationSlow.PromForDuration)
 	}
-	if convRuleEvaluationSlow.Severity != models.SeverityNotice {
-		t.Errorf("Severity is expected to be %d, but got %d", models.SeverityNotice, convRuleEvaluationSlow.Severity)
+	if convRuleEvaluationSlow.Severity != models.SeverityInfo {
+		t.Errorf("Severity is expected to be %d, but got %d", models.SeverityInfo, convRuleEvaluationSlow.Severity)
 	}
 
 	targetMissing := []models.PromRule{}

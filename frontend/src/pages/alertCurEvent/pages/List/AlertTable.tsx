@@ -1,3 +1,4 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
 import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useContext, useRef, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +18,7 @@ import getTextWidth from '@/utils/getTextWidth';
 
 import { ackEvents, getEvents, getEventById } from '../../services';
 import deleteAlertEventsModal from '../../utils/deleteAlertEventsModal';
-import { NS, SEVERITY_COLORS, EVENTS_TABLE_PAGESIZE_CACHE_KEY } from '../../constants';
+import { NS, EVENTS_TABLE_PAGESIZE_CACHE_KEY } from '../../constants';
 import { FilterType } from '../../types';
 import EventDetailDrawer from './EventDetailDrawer';
 import EnhancedTable from '@/components/EnhancedTable';
@@ -326,7 +327,7 @@ export default function AlertTable(props: IProps) {
         columns={columns}
         {...tableProps}
         rowClassName={(record: { hash: string; severity: number; is_recovered: number }) => {
-          const severityClassName = SEVERITY_COLORS[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+          const severityClassName = eventBorderClass(record);
           const shouldHighlight = isFullscreen && newFullscreenEventKeys.has(getEventIdentity(record));
           // 复用主题 violet-3（--fc-violet-3），明暗模式各自取值，避免硬编码色值。
           return shouldHighlight ? `${severityClassName} children:!bg-violet-300` : severityClassName;

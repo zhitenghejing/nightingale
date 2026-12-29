@@ -1,6 +1,7 @@
 package collection
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -11,16 +12,29 @@ import (
 	"gorm.io/gorm"
 )
 
-// Name is presentation metadata, read only after ownership validation. Existing
-// provider snapshots and ownership identifiers stay unchanged after a rename.
-func withDeviceName(ts prompb.TimeSeries, name string) prompb.TimeSeries {
-	labels := make([]prompb.Label, 0, len(ts.Labels)+1)
-	for _, label := range ts.Labels {
-		if label.Name != "device_name" {
-			labels = append(labels, label)
+type deviceMetadata struct {
+	name               string
+	published, current map[string]string
+}
+
+// Apply only to an authenticated sample. Remove the exact tags from the
+// running task, preserving metric dimensions and the validated ping target.
+func (m deviceMetadata) apply(ts prompb.TimeSeries, values map[string]string, ping bool) prompb.TimeSeries {
+	for k, v := range m.published {
+		if values[k] == v && !(ping && k == "target") {
+			delete(values, k)
 		}
 	}
-	labels = append(labels, prompb.Label{Name: "device_name", Value: name})
+	for k, v := range m.current {
+		if _, exists := values[k]; !exists && !reservedLabel(k) {
+			values[k] = v
+		}
+	}
+	values["device_name"] = m.name
+	labels := make([]prompb.Label, 0, len(values))
+	for k, v := range values {
+		labels = append(labels, prompb.Label{Name: k, Value: v})
+	}
 	sort.Slice(labels, func(i, j int) bool { return labels[i].Name < labels[j].Name })
 	ts.Labels = labels
 	return ts
@@ -83,6 +97,7 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 		for _, p := range probes {
 			byProbe[p.ID] = p
 		}
+		metadata := map[string]deviceMetadata{}
 		received := map[string]bool{}
 		clockErrors := map[string]bool{}
 		rejected := map[string]bool{}
@@ -132,7 +147,7 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 			if labels["collection_mode"] == "agent" {
 				owner, ok := agentOwners[labels["ident"]]
 				if ok && isPing && owner.CollectorID == collector.ID && owner.Revision == labels["collection_revision"] && owner.Address == labels["target"] && labels["collection_device_id"] == "" && labels["probe_id"] == "" {
-					out = append(out, withDeviceName(ts, owner.Ident))
+					out = append(out, deviceMetadata{name: owner.Ident}.apply(ts, labels, true))
 				}
 				continue
 			} else if labels["collection_mode"] == "managed" {
@@ -168,10 +183,26 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 					rejected[d.ID] = true
 					continue
 				}
-				if isPing {
-					if labels["target"] == d.Address {
-						out = append(out, withDeviceName(ts, d.Name))
+				if isPing && labels["target"] != d.Address {
+					continue
+				}
+				meta, ok := metadata[d.ID]
+				if !ok {
+					meta.name = d.Name
+					published, err := taskLabels(d)
+					if err != nil {
+						return err
 					}
+					if published != nil {
+						meta.published = *published
+						if err := json.Unmarshal([]byte(d.Labels), &meta.current); err != nil {
+							return err
+						}
+					}
+					metadata[d.ID] = meta
+				}
+				out = append(out, meta.apply(ts, labels, isPing))
+				if isPing {
 					continue
 				}
 				received[d.ID] = true
@@ -184,7 +215,6 @@ func (s *Store) FilterSamples(writer string, series []prompb.TimeSeries) ([]prom
 						clockErrors[d.ID] = true
 					}
 				}
-				out = append(out, withDeviceName(ts, d.Name))
 			} else if labels["collection_mode"] == "probe" {
 				if isPing {
 					continue

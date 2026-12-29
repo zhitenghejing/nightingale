@@ -47,7 +47,7 @@ type NotifyConfig struct {
 	Params     map[string]interface{} `json:"params"`      // 通知参数
 	Type       string                 `json:"type"`
 
-	Severities []int        `json:"severities"`  // 适用级别(一级告警、二级告警、三级告警)
+	Severities []int        `json:"severities"`  // 适用级别(一级告警至四级告警)
 	TimeRanges []TimeRanges `json:"time_ranges"` // 适用时段
 	LabelKeys  []TagFilter  `json:"label_keys"`  // 适用标签
 	Attributes []TagFilter  `json:"attributes"`  // 适用属性
@@ -196,7 +196,7 @@ func (c *NotifyConfig) Verify() error {
 	}
 
 	for _, severity := range c.Severities {
-		if severity < 1 || severity > 3 {
+		if !ValidAlertSeverity(severity) {
 			return errors.New("invalid severity level")
 		}
 	}

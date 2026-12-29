@@ -26,8 +26,7 @@ import { debounce } from 'lodash';
 import _ from 'lodash';
 import { strategyItem, strategyStatus } from '@/store/warningInterface';
 import { getStrategyGroupSubList, updateAlertRules } from '@/services/warning';
-import { priorityColor } from '@/utils/constant';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import SeverityLabel from '@/components/SeverityLabel';
 import { getBusinessTeamList } from '@/services/manage';
 import { CommonStateContext } from '@/App';
 import usePagination from '@/components/usePagination';
@@ -151,9 +150,7 @@ const ruleModal: React.FC<props> = (props) => {
       render: (data) => {
         return _.map(data, (severity) => {
           return (
-            <Tag key={severity} color={priorityColor[severity - 1]}>
-              {getAlertSeverityName(severity)}
-            </Tag>
+            <SeverityLabel key={severity} severity={severity} filled />
           );
         });
       },

@@ -17,11 +17,12 @@ func TestAlertRuleVerify_Severity(t *testing.T) {
 		{"prometheus v1 query severity 1", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":1}]}`, false},
 		{"prometheus v1 query severity 3", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":3}]}`, false},
 		{"prometheus v1 query severity 0", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":0}]}`, true},
-		{"prometheus v1 query severity 4", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":4}]}`, true},
+		{"prometheus v1 query severity 4", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":4}]}`, false},
+		{"prometheus v1 query severity 5", models.PROMETHEUS, `{"queries":[{"prom_ql":"up == 0","severity":5}]}`, true},
 		{"prometheus legacy config severity", models.PROMETHEUS, `{"severity":2}`, false},
 		{"prometheus legacy config invalid severity", models.PROMETHEUS, `{"severity":-1}`, true},
 		{"unused legacy severity may remain zero", models.PROMETHEUS, `{"severity":0,"queries":[{"prom_ql":"up == 0","severity":2}]}`, false},
-		{"unused legacy severity cannot be another invalid value", models.PROMETHEUS, `{"severity":4,"queries":[{"prom_ql":"up == 0","severity":2}]}`, true},
+		{"unused legacy severity cannot be another invalid value", models.PROMETHEUS, `{"severity":5,"queries":[{"prom_ql":"up == 0","severity":2}]}`, true},
 		{"prometheus v2 trigger severity", models.PROMETHEUS, `{"version":"v2","triggers":[{"exp":"$A > 0","severity":1}]}`, false},
 		{"prometheus v2 invalid trigger severity", models.PROMETHEUS, `{"version":"v2","triggers":[{"exp":"$A > 0","severity":9}]}`, true},
 		{"host trigger severity", models.HOST, `{"triggers":[{"severity":3}]}`, false},
@@ -29,7 +30,7 @@ func TestAlertRuleVerify_Severity(t *testing.T) {
 		{"enabled nodata trigger severity", models.CLICKHOUSE, `{"nodata_trigger":{"enable":true,"severity":2}}`, false},
 		{"enabled nodata trigger invalid severity", models.CLICKHOUSE, `{"nodata_trigger":{"enable":true,"severity":0}}`, true},
 		{"disabled nodata trigger may retain zero", models.CLICKHOUSE, `{"nodata_trigger":{"enable":false,"severity":0}}`, false},
-		{"enabled anomaly trigger invalid severity", models.CLICKHOUSE, `{"anomaly_trigger":{"enable":true,"severity":4}}`, true},
+		{"enabled anomaly trigger invalid severity", models.CLICKHOUSE, `{"anomaly_trigger":{"enable":true,"severity":5}}`, true},
 		{"empty config has no active severity", models.PROMETHEUS, `{}`, false},
 	}
 
@@ -38,7 +39,7 @@ func TestAlertRuleVerify_Severity(t *testing.T) {
 			ar := &models.AlertRule{Name: "testrule", Cate: tt.cate, RuleConfig: tt.ruleConfig}
 			err := ar.Verify()
 			if tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), "severity must be 1, 2 or 3") {
+				if err == nil || !strings.Contains(err.Error(), "severity must be 1, 2, 3 or 4") {
 					t.Fatalf("expected severity error, got: %v", err)
 				}
 				return
@@ -51,14 +52,14 @@ func TestAlertRuleVerify_Severity(t *testing.T) {
 }
 
 func TestAlertRuleVerify_LegacyTopLevelSeverity(t *testing.T) {
-	for _, severity := range []int{-1, 4} {
+	for _, severity := range []int{-1, 5} {
 		ar := &models.AlertRule{
 			Name:       "testrule",
 			Cate:       models.PROMETHEUS,
 			Severity:   severity,
 			RuleConfig: `{"queries":[{"prom_ql":"up == 0","severity":2}]}`,
 		}
-		if err := ar.Verify(); err == nil || !strings.Contains(err.Error(), "severity must be 1, 2 or 3") {
+		if err := ar.Verify(); err == nil || !strings.Contains(err.Error(), "severity must be 1, 2, 3 or 4") {
 			t.Fatalf("severity %d: expected severity error, got: %v", severity, err)
 		}
 	}
@@ -82,7 +83,7 @@ func TestAlertRuleVerify_RequiredExpressions(t *testing.T) {
 		// n9e-plus 老智能告警规则（prod=anomaly）经 AlertRuleModifyHook 迁移后的 GET 返回形态：
 		// queries 是算法输入（无 prom_ql/severity），事件 severity 由 anomaly_trigger 承载
 		{"anomaly migrated queries are exempt", models.PROMETHEUS, `{"version":"","queries":[{"ref":"A","query":"cpu_usage_active","unit":""}],"triggers":null,"anomaly_trigger":{"enable":true,"severity":2,"algorithm":"holt-winters"}}`, ""},
-		{"anomaly migrated shape still validates anomaly severity", models.PROMETHEUS, `{"queries":[{"ref":"A","query":"cpu_usage_active"}],"anomaly_trigger":{"enable":true,"severity":4}}`, "severity must be 1, 2 or 3"},
+		{"anomaly migrated shape still validates anomaly severity", models.PROMETHEUS, `{"queries":[{"ref":"A","query":"cpu_usage_active"}],"anomaly_trigger":{"enable":true,"severity":5}}`, "severity must be 1, 2, 3 or 4"},
 	}
 
 	for _, tt := range tests {
@@ -114,7 +115,7 @@ func TestAlertRuleVerify_HostRuleClassifiedByProd(t *testing.T) {
 	}{
 		{"blank cate", "", hostConfig, ""},
 		{"stale prometheus cate", models.PROMETHEUS, hostConfig, ""},
-		{"blank cate still validates trigger severity", "", `{"queries":[{"key":"group_ids","op":"==","values":[1]}],"triggers":[{"type":"target_miss","duration":60,"severity":0}]}`, "severity must be 1, 2 or 3"},
+		{"blank cate still validates trigger severity", "", `{"queries":[{"key":"group_ids","op":"==","values":[1]}],"triggers":[{"type":"target_miss","duration":60,"severity":0}]}`, "severity must be 1, 2, 3 or 4"},
 	}
 
 	for _, tt := range tests {
@@ -136,8 +137,8 @@ func TestAlertRuleVerify_HostRuleClassifiedByProd(t *testing.T) {
 
 func TestAlertRuleUpdateColumn_RejectsInvalidSeverity(t *testing.T) {
 	ar := &models.AlertRule{}
-	for _, severity := range []interface{}{float64(0), float64(4), float64(1.5), "2"} {
-		if err := ar.UpdateColumn(nil, "severity", severity); err == nil || !strings.Contains(err.Error(), "severity must be 1, 2 or 3") {
+	for _, severity := range []interface{}{float64(0), float64(5), float64(1.5), "2"} {
+		if err := ar.UpdateColumn(nil, "severity", severity); err == nil || !strings.Contains(err.Error(), "severity must be 1, 2, 3 or 4") {
 			t.Fatalf("severity %v: expected severity error, got: %v", severity, err)
 		}
 	}
@@ -296,5 +297,26 @@ func TestAlertRuleVerify_EffectiveTimeFormat(t *testing.T) {
 				t.Fatalf("expected no error, got: %v", err)
 			}
 		})
+	}
+}
+
+func TestAlertSeverityMappings(t *testing.T) {
+	for i, label := range []string{"critical", "severe", "warning", "info"} {
+		n := i + 1
+		ar := models.ConvertAlert(models.PromRule{For: "1m", Labels: map[string]string{"severity": label}}, "15s", nil, 0)
+		if ar.Severity != n {
+			t.Fatalf("imported %s as S%d", label, ar.Severity)
+		}
+		cfg := models.NotifyConfig{ChannelID: 1, Severities: []int{n}}
+		if err := cfg.Verify(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := models.NotifyConfig{ChannelID: 1, Severities: []int{5}}
+	if cfg.Verify() == nil {
+		t.Fatal("invalid S5 accepted")
+	}
+	if (&models.JSMAlertRequestConfig{}).Priority(4) != "P4" {
+		t.Fatal("missing default JSM priority for S4")
 	}
 }

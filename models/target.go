@@ -72,10 +72,13 @@ type TargetInventory struct {
 	CurrentAlerts  *TargetAlertCounts `json:"current_alerts"`
 }
 
+// TargetAlertCounts retains the original JSON keys for levels 1–3.
+// Display names come from the site's severity settings.
 type TargetAlertCounts struct {
 	Critical int `json:"critical"`
 	Warning  int `json:"warning"`
 	Info     int `json:"info"`
+	Level4   int `json:"level4"`
 }
 
 func (t *Target) TableName() string {

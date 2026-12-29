@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 import React from 'react';
 import { Alert, Select, Space, Switch, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +37,7 @@ export default function MockEventPanel({ value, onChange }: Props) {
             style={{ width: 180 }}
             value={value.severity}
             onChange={(severity) => onChange({ ...value, severity })}
-            options={_.map([1, 2, 3], (level) => ({ label: t(`common:severity.${level}`), value: level }))}
+            options={severityChoices()}
           />
         </div>
         <div className='flex items-center mb-3'>

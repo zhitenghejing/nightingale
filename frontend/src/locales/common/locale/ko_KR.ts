@@ -162,10 +162,11 @@ const ko_KR = {
       "토요일"
     ]
   },
-  "severity": {
-    "1": "1단계 알림 (Critical)",
-    "2": "2단계 알림 (Warning)",
-    "3": "3단계 알림 (Info)"
+  severity: {
+    1: '치명적',
+    2: '심각',
+    3: '경고',
+    4: '정보',
   },
   "download_json": "JSON 내려받기",
   "batch": {

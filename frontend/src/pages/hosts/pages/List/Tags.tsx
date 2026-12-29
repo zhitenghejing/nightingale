@@ -12,6 +12,7 @@ interface Props {
   bgColor?: string; // 背景颜色，仅在 type 为 'fill' 时生效
   fontColor?: string; // 字体颜色，仅在 type 为 'fill' 时生效
   data: string[];
+  getLabel?: (tag: string) => string;
   onTagClick?: (tag: string) => void;
 }
 
@@ -73,7 +74,8 @@ function calcLayout(tagWidths: number[], overflowTagWidth: number, containerWidt
 }
 
 export default function Tags(props: Props) {
-  const { type = 'outline', data, onTagClick } = props;
+  const { type = 'outline', data, getLabel, onTagClick } = props;
+  const labels = getLabel ? data.map(getLabel) : data;
   const bgColor = props.bgColor || 'var(--fc-violet-3)';
   const fontColor = props.fontColor || 'var(--fc-violet-11)';
   const containerRef = useRef<HTMLDivElement>(null);
@@ -120,7 +122,7 @@ export default function Tags(props: Props) {
     compute();
 
     return () => ro.disconnect();
-  }, [data]);
+  }, [data, getLabel]);
 
   const { visibleCount, overflowCount } = layout;
 
@@ -130,7 +132,7 @@ export default function Tags(props: Props) {
     <div ref={containerRef} className='relative overflow-hidden'>
       {/* 隐藏测量层：绝对定位不占空间，用于获取各 tag 的真实渲染宽度 */}
       <div aria-hidden className='absolute top-0 left-0 invisible pointer-events-none flex'>
-        {data.map((tag, i) => (
+        {labels.map((tag, i) => (
           <span
             key={i}
             ref={(el) => {
@@ -154,13 +156,13 @@ export default function Tags(props: Props) {
             key={i}
             className={visibleTagClass}
             style={fillStyle}
-            title={tag}
+            title={labels[i]}
             onClick={(e) => {
               e.stopPropagation();
               onTagClick?.(tag);
             }}
           >
-            {tag}
+            {labels[i]}
           </span>
         ))}
         {overflowCount > 0 && (
@@ -189,7 +191,7 @@ export default function Tags(props: Props) {
                         onTagClick?.(tag);
                       }}
                     >
-                      {tag}
+                      {labels[i]}
                     </div>
                   </div>
                 ))}

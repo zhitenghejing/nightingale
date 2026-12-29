@@ -281,10 +281,10 @@ const zh_CN = {
     basic_auth_pass_placeholder: '请输入授权密码',
   },
   event_drop: {
-    hint: '模板最终输出 true 时丢弃该事件；输出其它任何内容都会放行。可用变量：$event.Severity（1/2/3）、$event.IsRecovered、$event.RuleName、$event.TagsMap.标签名',
+    hint: '模板最终输出 true 时丢弃该事件；输出其它任何内容都会放行。可用变量：$event.Severity（1/2/3/4）、$event.IsRecovered、$event.RuleName、$event.TagsMap.标签名',
     snippets_label: '插入示例',
     snippets: {
-      severity: '丢弃 S3 提示级告警',
+      severity: '丢弃 S3 警告级告警',
       recovered: '丢弃恢复通知',
       tag: '按标签丢弃',
       rule_name: '按规则名丢弃',

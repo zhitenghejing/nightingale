@@ -268,6 +268,8 @@ func (rt *Router) targetCurrentAlerts(c *gin.Context, targets []*models.Target, 
 				target.Inventory.CurrentAlerts.Warning += count.Total
 			case 3:
 				target.Inventory.CurrentAlerts.Info += count.Total
+			case models.SeverityInfo:
+				target.Inventory.CurrentAlerts.Level4 += count.Total
 			}
 		}
 	}

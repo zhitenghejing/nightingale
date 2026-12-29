@@ -48,14 +48,13 @@ func (s *Store) processNext(ctx context.Context) (bool, error) {
 		Where("status = ? AND claim_until <= ? AND diagram_id IN (?)", Converting, now.UnixMilli(),
 			db.Model(&models.TopologyDiagram{}).Select("id").Where("deleted = ?", false))
 	var version models.TopologyVersion
-	if err := available.Session(&gorm.Session{}).First(&version).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, nil
-		}
-		return false, err
+	// Empty is a normal poll result. Keep First's primary-key ordering explicitly.
+	result := available.Session(&gorm.Session{}).Order("id").Limit(1).Find(&version)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return false, result.Error
 	}
 	token := uuid.NewString()
-	result := available.Where("id = ?", version.ID).Updates(map[string]interface{}{
+	result = available.Where("id = ?", version.ID).Updates(map[string]interface{}{
 		"claim_token": token, "claim_until": now.Add(3 * time.Minute).UnixMilli(),
 	})
 	if result.Error != nil || result.RowsAffected == 0 {

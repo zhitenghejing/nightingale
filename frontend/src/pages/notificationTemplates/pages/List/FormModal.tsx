@@ -16,6 +16,7 @@ import {
 import { useIsAuthorized } from '@/components/AuthorizationWrapper';
 import { PERM } from '@/pages/notificationChannels/constants';
 
+import { useTemplatePermissions } from '../../utils/useTemplatePermissions';
 import { NS } from '../../constants';
 import { Item } from '../../types';
 import { postItems, putItem } from '../../services';
@@ -33,6 +34,9 @@ interface IProps {
 export default function FormModal(props: IProps) {
   const { t } = useTranslation(NS);
   const { mode, visible, onOk, onCancel, data } = props;
+
+  const permissions = useTemplatePermissions(data);
+  const canSave = mode === 'edit' ? permissions.edit : permissions.add;
 
   const starterTexts: StarterTexts = {
     ruleName: t('starter.rule_name'),
@@ -215,9 +219,11 @@ export default function FormModal(props: IProps) {
         </Form.Item>
         <Form.Item>
           <Button
+            disabled={!canSave}
             type='primary'
             htmlType='submit'
             onClick={() => {
+              if (!canSave) return;
               form
                 .validateFields()
                 .then(async (values) => {

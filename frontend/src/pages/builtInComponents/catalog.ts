@@ -28,7 +28,13 @@ export interface NotificationPreset {
   message: string;
   rule_ids: number[];
 }
+export interface MetricCondition {
+  code: string;
+  operator: '>' | '>=' | '<' | '<=' | '==' | '!=';
+  threshold: number;
+}
 export interface PackResource {
+  metric_condition?: MetricCondition;
   id: number;
   name: string;
   content: string;
@@ -208,3 +214,14 @@ export function matchingEntries(entries: CatalogEntry[], categories: Category[],
     );
   });
 }
+
+export interface AlertTemplate {
+  component_id: number;
+  name: string;
+  category_path: string[];
+  version: number;
+  metrics: TemplatePack['metrics'];
+  alerts: PackResource[] | null;
+}
+
+export const getAlertTemplates = (): Promise<AlertTemplate[]> => collectionRequest('catalog?view=alert-rules');

@@ -1,20 +1,23 @@
-import React, { useContext, useRef } from 'react';
-import { Form, Space, Tooltip, Radio, Row, Col, Button } from 'antd';
+import React, { useContext, useRef, useState } from 'react';
+import { Alert, Form, Space, Tooltip, Radio, Row, Col, Button } from 'antd';
 import { QuestionCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { Trans, useTranslation } from 'react-i18next';
 import _ from 'lodash';
+import { useRequest } from 'ahooks';
 
 import PromQLInputNG from '@/components/PromQLInputNG';
-import Severity from '@/pages/alertRules/Form/components/Severity';
+import { getAlertTemplates } from '@/pages/builtInComponents/catalog';
 import Inhibit from '@/pages/alertRules/Form/components/Inhibit';
 import { FormStateContext } from '@/pages/alertRules/FormNG';
 import RadioCard from '@/pages/alertRules/FormNG/components/RadioCard';
 import FormItemLabel from '@/pages/alertRules/FormNG/components/FormItemLabel';
-import CardContainer, { CardContainerHeader } from '@/pages/alertRules/FormNG/components/CardContainer';
+
 import { IS_PLUS } from '@/utils/constant';
 import { AiButton } from '@/components/AiChatNG/FlashAiButton';
 import { buildPageFrom, getExplorerPrompts } from '@/components/AiChatNG/recommend';
 
+import SimpleQuery from './SimpleQuery';
+import { prepareTemplates } from './ruleTemplates';
 import GraphPreview from './GraphPreview';
 import PrometheusV2 from './PrometheusV2';
 import VariablesConfig from './VariablesConfig';
@@ -26,9 +29,17 @@ export default function index(props: { datasourceCate: string; datasourceValue: 
   const { datasourceValue } = props;
   const { t } = useTranslation('alertRules');
   const { i18n } = useTranslation();
-  const { disabled } = useContext(FormStateContext);
+  const { disabled, updateAllowedLeave } = useContext(FormStateContext);
   const form = Form.useFormInstance();
   const ruleConfigVersion = Form.useWatch(['rule_config', 'version']);
+  const catalog = useRequest(async () => prepareTemplates(await getAlertTemplates()), { ready: ruleConfigVersion !== 'v2' });
+  const [templateRevisions, setTemplateRevisions] = useState<Record<number, number>>({});
+
+  function onTemplateApplied(key: number) {
+    // 只重建被替换的编辑器，避免 Monaco 在外部写入时恢复失效的光标位置。
+    setTemplateRevisions((prev) => ({ ...prev, [key]: (prev[key] || 0) + 1 }));
+    updateAllowedLeave();
+  }
 
   // Prometheus v1/v2 版本切换草稿
   const versionDraftRef = useRef<{
@@ -138,84 +149,112 @@ export default function index(props: { datasourceCate: string; datasourceValue: 
         <Form.List name={['rule_config', 'queries']}>
           {(fields, { add, remove }) => (
             <div>
-              <FormItemLabel>
-                <Space>
-                  <span>{t('form_ng.queries_and_threshold')}</span>
-                  <Inhibit triggersKey='queries' />
-                </Space>
-              </FormItemLabel>
+              {catalog.error && (
+                <Alert
+                  type='warning'
+                  message='加载采集模板失败，可在高级设置中手写 PromQL。'
+                  action={
+                    <Button size='small' onClick={catalog.refresh}>
+                      重试
+                    </Button>
+                  }
+                />
+              )}
+              {!catalog.error && !catalog.loading && !catalog.data?.length && <Alert type='info' message='暂无可用模板，可在高级设置中手写 PromQL。' />}
+              {fields.length > 1 && (
+                <FormItemLabel>
+                  <Space>
+                    <span>{t('form_ng.queries_and_threshold')}</span>
+                    <Inhibit triggersKey='queries' />
+                  </Space>
+                </FormItemLabel>
+              )}
               <div>
                 {fields.map((field) => (
-                  <CardContainer key={field.key} onClose={fields.length > 1 ? () => remove(field.name) : undefined}>
-                    <CardContainerHeader>
+                  <div key={field.key} className='metric-query-card'>
+                    {fields.length > 1 && (
+                      <div className='flex items-center justify-between mb-2'>
+                        <b>查询 {field.name + 1}</b>
+                        {!disabled && (
+                          <Button type='link' danger size='small' onClick={() => remove(field.name)}>
+                            移除查询
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    <SimpleQuery field={field} disabled={disabled} multiple={fields.length > 1} templates={catalog.data || []} onChanged={() => onTemplateApplied(field.key)}>
                       <VariablesConfig prefixName={['rule_config', 'queries']} field={field} />
-                    </CardContainerHeader>
-                    <Row gutter={8} wrap={false}>
-                      <Col flex='auto' className='min-w-0'>
-                        <Form.Item
-                          {...field}
-                          name={[field.name, 'prom_ql']}
-                          validateTrigger={['onBlur']}
-                          trigger='onChange'
-                          rules={[{ required: true, message: t('promQLInput:required') }]}
-                        >
-                          <PromQLInputNG readOnly={disabled} datasourceValue={datasourceValue} showBuiltinMetrics durationVariablesCompletion={false} />
-                        </Form.Item>
-                      </Col>
-                      <Col flex='none'>
-                        <AiButton
-                          queryPageFrom={buildPageFrom({
-                            param: {
-                              datasource_type: 'prometheus',
-                              datasource_id: datasourceValue,
-                            },
-                          })}
-                          queryAction={{
-                            key: 'query_generator',
-                            param: {
-                              datasource_type: 'prometheus',
-                              datasource_id: datasourceValue,
-                            },
-                          }}
-                          promptList={getExplorerPrompts(i18n.language)}
-                          onExecuteQueryForQueryContent={(promql) => {
-                            const ruleConfig = form.getFieldValue('rule_config') || {};
-                            const queries = [...(ruleConfig.queries || [])];
-                            const queryFieldName = ruleConfigVersion === 'v2' ? 'query' : 'prom_ql';
-
-                            if (!queries[field.name]) {
-                              return;
-                            }
-
-                            queries[field.name] = {
-                              ...queries[field.name],
-                              [queryFieldName]: promql,
-                            };
-
-                            form.setFieldsValue({
-                              rule_config: {
-                                ...ruleConfig,
-                                queries,
+                      <Row gutter={8} wrap={false}>
+                        <Col flex='auto' className='min-w-0'>
+                          <Form.Item
+                            {...field}
+                            name={[field.name, 'prom_ql']}
+                            validateTrigger={['onBlur']}
+                            trigger='onChange'
+                            rules={[{ required: true, whitespace: true, message: t('promQLInput:required') }]}
+                          >
+                            <PromQLInputNG
+                              key={templateRevisions[field.key] || 0}
+                              readOnly={disabled}
+                              datasourceValue={datasourceValue}
+                              showBuiltinMetrics
+                              durationVariablesCompletion={false}
+                            />
+                          </Form.Item>
+                        </Col>
+                        <Col flex='none'>
+                          <AiButton
+                            queryPageFrom={buildPageFrom({
+                              param: {
+                                datasource_type: 'prometheus',
+                                datasource_id: datasourceValue,
                               },
-                            });
-                          }}
-                        />
-                      </Col>
-                    </Row>
-                    <ChildVariablesConfigs
-                      topPrefixName={['rule_config', 'queries']}
-                      topField={field}
-                      prefixName={['rule_config', 'queries', field.name, 'var_config', 'child_var_configs']}
-                      level={1}
-                    />
-                    <div className='mb-4'>
-                      <Severity field={field} />
-                    </div>
-                    {IS_PLUS && <AdvancedSettings field={field} />}
-                    <div className='mt-4'>
-                      <GraphPreview form={form} fieldName={field.name} />
-                    </div>
-                  </CardContainer>
+                            })}
+                            queryAction={{
+                              key: 'query_generator',
+                              param: {
+                                datasource_type: 'prometheus',
+                                datasource_id: datasourceValue,
+                              },
+                            }}
+                            promptList={getExplorerPrompts(i18n.language)}
+                            onExecuteQueryForQueryContent={(promql) => {
+                              const ruleConfig = form.getFieldValue('rule_config') || {};
+                              const queries = [...(ruleConfig.queries || [])];
+                              const queryFieldName = ruleConfigVersion === 'v2' ? 'query' : 'prom_ql';
+
+                              if (!queries[field.name]) {
+                                return;
+                              }
+
+                              queries[field.name] = {
+                                ...queries[field.name],
+                                [queryFieldName]: promql,
+                              };
+
+                              form.setFieldsValue({
+                                rule_config: {
+                                  ...ruleConfig,
+                                  queries,
+                                },
+                              });
+                              onTemplateApplied(field.key);
+                            }}
+                          />
+                        </Col>
+                      </Row>
+                      <ChildVariablesConfigs
+                        topPrefixName={['rule_config', 'queries']}
+                        topField={field}
+                        prefixName={['rule_config', 'queries', field.name, 'var_config', 'child_var_configs']}
+                        level={1}
+                      />
+                      {IS_PLUS && <AdvancedSettings field={field} />}
+                      <div className='mt-4'>
+                        <GraphPreview form={form} fieldName={field.name} />
+                      </div>
+                    </SimpleQuery>
+                  </div>
                 ))}
               </div>
               <Button
@@ -229,7 +268,7 @@ export default function index(props: { datasourceCate: string; datasourceValue: 
                 }
                 icon={<PlusOutlined />}
               >
-                {t('form_ng.queries_and_threshold')}
+                添加查询与阈值
               </Button>
             </div>
           )}

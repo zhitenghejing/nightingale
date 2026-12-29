@@ -11,6 +11,7 @@ import Markdown from '../Editor/Markdown';
 import ContentItemKey from './ContentItemKey';
 
 interface Props {
+  readOnly: boolean;
   field: FormListFieldData;
   remove: (name: number) => void;
   isEmailType: boolean;
@@ -18,7 +19,7 @@ interface Props {
 
 export default function ContentItem(props: Props) {
   const { t } = useTranslation(NS);
-  const { field, remove, isEmailType } = props;
+  const { field, remove, isEmailType, readOnly } = props;
   const fieldKey = Form.useWatch(['content', field.name, 'key']);
 
   return (
@@ -28,6 +29,7 @@ export default function ContentItem(props: Props) {
           {fieldKey === 'content' && (
             <Form.Item {...field} name={[field.name, 'value']}>
               <HTML
+                readOnly={readOnly}
                 label={
                   <Form.Item {...field} name={[field.name, 'key']} noStyle>
                     <ContentItemKey hideEdit />
@@ -39,6 +41,7 @@ export default function ContentItem(props: Props) {
           {fieldKey === 'subject' && (
             <Form.Item {...field} name={[field.name, 'value']}>
               <Text
+                readOnly={readOnly}
                 label={
                   <Form.Item {...field} name={[field.name, 'key']} noStyle>
                     <ContentItemKey hideEdit />
@@ -51,17 +54,20 @@ export default function ContentItem(props: Props) {
       ) : (
         <Form.Item {...field} name={[field.name, 'value']} rules={[{ required: true, message: t('content.value_msg') }]}>
           <Markdown
+            readOnly={readOnly}
             label={
               <Form.Item {...field} name={[field.name, 'key']} noStyle>
-                <ContentItemKey />
+                <ContentItemKey hideEdit={readOnly} />
               </Form.Item>
             }
             extra={
-              <MinusCircleOutlined
-                onClick={() => {
-                  remove(field.name);
-                }}
-              />
+              !readOnly && (
+                <MinusCircleOutlined
+                  onClick={() => {
+                    remove(field.name);
+                  }}
+                />
+              )
             }
           />
         </Form.Item>

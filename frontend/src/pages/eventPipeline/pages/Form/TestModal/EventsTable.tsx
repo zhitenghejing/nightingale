@@ -1,3 +1,5 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 import React, { useState, useContext } from 'react';
 import _ from 'lodash';
 import moment from 'moment';
@@ -12,8 +14,6 @@ import TimeRangePicker, { IRawTimeRange, parseRange } from '@/components/TimeRan
 import DatasourceSelect from '@/components/DatasourceSelect/DatasourceSelect';
 import { BusinessGroupSelectWithAll } from '@/components/BusinessGroup';
 import { getEvents } from '@/pages/historyEvents/services';
-import { SEVERITY_COLORS } from '@/pages/alertCurEvent/constants';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
 import '@/pages/event/index.less';
 
 interface Props {
@@ -127,9 +127,7 @@ export default function EventsTable(props: Props) {
             }}
             dropdownMatchSelectWidth={false}
           >
-            <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-            <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-            <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+            {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
           </Select>
           <Select
             style={{ minWidth: 60 }}
@@ -256,7 +254,7 @@ export default function EventsTable(props: Props) {
           },
         }}
         rowClassName={(record: { severity: number; is_recovered: number }) => {
-          return SEVERITY_COLORS[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+          return eventBorderClass(record);
         }}
       />
     </>

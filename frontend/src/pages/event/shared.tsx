@@ -5,7 +5,7 @@ import { deleteAlertEvents } from '@/services/warning';
 
 const { confirm } = Modal;
 
-export const SeverityColor = ['red', 'orange', 'yellow', 'green'];
+export { severityClasses as SeverityColor } from '@/utils/alertSeverity';
 export function deleteAlertEventsModal(ids: number[], onSuccess = () => {}, t) {
   confirm({
     title: t('delete_confirm.title'),

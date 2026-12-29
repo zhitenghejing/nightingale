@@ -1,3 +1,5 @@
+import SeverityLabel from '@/components/SeverityLabel';
+import { severities } from '@/utils/alertSeverity';
 import React, { useContext, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Collapse, Form, Modal, Radio, Select, Space, Spin, Steps, Tag, message } from 'antd';
 import { CheckCircleOutlined, CloseCircleOutlined, ExclamationCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
@@ -48,7 +50,7 @@ export default function TestFireModal(props: Props) {
 
   const [severity, setSeverity] = useState(2);
   // 规则里实际配置过的档位：多档位时供选择「模拟命中哪一档」，单档位时收敛为说明文字
-  const [severityOptions, setSeverityOptions] = useState<number[]>([1, 2, 3]);
+  const [severityOptions, setSeverityOptions] = useState<number[]>([...severities]);
   const [eventType, setEventType] = useState<'trigger' | 'recover'>('trigger');
   const [skipSend, setSkipSend] = useState(false);
   const [notifyRecovered, setNotifyRecovered] = useState<boolean>(true);
@@ -114,7 +116,7 @@ export default function TestFireModal(props: Props) {
     resetLocalState();
     setIsPrometheus(prometheus);
     const configured = getConfiguredSeverities(values.rule_config);
-    setSeverityOptions(configured.length > 0 ? configured : [1, 2, 3]);
+    setSeverityOptions(configured.length > 0 ? configured : [...severities]);
     setSeverity(getDefaultSeverity(values.rule_config));
     setEventType('trigger');
     setSkipSend(false);
@@ -367,7 +369,7 @@ export default function TestFireModal(props: Props) {
               {severityOptions.length === 1 ? (
                 <div>
                   <div className='mb-1 text-title'>{t('form_ng.test_fire.severity')}</div>
-                  <div className='text-soft'>{t('form_ng.test_fire.severity_single', { severity: t(`common:severity.${severityOptions[0]}`) })}</div>
+                  <div className='text-soft'><SeverityLabel severity={severityOptions[0]}>{t('form_ng.test_fire.severity_single', { severity: t(`common:severity.${severityOptions[0]}`) })}</SeverityLabel></div>
                 </div>
               ) : (
                 <div>
@@ -375,7 +377,7 @@ export default function TestFireModal(props: Props) {
                   <Radio.Group value={severity} onChange={(e) => setSeverity(e.target.value)}>
                     {_.map(severityOptions, (item) => (
                       <Radio key={item} value={item}>
-                        {t(`common:severity.${item}`)}
+                        <SeverityLabel severity={item} />
                       </Radio>
                     ))}
                   </Radio.Group>

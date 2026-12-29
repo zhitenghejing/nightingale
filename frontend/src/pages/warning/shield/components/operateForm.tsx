@@ -1,3 +1,5 @@
+import { severities as alertLevels } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -275,7 +277,7 @@ const OperateForm: React.FC<Props> = ({ detail = {}, type }: any) => {
           ...detail,
           prod: detail.prod || 'metric',
           cate: detail.cate || 'prometheus',
-          severities: detail.severities || [1, 2, 3],
+          severities: detail.severities || [...alertLevels],
           btime: detail?.btime ? moment(detail.btime * 1000) : moment(btimeDefault),
           etime: detail?.etime ? moment(detail.etime * 1000) : moment(etimeDefault),
           mute_time_type: detail?.mute_time_type || 0,
@@ -349,20 +351,7 @@ const OperateForm: React.FC<Props> = ({ detail = {}, type }: any) => {
             </Row>
             <Form.Item label={t('severities')} name='severities' tooltip={t('severities_tip')} rules={[{ required: true, message: t('severities_msg') }]}>
               <Checkbox.Group
-                options={[
-                  {
-                    label: t('common:severity.1'),
-                    value: 1,
-                  },
-                  {
-                    label: t('common:severity.2'),
-                    value: 2,
-                  },
-                  {
-                    label: t('common:severity.3'),
-                    value: 3,
-                  },
-                ]}
+                options={severityChoices()}
               />
             </Form.Item>
             <KVTags

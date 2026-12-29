@@ -20,7 +20,7 @@ describe('buildAutoName (订阅规则自动命名)', () => {
   it('优先使用订阅的告警规则名，最多取 2 个', () => {
     const input = {
       ruleNames: ['CPU 使用率过高', '内存使用率过高', '磁盘使用率过高'],
-      severities: [1, 2, 3],
+      severities: [1, 2, 3, 4],
     } as const;
 
     expect(buildAutoName(input, TEXTS)).toBe('CPU 使用率过高、内存使用率过高');
@@ -57,7 +57,7 @@ describe('buildAutoName (订阅规则自动命名)', () => {
 
   it('等级未全选时追加等级片段，全选时不追加', () => {
     expect(buildAutoName({ cateLabel: 'Host', severities: [2, 1] }, TEXTS)).toBe('Host-S1/S2');
-    expect(buildAutoName({ cateLabel: 'Host', severities: [1, 2, 3] }, TEXTS)).toBe('Host');
+    expect(buildAutoName({ cateLabel: 'Host', severities: [1, 2, 3, 4] }, TEXTS)).toBe('Host');
   });
 
   it('配置了持续时长时追加升级标识', () => {

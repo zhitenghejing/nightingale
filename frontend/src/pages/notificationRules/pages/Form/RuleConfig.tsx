@@ -1,3 +1,5 @@
+import { severities as alertLevels } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useState, useEffect } from 'react';
 import { Space, Row, Col, Form, Checkbox, Tooltip, TimePicker, Select } from 'antd';
@@ -33,10 +35,10 @@ interface Props {
   expandFiltersSignal?: { indices: number[]; ts: number } | null;
 }
 
-// 筛选条件是否偏离默认值（默认：三个级别全选且无时段/标签/属性限制）
+// 筛选条件是否偏离默认值（默认：全部级别勾选且无时段/标签/属性限制）
 function hasCustomFilters(config: any) {
   const severities = config?.severities;
-  const severitiesCustomized = _.isArray(severities) && _.size(severities) !== 3;
+  const severitiesCustomized = _.isArray(severities) && _.size(severities) !== alertLevels.length;
   return severitiesCustomized || !_.isEmpty(config?.time_ranges) || !_.isEmpty(config?.label_keys) || !_.isEmpty(config?.attributes);
 }
 
@@ -65,7 +67,7 @@ export default function NotifyConfig(props: Props) {
     const parts: string[] = [];
     if (_.isEmpty(severities)) {
       parts.push(t('notification_configuration.filters.severities_none'));
-    } else if (_.size(severities) === 3) {
+    } else if (_.size(severities) === alertLevels.length) {
       parts.push(t('notification_configuration.filters.severities_all'));
     } else {
       parts.push(_.map(_.sortBy(severities), (item) => `S${item}`).join('/'));
@@ -181,9 +183,7 @@ export default function NotifyConfig(props: Props) {
             <div className='p-3 pb-0 mb-2 rounded bg-fc-150 flex'>
               <Form.Item {...field} label={t('notification_configuration.severities')} tooltip={t('notification_configuration.severities_tip')} name={[field.name, 'severities']}>
                 <Checkbox.Group disabled={disabled}>
-                  <Checkbox value={1}>{t('common:severity.1')}</Checkbox>
-                  <Checkbox value={2}>{t('common:severity.2')}</Checkbox>
-                  <Checkbox value={3}>{t('common:severity.3')}</Checkbox>
+                  {severityChoices().map(({ value, label }) => <Checkbox key={value} value={value}>{label}</Checkbox>)}
                 </Checkbox.Group>
               </Form.Item>
             </div>

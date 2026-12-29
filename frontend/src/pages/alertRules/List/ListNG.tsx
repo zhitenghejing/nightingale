@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 import { useCanOperate } from '@/components/AuthorizationWrapper';
 import React, { useContext, useState, useEffect } from 'react';
 import { Space, Select, Input, Button, Tooltip, Tag, Modal, Switch, message } from 'antd';
@@ -28,7 +29,7 @@ import EventsDrawer, { Props as EventsDrawerProps } from '@/pages/alertRules/Lis
 import EvalRecordsDrawer, { Props as EvalRecordsDrawerProps } from '@/pages/alertRules/List/EvalRecordsDrawer';
 import { matchSearch, matchTriggerType, TRIGGER_TYPE_OPTIONS, TriggerType } from '@/pages/alertRules/List/utils';
 import { getPageFromSearch, setPageInSearch, removePageFromSearch } from '@/utils/urlPage';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import { getAlertSeverityName, severityStyle } from '@/utils/alertSeverity';
 
 interface Filter {
   cate?: string;
@@ -206,24 +207,8 @@ export default function AlertRules(props: Props) {
               data={_.sortBy(data)}
               getLabel={(severity) => `S${severity}`}
               getTooltipTitle={(severity) => (typeof severity === 'number' ? getAlertSeverityName(severity) : undefined)}
-              bgColor={(severity) => {
-                const level = Number(severity);
-                const bgColorMap: Record<number, string> = {
-                  1: 'var(--fc-red-3)',
-                  2: 'var(--fc-orange-3)',
-                  3: 'var(--fc-yellow-3)',
-                };
-                return bgColorMap[level] || 'var(--fc-gray-3)';
-              }}
-              fontColor={(severity) => {
-                const level = Number(severity);
-                const fontColorMap: Record<number, string> = {
-                  1: 'var(--fc-red-11)',
-                  2: 'var(--fc-orange-11)',
-                  3: 'var(--fc-yellow-11)',
-                };
-                return fontColorMap[level] || 'var(--fc-gray-11)';
-              }}
+              bgColor={(severity) => severityStyle(Number(severity)).backgroundColor}
+              fontColor={(severity) => severityStyle(Number(severity)).color}
             />
           );
         },
@@ -454,9 +439,7 @@ export default function AlertRules(props: Props) {
             }}
             dropdownMatchSelectWidth={false}
           >
-            <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-            <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-            <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+            {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
           </Select>
           <Input
             placeholder={t('search_placeholder')}

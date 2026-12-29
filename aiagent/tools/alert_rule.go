@@ -402,8 +402,8 @@ func createAlertRule(_ context.Context, deps *aiagent.ToolDeps, args map[string]
 	}
 
 	severity := getArgInt(args, "severity", 2)
-	if severity < 1 || severity > 3 {
-		return "", fmt.Errorf("severity must be 1 (critical), 2 (warning) or 3 (info)")
+	if !models.ValidAlertSeverity(severity) {
+		return "", fmt.Errorf("severity must be 1 (critical), 2 (severe), 3 (warning) or 4 (info)")
 	}
 
 	evalInterval := getArgInt(args, "eval_interval", 30)
@@ -793,8 +793,8 @@ func updateAlertRule(ctx context.Context, deps *aiagent.ToolDeps, args map[strin
 	severityProvided := false
 	if f, ok := getArgFloat(args, "severity"); ok {
 		sev := int(f)
-		if sev < 1 || sev > 3 {
-			return "", fmt.Errorf("severity must be 1 (critical), 2 (warning) or 3 (info)")
+		if !models.ValidAlertSeverity(sev) {
+			return "", fmt.Errorf("severity must be 1 (critical), 2 (severe), 3 (warning) or 4 (info)")
 		}
 		updated.Severity = sev
 		severityProvided = true

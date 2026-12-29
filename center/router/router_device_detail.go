@@ -19,17 +19,19 @@ import (
 )
 
 type deviceMetricInfo struct {
-	Name       string `json:"name"`
-	Expression string `json:"expression"`
-	Unit       string `json:"unit"`
-	Note       string `json:"note"`
+	StandardCode string `json:"standard_code,omitempty"`
+	Name         string `json:"name"`
+	Expression   string `json:"expression"`
+	Unit         string `json:"unit"`
+	Note         string `json:"note"`
 }
 type deviceRuleInfo struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Disabled int    `json:"disabled"`
-	Severity int    `json:"severity"`
-	Source   string `json:"source"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Disabled   int    `json:"disabled"`
+	Severity   int    `json:"severity"`
+	Severities []int  `json:"severities,omitempty"`
+	Source     string `json:"source"`
 }
 type deviceDetailView struct {
 	Target        *models.Target        `json:"target"`
@@ -192,7 +194,7 @@ func (rt *Router) targetDeviceDetail(c *gin.Context) {
 	}
 	if out.Device != nil && out.Device.Profile != nil {
 		for _, metric := range out.Device.Profile.Metrics {
-			out.Metrics = append(out.Metrics, deviceMetricInfo{Name: metric.Name, Expression: metric.Expression, Unit: metric.Unit, Note: metric.Note})
+			out.Metrics = append(out.Metrics, deviceMetricInfo{StandardCode: metric.StandardCode, Name: metric.Name, Expression: metric.Expression, Unit: metric.Unit, Note: metric.Note})
 		}
 	} else {
 		var queries map[string]string
@@ -236,7 +238,7 @@ func (rt *Router) targetDeviceDetail(c *gin.Context) {
 	}
 	ids = append(ids, eventRules...)
 	if len(ids) > 0 {
-		query := rt.Ctx.DB.Model(&models.AlertRule{}).Select("id,name,disabled,severity").Where("id IN ?", ids)
+		query := rt.Ctx.DB.Model(&models.AlertRule{}).Select("id,name,disabled,severity,prod,cate,rule_config").Where("id IN ?", ids)
 		user := c.MustGet("user").(*models.User)
 		if !user.IsAdmin() {
 			groups, e := models.MyBusiGroupIds(rt.Ctx, user.Id)
@@ -246,12 +248,16 @@ func (rt *Router) targetDeviceDetail(c *gin.Context) {
 			}
 			query = query.Where("group_id IN ?", groups)
 		}
-		if err = query.Order("id").Find(&out.Rules).Error; err != nil {
+		var rules []models.AlertRule
+		if err = query.Order("id").Find(&rules).Error; err != nil {
 			collectionReply(c, nil, err)
 			return
 		}
-		for i := range out.Rules {
-			out.Rules[i].Source = "event"
+		for i := range rules {
+			rule := &rules[i]
+			// Only expose the derived levels. RuleConfig may contain private expressions.
+			_ = rule.FillSeverities()
+			out.Rules = append(out.Rules, deviceRuleInfo{ID: rule.Id, Name: rule.Name, Disabled: rule.Disabled, Severity: rule.Severity, Severities: rule.Severities, Source: "event"})
 			for _, id := range owned {
 				if out.Rules[i].ID == id {
 					out.Rules[i].Source = "template"

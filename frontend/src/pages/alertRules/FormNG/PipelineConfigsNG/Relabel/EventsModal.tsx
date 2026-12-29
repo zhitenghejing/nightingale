@@ -1,3 +1,4 @@
+import { severityChoices } from '@/components/SeverityLabel';
 import React, { useState, useContext } from 'react';
 import _ from 'lodash';
 import moment from 'moment';
@@ -11,7 +12,6 @@ import TimeRangePicker, { IRawTimeRange, parseRange } from '@/components/TimeRan
 import DatasourceSelect from '@/components/DatasourceSelect/DatasourceSelect';
 import { BusinessGroupSelectWithAll } from '@/components/BusinessGroup';
 import { getEvents } from '@/pages/historyEvents/services';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
 
 interface Props {
   onOk: (tags: string[]) => void;
@@ -141,9 +141,7 @@ export default function EventsModal(props: Props) {
                 });
               }}
             >
-              <Select.Option value={1}>{getAlertSeverityName(1)}</Select.Option>
-              <Select.Option value={2}>{getAlertSeverityName(2)}</Select.Option>
-              <Select.Option value={3}>{getAlertSeverityName(3)}</Select.Option>
+              {severityChoices().map(({ value, label, title }) => <Select.Option key={value} value={value} title={title}>{label}</Select.Option>)}
             </Select>
             <Select
               style={{ minWidth: 60 }}

@@ -29,7 +29,7 @@ export interface Permissions {
 export interface RackAlert {
   id: string;
   rule_name: string;
-  severity: 1 | 2 | 3;
+  severity: import('@/utils/alertSeverity').AlertSeverity;
   trigger_time: number;
 }
 export class InventoryAccessDenied extends Error {}

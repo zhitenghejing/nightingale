@@ -11,6 +11,7 @@ import ContentItem from './ContentItem';
 import PreviewModal from './PreviewModal';
 
 interface Props {
+  readOnly: boolean;
   form: FormInstance<any>;
   item?: Item;
   contentRef: React.MutableRefObject<
@@ -25,7 +26,7 @@ interface Props {
 
 export default function FormCpt(props: Props) {
   const { t } = useTranslation(NS);
-  const { form, item, contentRef, onSave } = props;
+  const { form, item, contentRef, onSave, readOnly } = props;
   const [previewModalVisible, setPreviewModalVisible] = React.useState(false);
   const content = Form.useWatch(['content'], form);
   // TODO: 如果 channel ident 是 email 则 content 的 key 只能是 subject 和 content，并且 content 以 HTML 编辑器展示
@@ -39,9 +40,9 @@ export default function FormCpt(props: Props) {
             {(fields, { add, remove }) => (
               <div className={`${CN}-main-content`}>
                 {fields.map((field) => {
-                  return <ContentItem key={field.key} field={field} remove={remove} isEmailType={isEmailType} />;
+                  return <ContentItem key={field.key} field={field} remove={remove} isEmailType={isEmailType} readOnly={readOnly} />;
                 })}
-                {!isEmailType && (
+                {!isEmailType && !readOnly && (
                   <Button
                     className='mb-4'
                     type='dashed'
@@ -68,7 +69,9 @@ export default function FormCpt(props: Props) {
         <Space>
           <Button
             type='primary'
+            disabled={readOnly}
             onClick={() => {
+              if (readOnly) return;
               form.validateFields().then((values) => {
                 if (item) {
                   putItem({

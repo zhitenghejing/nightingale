@@ -18,7 +18,7 @@ import { BusinessGroupSelectWithAll } from '@/components/BusinessGroup';
 import { getAlertCards } from '@/services/warning';
 import { getDefaultValue, parseRange } from '@/components/TimeRangePicker';
 import { useParamsAiAction } from '@/components/AiChat/utils/useHook';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 
 // @ts-ignore
 import { getBrainLicense } from 'plus:/components/License/services';
@@ -388,21 +388,9 @@ const AlertCurEvent: React.FC = () => {
                               setFilterPatch({ severity: _.map(val, _.toNumber) });
                             }}
                           >
-                            <Checkbox className='py-1' value={1}>
-                              <div className='inline-block mr-2 w-[4px] h-[12px] rounded-lg event-card-circle red' />
-                              {getAlertSeverityName(1)}
-                            </Checkbox>
-                            <br />
-                            <Checkbox className='py-1' value={2}>
-                              <div className='inline-block mr-2 w-[4px] h-[12px] rounded-lg event-card-circle orange' />
-                              {getAlertSeverityName(2)}
-                            </Checkbox>
-                            <br />
-                            <Checkbox className='py-1' value={3}>
-                              <div className='inline-block mr-2 w-[4px] h-[12px] rounded-lg event-card-circle yellow' />
-                              {getAlertSeverityName(3)}
-                            </Checkbox>
-                            <br />
+                            {severityChoices().map(({value, label}) => (
+                              <div key={value}><Checkbox className='py-1' value={value}>{label}</Checkbox></div>
+                            ))}
                           </Checkbox.Group>
                         </Collapse.Panel>
                       </Collapse>

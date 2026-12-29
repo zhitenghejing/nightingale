@@ -113,12 +113,10 @@ func (s *Store) processSummary(ctx context.Context) (bool, error) {
 	}
 	now := time.Now().Unix()
 	var k models.LibraryVersion
-	err := s.visible().Where("k.state=? AND k.summary_state IN ? AND k.next_run<=? AND k.lease_until<?", "ready", []string{"pending", "retry"}, now, now).Order("k.updated_at,k.id").First(&k).Error
-	if err == gorm.ErrRecordNotFound {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
+	result := s.visible().Where("k.state=? AND k.summary_state IN ? AND k.next_run<=? AND k.lease_until<?", "ready", []string{"pending", "retry"}, now, now).Order("k.updated_at,k.id").Limit(1).Find(&k)
+	// No eligible summary is a normal idle queue, not a missing-record error.
+	if result.Error != nil || result.RowsAffected == 0 {
+		return false, result.Error
 	}
 	lease := uuid.NewString()
 	res := s.DB.Model(&k).Where("lease_until<?", now).Updates(map[string]interface{}{"lease": lease, "lease_until": now + 180})

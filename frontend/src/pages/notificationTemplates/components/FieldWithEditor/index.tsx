@@ -12,6 +12,7 @@ import { NS } from '../../constants';
 import './style.less';
 
 interface IProps {
+  readOnly?: boolean;
   label?: React.ReactNode;
   titleExtra?: React.ReactNode;
   value?: string;
@@ -36,7 +37,7 @@ export const generateRules = (limitSize) => {
 
 export default function FieldWithEditor(props: IProps) {
   const { t, i18n } = useTranslation(NS);
-  const { label, titleExtra, value, onChange, extensions, previewResult, scrolling = true } = props;
+  const { label, titleExtra, value, onChange, extensions, previewResult, scrolling = true, readOnly } = props;
 
   return (
     <div className='n9e-notification-template-content'>
@@ -45,15 +46,17 @@ export default function FieldWithEditor(props: IProps) {
           <div>
             <div className='flex items-center gap-2'>
               {label}
-              <AiButton
-                size='small'
-                queryAction={{
-                  key: 'notify_template_generator',
-                }}
-                promptList={getNotifyTplPrompts(i18n.language)}
-              >
-                {t('content.ai_generate')}
-              </AiButton>
+              {!readOnly && (
+                <AiButton
+                  size='small'
+                  queryAction={{
+                    key: 'notify_template_generator',
+                  }}
+                  promptList={getNotifyTplPrompts(i18n.language)}
+                >
+                  {t('content.ai_generate')}
+                </AiButton>
+              )}
             </div>
           </div>
           <div>{titleExtra}</div>
@@ -68,7 +71,7 @@ export default function FieldWithEditor(props: IProps) {
             {previewResult}
           </div>
         ) : (
-          <CodeMirror value={value} height='100%' extensions={extensions} onChange={onChange} />
+          <CodeMirror readOnly={readOnly} editable={!readOnly} value={value} height='100%' extensions={extensions} onChange={onChange} />
         )}
       </div>
     </div>

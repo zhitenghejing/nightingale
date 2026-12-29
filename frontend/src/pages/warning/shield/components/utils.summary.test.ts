@@ -27,7 +27,8 @@ describe('formatMuteTag', () => {
 
 describe('formatSeverities', () => {
   it('全选或为空时不展示等级', () => {
-    expect(formatSeverities([1, 2, 3])).toBe('');
+    expect(formatSeverities([1, 2, 3])).toBe("S1/S2/S3");
+    expect(formatSeverities([1, 2, 3, 4])).toBe('');
     expect(formatSeverities([])).toBe('');
     expect(formatSeverities(undefined)).toBe('');
   });
@@ -58,7 +59,7 @@ describe('isMuteScopeUnlimited', () => {
   });
 
   it('事件等级全选（默认值）不算筛选条件', () => {
-    expect(isMuteScopeUnlimited({ severities: [1, 2, 3] })).toBe(true);
+    expect(isMuteScopeUnlimited({ severities: [1, 2, 3, 4] })).toBe(true);
   });
 });
 

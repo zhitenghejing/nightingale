@@ -137,7 +137,7 @@ func TestDeviceAlertsAreExactPagedAndMatchInventoryCounts(t *testing.T) {
 func TestDeviceRulesUseExplicitBindingsAndAuthorizedCurrentEvents(t *testing.T) {
 	r, rt, d := detailFixture(t)
 	require.NoError(t, rt.Ctx.DB.Model(&models.MonitorDevice{}).Where("id = ?", d.ID).Update("profile_state", `{"rules":[{"id":80},{"id":81}]}`).Error)
-	for _, rule := range []models.AlertRule{{Id: 80, Name: "Bound template rule", GroupId: 1}, {Id: 81, Name: "Inaccessible bound rule", GroupId: 2}, {Id: 82, Name: "Linked current rule", GroupId: 1, Disabled: 1}, {Id: 83, Name: "Unrelated global rule", GroupId: 1}} {
+	for _, rule := range []models.AlertRule{{Id: 80, Name: "Bound template rule", GroupId: 1, Cate: models.PROMETHEUS, RuleConfig: `{"queries":[{"severity":4},{"severity":2},{"severity":4}]}`}, {Id: 81, Name: "Inaccessible bound rule", GroupId: 2}, {Id: 82, Name: "Linked current rule", GroupId: 1, Disabled: 1}, {Id: 83, Name: "Unrelated global rule", GroupId: 1}} {
 		require.NoError(t, rt.Ctx.DB.Create(&rule).Error)
 	}
 	require.NoError(t, rt.Ctx.DB.Create(&models.AlertCurEvent{TargetIdent: d.Ident, RuleId: 82, GroupId: 1}).Error)
@@ -145,7 +145,7 @@ func TestDeviceRulesUseExplicitBindingsAndAuthorizedCurrentEvents(t *testing.T) 
 	require.Equal(t, 200, w.Code, w.Body.String())
 	var detail struct{ Dat deviceDetailView }
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
-	require.Equal(t, []deviceRuleInfo{{ID: 80, Name: "Bound template rule", Source: "template"}, {ID: 82, Name: "Linked current rule", Disabled: 1, Source: "event"}}, detail.Dat.Rules)
+	require.Equal(t, []deviceRuleInfo{{ID: 80, Name: "Bound template rule", Severities: []int{2, 4}, Source: "template"}, {ID: 82, Name: "Linked current rule", Disabled: 1, Source: "event"}}, detail.Dat.Rules)
 }
 
 type detailProm struct {

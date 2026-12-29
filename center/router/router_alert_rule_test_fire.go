@@ -43,7 +43,7 @@ type TestFireSample struct {
 
 type AlertRuleTestFireForm struct {
 	EventType string           `json:"event_type"` // trigger | recover
-	Severity  int              `json:"severity"`   // 1 | 2 | 3
+	Severity  int              `json:"severity"`   // 1 | 2 | 3 | 4
 	Sample    *TestFireSample  `json:"sample"`     // 可选：前端从查询预览选中的真实序列
 	SkipSend  bool             `json:"skip_send"`  // true 时全链路干跑，不执行任何有外部副作用的环节
 	Config    models.AlertRule `json:"config" binding:"required"`
@@ -105,8 +105,8 @@ func (rt *Router) alertRuleTestFire(c *gin.Context) {
 	if f.Severity == 0 {
 		f.Severity = 2
 	}
-	if f.Severity < 1 || f.Severity > 3 {
-		ginx.Bomb(http.StatusBadRequest, "severity must be 1, 2 or 3")
+	if !models.ValidAlertSeverity(f.Severity) {
+		ginx.Bomb(http.StatusBadRequest, "severity must be 1, 2, 3 or 4")
 	}
 
 	if !testFireAllow(fmt.Sprintf("%d:%d", me.Id, bgid)) {

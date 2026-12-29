@@ -1,3 +1,4 @@
+import { eventBorderClass } from '@/utils/alertSeverity';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -27,7 +28,6 @@ import EnhancedTable from '@/components/EnhancedTable';
 import { parseRange } from '@/components/TimeRangePicker';
 import { getEvents } from './services';
 import { deleteAlertEventsModal } from './shared';
-import { SeverityColor } from './shared';
 
 // @ts-ignore
 import AckBtn from 'plus:/parcels/Event/Acknowledge/AckBtn';
@@ -227,7 +227,7 @@ export default function TableCpt(props: IProps) {
           actionColumn={{ title: t('common:table.operations'), width: 100 }}
           {...tableProps}
           rowClassName={(record: { severity: number; is_recovered: number }) => {
-            return SeverityColor[record.is_recovered ? 3 : record.severity - 1] + '-left-border';
+            return eventBorderClass(record);
           }}
           rowSelection={{
             selectedRowKeys: selectedRowKeys,

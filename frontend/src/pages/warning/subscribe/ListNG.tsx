@@ -10,9 +10,9 @@ import { deleteSubscribes, editSubscribe } from '@/services/subscribe';
 import { subscribeItem } from '@/store/warningInterface/subscribe';
 import RefreshIcon from '@/components/RefreshIcon';
 import { CommonStateContext } from '@/App';
-import { priorityColor } from '@/utils/constant';
+import SeverityLabel from '@/components/SeverityLabel';
 import { DatasourceSelectV3 } from '@/components/DatasourceSelect';
-import { getAlertSeverityName } from '@/utils/alertSeverity';
+import { getAlertSeverityName, severityStyle } from '@/utils/alertSeverity';
 import { strategyStatus } from '@/store/warningInterface';
 import Tags from '@/components/TableTags/Tags';
 import EmptyGuide from '@/components/EmptyGuide';
@@ -170,16 +170,8 @@ const Subscribe = (props: Props) => {
               data={data}
               getLabel={(severity) => `S${severity}`}
               getTooltipTitle={(severity) => (typeof severity === 'number' ? getAlertSeverityName(severity) : undefined)}
-              bgColor={(severity) => {
-                const level = Number(severity);
-                const bgColorMap: Record<number, string> = { 1: 'var(--fc-red-3)', 2: 'var(--fc-orange-3)', 3: 'var(--fc-yellow-3)' };
-                return bgColorMap[level] || 'var(--fc-gray-3)';
-              }}
-              fontColor={(severity) => {
-                const level = Number(severity);
-                const fontColorMap: Record<number, string> = { 1: 'var(--fc-red-11)', 2: 'var(--fc-orange-11)', 3: 'var(--fc-yellow-11)' };
-                return fontColorMap[level] || 'var(--fc-gray-11)';
-              }}
+              bgColor={(severity) => severityStyle(Number(severity)).backgroundColor}
+              fontColor={(severity) => severityStyle(Number(severity)).color}
             />
           );
         },
@@ -248,9 +240,7 @@ const Subscribe = (props: Props) => {
         render: (text: number, record: subscribeItem) => {
           if (record.redefine_severity === 1) {
             return (
-              <Tag key={text} color={priorityColor[text - 1]}>
-                S{text}
-              </Tag>
+              <SeverityLabel severity={text} filled />
             );
           }
           return '-';

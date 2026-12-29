@@ -8,8 +8,12 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
+import tomllib
 from urllib.parse import urlsplit
 
 PROVIDER = "/v1/n9e/collection/configs"
@@ -118,6 +122,48 @@ def backend_port(instance):
     return port
 
 
+def docker_command(instance, directory, name, image, uid, gid, endpoint, provider, writer, *, remote_only=False):
+    """Recreate a registered preview collector without changing its configuration."""
+    backend_port(instance)
+    if uid <= 0 or gid <= 0 or not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
+        raise ValueError("use a non-root account and a pinned local Docker image ID")
+    directory = directory.resolve()
+    binary = directory / "categraf"
+    conf = directory / "conf"
+    path = conf / "config.toml"
+    if not binary.is_file() or not os.access(binary, os.X_OK) or path.stat().st_mode & 0o077:
+        raise ValueError("collector requires an executable categraf and private config.toml")
+    config = tomllib.loads(path.read_text())
+    endpoint = private_endpoint(endpoint)
+
+    def matches(section, url_key, route, account):
+        return (section.get(url_key) == endpoint + route
+                and section.get("basic_auth_user") == account["username"]
+                and section.get("basic_auth_pass") == account["password"])
+
+    writers = config.get("writers", [])
+    heartbeat = config.get("heartbeat", {})
+    if (not matches(config.get("http_provider", {}), "remote_url", PROVIDER, provider)
+            or len(writers) != 1 or not matches(writers[0], "url", WRITER, writer)
+            or heartbeat.get("enable") != (not remote_only)
+            or (not remote_only and not matches(heartbeat, "url", HEARTBEAT, writer))):
+        raise ValueError("collector identity or bridge changed; regenerate the private config first")
+
+    # A non-root Docker --user loses effective NET_RAW on exec. Only setpriv
+    # needs SETUID and SETPCAP. Drop both before executing Categraf.
+    return [
+        "docker", "run", "--detach", "--pull=never", "--name", name, "--network", "bridge",
+        "--label", "n9e.preview.instance=" + instance.name, "--restart", "unless-stopped",
+        "--security-opt", "no-new-privileges", "--user", f"0:{gid}",
+        "--cap-drop", "ALL", "--cap-add", "NET_RAW", "--cap-add", "SETUID", "--cap-add", "SETPCAP",
+        "--mount", f"type=bind,src={binary},dst=/usr/bin/categraf,readonly",
+        "--mount", f"type=bind,src={conf},dst=/etc/categraf/conf,readonly",
+        "--entrypoint", "/usr/bin/setpriv", image, f"--reuid={uid}", "--bounding-set=-all,+net_raw",
+        "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw", "--no-new-privs",
+        "/usr/bin/categraf", "-configs=/etc/categraf/conf",
+    ]
+
+
 def bridge_handler(instance, provider_file, writer_file, *, remote_only=False):
     write_paths = {WRITER} if remote_only else {WRITER, HEARTBEAT}
 
@@ -201,11 +247,21 @@ def main():
     config.add_argument("--output", required=True, type=Path)
     serve = commands.add_parser("serve")
     serve.add_argument("--instance", required=True, type=Path, help="worktree preview instance containing manifest.json")
+    start = commands.add_parser("start", help="start a Docker collector with ICMP support")
+    start.add_argument("--instance", required=True, type=Path)
+    start.add_argument("--directory", required=True, type=Path, help="contains categraf and conf/config.toml")
+    start.add_argument("--container", required=True, help="unique Docker container name")
+    start.add_argument("--image", required=True, help="trusted local image ID with /usr/bin/setpriv")
     args = parser.parse_args()
     provider = read_account(args.provider)
     writer = read_account(args.writer)
     if args.operation == "config":
         create_config(args.name, args.endpoint, provider, writer, args.output, remote_only=args.remote_only)
+        return
+    if args.operation == "start":
+        command = docker_command(args.instance.resolve(), args.directory, args.container, args.image,
+                                 os.getuid(), os.getgid(), args.endpoint, provider, writer, remote_only=args.remote_only)
+        subprocess.run(command, check=True)
         return
     endpoint = urlsplit(args.endpoint)
     instance = args.instance.resolve()

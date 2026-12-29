@@ -48,7 +48,7 @@ func LandingCurrentAlerts(db *gorm.DB, groupIDs []int64) (LandingAlertSnapshot, 
 	}
 	events := landingAlertGroupScope(db.Model(&AlertCurEvent{}), groupIDs)
 	err = events.Select("id, rule_name, target_ident, severity, trigger_time, first_trigger_time").
-		Order("CASE WHEN severity BETWEEN 1 AND 3 THEN severity ELSE 4 END, trigger_time DESC, id DESC").
+		Order("CASE WHEN severity BETWEEN 1 AND 4 THEN severity ELSE 5 END, trigger_time DESC, id DESC").
 		Limit(5).Find(&out.Events).Error
 	return out, err
 }

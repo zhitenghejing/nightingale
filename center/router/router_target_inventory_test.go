@@ -1,6 +1,7 @@
 package router
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -33,6 +34,11 @@ func TestInventoryUsesPinnedTypeAndRealCurrentAlerts(t *testing.T) {
 		{Id: 3, TargetIdent: "", RuleId: 80, GroupId: 1, Severity: 1}, // absent() can lose ident, but owned rule is exact.
 		{Id: 4, TargetIdent: "dev-one-other", GroupId: 1, Severity: 1},
 		{Id: 5, TargetIdent: "dev-one", GroupId: 2, Severity: 1}, // not in reader's permitted business group.
+		{Id: 6, TargetIdent: "dev-one", GroupId: 1, Severity: 3},
+		{Id: 7, TargetIdent: "dev-one", GroupId: 1, Severity: 4},
+		{Id: 8, RuleId: 80, GroupId: 1, Severity: 4},
+		{Id: 9, TargetIdent: "dev-one", GroupId: 2, Severity: 4},
+		{Id: 10, TargetIdent: "dev-one", GroupId: 1, Severity: 5},
 	} {
 		require.NoError(t, rt.Ctx.DB.Create(&event).Error)
 	}
@@ -48,7 +54,9 @@ func TestInventoryUsesPinnedTypeAndRealCurrentAlerts(t *testing.T) {
 	require.Empty(t, view.DeviceBrand)
 	require.Equal(t, "snmp", view.Method)
 	require.Equal(t, "Linux", view.DeviceModel)
-	require.Equal(t, &models.TargetAlertCounts{Critical: 2, Warning: 1}, view.CurrentAlerts)
+	counts, err := json.Marshal(view.CurrentAlerts)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"critical":2,"warning":1,"info":1,"level4":2}`, string(counts))
 	require.Equal(t, "unknown", view.Reachability, "heartbeat and SNMP status must not be presented as ICMP")
 	require.Equal(t, "agent", targets[1].Inventory.Method)
 	require.Equal(t, &models.TargetAlertCounts{}, targets[1].Inventory.CurrentAlerts)

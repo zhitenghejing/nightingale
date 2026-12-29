@@ -46,6 +46,7 @@ interface IProps {
 export const FormStateContext = createContext({
   disabled: false,
   type: undefined as number | undefined,
+  updateAllowedLeave: () => {},
 });
 
 function AdvancedSettingsSection(props: {
@@ -353,6 +354,7 @@ export default function FormNG(props: IProps) {
       value={{
         disabled,
         type,
+        updateAllowedLeave,
       }}
     >
       <Form form={form} layout='vertical' disabled={disabled} className='h-full n9e-alert-rule-form-ng-container' onValuesChange={onValuesChange}>

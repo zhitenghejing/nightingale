@@ -1,3 +1,4 @@
+import SeverityLabel from '@/components/SeverityLabel';
 import React, { useContext, useEffect } from 'react';
 import _ from 'lodash';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,7 @@ import { IS_ENT } from '@/utils/constant';
 import { getN9eConfig, putN9eConfig } from './services';
 import './locale';
 import { languages, languageLabels } from '@/i18n';
-import { getDefaultAlertSeverityName } from '@/utils/alertSeverity';
+import { getDefaultAlertSeverityName, severities } from '@/utils/alertSeverity';
 
 // @ts-ignore
 import SiteSettingsPlus from 'plus:/parcels/SiteSettings';
@@ -70,9 +71,9 @@ export default function index() {
                     {languages.map((language) => (
                       <Tabs.TabPane tab={languageLabels[language]} key={language} forceRender>
                         <Row gutter={16}>
-                          {[1, 2, 3].map((severity) => (
-                            <Col span={8} key={severity}>
-                              <Form.Item name={['alert_severity_names', language, String(severity)]} label={`S${severity}`}>
+                          {severities.map((severity) => (
+                            <Col xs={24} sm={12} xl={6} key={severity}>
+                              <Form.Item name={['alert_severity_names', language, String(severity)]} label={<SeverityLabel severity={severity}>S{severity}</SeverityLabel>}>
                                 <Input placeholder={getDefaultAlertSeverityName(severity, language)} />
                               </Form.Item>
                             </Col>

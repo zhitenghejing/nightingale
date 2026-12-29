@@ -1,3 +1,5 @@
+import { severities as alertLevels } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 /*
  * Copyright 2022 Nightingale Team
  *
@@ -268,7 +270,7 @@ const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) =>
     const parts: string[] = [];
     if (_.isEmpty(severitiesValue)) {
       parts.push(t('section_summary.severities_none'));
-    } else if (_.size(severitiesValue) === 3) {
+    } else if (_.size(severitiesValue) === alertLevels.length) {
       parts.push(t('section_summary.severities_all'));
     } else {
       parts.push(_.map(_.sortBy(severitiesValue), (item) => `S${item}`).join('/'));
@@ -351,7 +353,7 @@ const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) =>
               value: _.includes(['in', 'not in'], item.func) ? item.value.split(' ') : item.value,
             };
           }),
-          severities: detail.severities || [1, 2, 3],
+          severities: detail.severities || [...alertLevels],
           redefine_severity: detail?.redefine_severity ? true : false,
           redefine_channels: detail?.redefine_channels ? true : false,
           redefine_webhooks: detail?.redefine_webhooks ? true : false,
@@ -422,20 +424,7 @@ const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) =>
               <div className='filter-settings-row-content'>
                 <Form.Item label={t('severities')} name='severities' rules={[{ required: true, message: t('severities_msg') }]}>
                   <Checkbox.Group
-                    options={[
-                      {
-                        label: t('common:severity.1'),
-                        value: 1,
-                      },
-                      {
-                        label: t('common:severity.2'),
-                        value: 2,
-                      },
-                      {
-                        label: t('common:severity.3'),
-                        value: 3,
-                      },
-                    ]}
+                    options={severityChoices()}
                   />
                 </Form.Item>
               </div>
@@ -580,9 +569,7 @@ const OperateForm: React.FC<Props> = ({ detail = {} as subscribeItem, type }) =>
                 >
                   <Form.Item name='new_severity' noStyle initialValue={2}>
                     <Radio.Group>
-                      <Radio value={1}>{t('common:severity.1')}</Radio>
-                      <Radio value={2}>{t('common:severity.2')}</Radio>
-                      <Radio value={3}>{t('common:severity.3')}</Radio>
+                      {severityChoices().map(({ value, label }) => <Radio key={value} value={value}>{label}</Radio>)}
                     </Radio.Group>
                   </Form.Item>
                 </div>

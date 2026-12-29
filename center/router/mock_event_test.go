@@ -48,7 +48,7 @@ func TestNewMockEventRecoveredHasRecoverTime(t *testing.T) {
 
 func TestNewMockEventSeverityFallback(t *testing.T) {
 	// 越界或缺省的级别一律回落到 Warning，避免把非法值透传给处理器
-	for _, in := range []int{0, -1, 4, 99} {
+	for _, in := range []int{0, -1, 5, 99} {
 		if got := newMockEvent(mockEventSpec{RuleName: "rn", Severity: in}).Severity; got != 2 {
 			t.Fatalf("severity %d => %d, want 2", in, got)
 		}
@@ -165,5 +165,12 @@ func TestBuildTemplatePreviewMockEventHasTagsMap(t *testing.T) {
 		if _, ok := e.TagsMap[key]; !ok {
 			t.Fatalf("mock event missing tag %q, TagsMap=%v", key, e.TagsMap)
 		}
+	}
+}
+
+func TestMockEventInfoSeverity(t *testing.T) {
+	e := buildPipelineTestMockEvent("zh_CN", MockEventForm{MockSeverity: 4})
+	if e.Severity != 4 || e.IsRecovered {
+		t.Fatalf("unexpected S4 severity %d, recovered %t", e.Severity, e.IsRecovered)
 	}
 }

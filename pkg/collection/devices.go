@@ -45,6 +45,7 @@ func (s *Store) validateDevice(tx *gorm.DB, scope Scope, f DeviceInput, c models
 func configFingerprint(f DeviceInput) string {
 	f.RemoteAccess = nil
 	f.Name = ""
+	f.Labels = nil
 	f.CMDBID = ""
 	f.RecordVersion = 0
 	f.UpgradeResolution = ""
@@ -276,10 +277,12 @@ func (s *Store) SaveDevice(scope Scope, id, key string, f DeviceInput) (models.M
 				return err
 			}
 		}
-		for _, cid := range sortedUnique(ids) {
-			current := collectors[cid]
-			if err := s.publish(tx, &current, scope, "device_saved"); err != nil {
-				return err
+		if old.DesiredRevision != out.DesiredRevision {
+			for _, cid := range sortedUnique(ids) {
+				current := collectors[cid]
+				if err := s.publish(tx, &current, scope, "device_saved"); err != nil {
+					return err
+				}
 			}
 		}
 		if err := tx.First(&out, "id = ?", out.ID).Error; err != nil {

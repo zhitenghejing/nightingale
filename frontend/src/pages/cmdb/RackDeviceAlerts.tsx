@@ -1,14 +1,10 @@
+import SeverityLabel from '@/components/SeverityLabel';
 import React from 'react';
-import { Alert, Table, Tag } from 'antd';
+import { Alert, Table } from 'antd';
 import moment from 'moment';
 import { Link } from 'react-router-dom';
 import { RackAlert } from './api';
 
-export const rackAlertLevels = {
-  1: { label: '一级告警', color: 'red' },
-  2: { label: '二级告警', color: 'orange' },
-  3: { label: '三级告警', color: 'gold' },
-};
 
 export default function RackDeviceAlerts({ alerts, failed }: { alerts: RackAlert[]; failed: boolean }) {
   return (
@@ -25,8 +21,8 @@ export default function RackDeviceAlerts({ alerts, failed }: { alerts: RackAlert
           columns={[
             {
               title: '告警级别',
-              width: 115,
-              render: (_, { severity }) => <Tag color={rackAlertLevels[severity].color}>{rackAlertLevels[severity].label}</Tag>,
+              width: 165,
+              render: (_, { severity }) => <SeverityLabel severity={severity} filled />,
             },
             {
               title: '告警事件',

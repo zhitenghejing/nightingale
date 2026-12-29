@@ -1,3 +1,5 @@
+import { severities } from '@/utils/alertSeverity';
+import { severityChoices } from '@/components/SeverityLabel';
 import React from 'react';
 import { Alert, Form, Modal, Checkbox, Select, message } from 'antd';
 import { useTranslation } from 'react-i18next';
@@ -44,22 +46,9 @@ export default function DeleteEventsModal(props: Props) {
     >
       <Alert className='mb-4' message={t('delete_events.alert_message')} type='warning' showIcon />
       <Form form={form} layout='vertical'>
-        <Form.Item label={t('delete_events.severities')} name='severities' initialValue={[1, 2, 3]} rules={[{ required: true }]}>
+        <Form.Item label={t('delete_events.severities')} name='severities' initialValue={[...severities]} rules={[{ required: true }]}>
           <Checkbox.Group
-            options={[
-              {
-                label: t('common:severity.1'),
-                value: 1,
-              },
-              {
-                label: t('common:severity.2'),
-                value: 2,
-              },
-              {
-                label: t('common:severity.3'),
-                value: 3,
-              },
-            ]}
+            options={severityChoices()}
           />
         </Form.Item>
         <Form.Item label={t('delete_events.timestamp')} name='month' initialValue={3} rules={[{ required: true }]}>

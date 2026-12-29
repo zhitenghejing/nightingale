@@ -1,4 +1,9 @@
 const en_US = {
+  ownership: 'Shared template · Owner team IDs: {{groups}} · Creator: {{creator}}',
+  scope_public: 'Publicly visible (saved shared template)',
+  scope_private: 'Visible to owner teams (saved shared template)',
+  readonly: 'Read only',
+
   title: 'Message templates',
   add_title: 'Add message template',
   edit_title: 'Edit message template',
@@ -65,7 +70,7 @@ const en_US = {
       RuleName: 'Rule name',
       RuleNote: 'Rule note',
       RuleHash: 'Rule hash value',
-      Severity: 'Alert level (1-3)',
+      Severity: 'Alert level (1-4)',
       Status: 'Alert status',
       PromQl: 'Alert query statement',
       PromForDuration: 'Duration (seconds)',

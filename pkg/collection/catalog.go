@@ -264,6 +264,14 @@ func (s *Store) Catalog() (CatalogView, error) {
 		if err := s.initializeOnboarding(&e); err != nil {
 			return out, err
 		}
+		// Project codes onto older releases without rewriting immutable snapshots.
+		if e.Draft.Pack != nil {
+			standardizeMetrics(e.Ident, e.Draft.Pack.Metrics)
+		}
+		standardizeMetrics(e.Ident, e.PublishedMetrics)
+		if e.Published != nil && e.Published.Definition.Pack != nil {
+			standardizeMetrics(e.Ident, e.Published.Definition.Pack.Metrics)
+		}
 		e.Draft.Reachability = DefaultReachability
 		if e.Published != nil {
 			e.Published.Definition.Reachability = DefaultReachability
@@ -290,6 +298,43 @@ func (s *Store) CatalogSummary() (CatalogView, error) {
 	}
 	return view, nil
 }
+
+// AlertTemplate excludes drafts, credentials, collection configuration and dashboards.
+type AlertTemplate struct {
+	ComponentID  uint64                  `json:"component_id"`
+	Name         string                  `json:"name"`
+	CategoryPath []string                `json:"category_path"`
+	Version      int                     `json:"version"`
+	Metrics      []models.BuiltinMetric  `json:"metrics"`
+	Alerts       []models.BuiltinPayload `json:"alerts"`
+}
+
+// Resolve all query rows from one catalog snapshot, without a detail request per template.
+func (s *Store) AlertTemplates() ([]AlertTemplate, error) {
+	view, err := s.Catalog()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AlertTemplate, 0)
+	for _, entry := range view.Entries {
+		pub := entry.Published
+		if pub == nil || entry.Disabled || entry.Onboarding.State == "disabled" || pub.Definition.Pack == nil {
+			continue
+		}
+		pack := pub.Definition.Pack
+		item := AlertTemplate{ComponentID: entry.ComponentID, Name: entry.Name, CategoryPath: pub.CategoryPath, Version: pub.Version, Alerts: pack.Alerts, Metrics: []models.BuiltinMetric{}}
+		for _, m := range pack.Metrics {
+			if m.StandardCode != "" && strings.TrimSpace(m.Expression) != "" {
+				item.Metrics = append(item.Metrics, m)
+			}
+		}
+		if len(item.Metrics)+len(item.Alerts) > 0 {
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) CatalogEntry(id uint64) (CatalogEntry, error) {
 	view, err := s.Catalog()
 	if err != nil {
@@ -416,6 +461,17 @@ func (s *Store) SaveCatalogDraft(scope Scope, id uint64, f CatalogDraftInput, pu
 			if f.Definition.Pack == nil {
 				return bad("reload the complete template draft before publishing")
 			}
+		}
+		var component models.BuiltinComponent
+		if err := tx.Select("ident").First(&component, id).Error; err != nil {
+			return err
+		}
+		standardizeMetrics(component.Ident, f.Definition.Pack.Metrics)
+		if err := validateMetricCodes(component.Ident, f.Definition.Pack.Metrics); err != nil {
+			return err
+		}
+		if err := compileMetricConditions(f.Definition.Pack); err != nil {
+			return err
 		}
 		row.Draft = models.MonitorText(canonical(f.Definition))
 		row.RecordVersion++
